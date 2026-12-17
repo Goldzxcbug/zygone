@@ -51,7 +51,9 @@ static bool enter_container(pid_t pid) {
             mount = open_in(proc, "ns/mnt", O_RDONLY);
   const int root = open_in(proc, "root", O_PATH | O_DIRECTORY);
   const int own_user = open("/proc/self/ns/user", O_RDONLY | O_CLOEXEC);
-  if (user < 0 || mount < 0 || root < 0 || own_user < 0) {
+  /* A kernel built without user namespaces has no such file for anyone. */
+  const bool no_users = own_user < 0 && errno == ENOENT;
+  if ((!no_users && (user < 0 || own_user < 0)) || mount < 0 || root < 0) {
     perror("open the container");
     return false;
   }
@@ -64,7 +66,8 @@ static bool enter_container(pid_t pid) {
   if (to < 0 || size <= 0 || write(to, label, (size_t)size) != size)
     perror("warning: could not label the socket like the container");
 
-  if (!same_file(user, own_user) && setns(user, CLONE_NEWUSER) < 0) {
+  if (!no_users && !same_file(user, own_user) &&
+      setns(user, CLONE_NEWUSER) < 0) {
     perror("enter the container's users");
     return false;
   }
