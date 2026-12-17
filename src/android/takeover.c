@@ -110,6 +110,16 @@ static void remove_new_link(const char *name) {
   RUN(NULL, 0, "ip", "link", "del", name);
 }
 
+static void step(const char *const argv[]) {
+  if (run(NULL, 0, argv) == 0)
+    return;
+  fprintf(stderr, "warning: failed:");
+  for (int i = 0; argv[i]; i++)
+    fprintf(stderr, " %s", argv[i]);
+  fputc('\n', stderr);
+}
+#define STEP(...) step((const char *const[]){__VA_ARGS__, NULL})
+
 /* Android's rules stay in the kernel without netd. They block routes that a
  * guest adds, and some name a BPF file that a container does not have, which
  * fails every change to their table. netd makes them all again when it starts.
@@ -122,29 +132,23 @@ static void empty_network(void) {
   static const char *const chains[] = {"INPUT", "OUTPUT", "FORWARD"};
   static const char *const families[] = {"-4", "-6"};
   char wifi[32];
-  int failed = 0;
   for (int i = 0; i < 2; i++) {
     for (int t = 0; t < 4; t++) {
-      failed += RUN(NULL, 0, tools[i], "-w", "-t", tables[t], "-F") != 0;
-      failed += RUN(NULL, 0, tools[i], "-w", "-t", tables[t], "-X") != 0;
+      STEP(tools[i], "-w", "-t", tables[t], "-F");
+      STEP(tools[i], "-w", "-t", tables[t], "-X");
     }
     for (int c = 0; c < 3; c++)
-      failed += RUN(NULL, 0, tools[i], "-w", "-P", chains[c], "ACCEPT") != 0;
+      STEP(tools[i], "-w", "-P", chains[c], "ACCEPT");
     const char *const family = families[i];
-    failed += RUN(NULL, 0, "ip", family, "rule", "flush") != 0;
-    failed += RUN(NULL, 0, "ip", family, "rule", "add", "pref", "32766",
-                  "lookup", "main") != 0;
-    failed += RUN(NULL, 0, "ip", family, "rule", "add", "pref", "32767",
-                  "lookup", "default") != 0;
+    STEP("ip", family, "rule", "flush");
+    STEP("ip", family, "rule", "add", "pref", "32766", "lookup", "main");
+    STEP("ip", family, "rule", "add", "pref", "32767", "lookup", "default");
   }
   /* Down also drops its routes. */
   if (RUN(wifi, sizeof(wifi), "getprop", "wifi.interface") != 0 || !wifi[0])
     strcpy(wifi, "wlan0");
   RUN(NULL, 0, "ip", "link", "set", wifi, "down");
   RUN(NULL, 0, "ip", "-4", "addr", "flush", "dev", wifi);
-  if (failed)
-    fprintf(stderr, "warning: %d steps of emptying the network failed\n",
-            failed);
 }
 
 static void bring_back(void) {

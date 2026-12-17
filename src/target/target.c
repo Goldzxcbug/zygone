@@ -166,7 +166,7 @@ void target_clean(const struct target *target) {
 }
 
 bool container_prepare(const char *name) {
-  char path[256], line[256], out[64];
+  char path[256], line[256];
   const int size =
       snprintf(path, sizeof(path), CONTAINERS "/%s/container.config", name);
   if (size < 0 || size >= (int)sizeof(path) || strchr(name, '/')) {
@@ -190,9 +190,7 @@ bool container_prepare(const char *name) {
             "warning: '%s' has no host networking. Nothing joins a "
             "network for it while Android is gone.\n",
             name);
-  if (RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") == 0 &&
-      atoi(out) > 0)
-    container_stop(name);
+  container_stop(name);
   return true;
 }
 
@@ -205,6 +203,10 @@ bool container_start(const char *name) {
 }
 
 void container_stop(const char *name) {
+  char out[64];
+  if (RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") != 0 ||
+      atoi(out) <= 0)
+    return; /* it ended by itself */
   if (RUN(NULL, 0, "timeout", "40", DROIDSPACES, "-n", name, "stop") != 0)
     fprintf(stderr, "the container '%s' did not stop\n", name);
 }

@@ -20,3 +20,5 @@ Small problems seen and not fixed yet, one line each. Delete a line with the com
 - Without `--takeover` Android does not know about Zygone: apps go on, and notifications make sounds. Android had a headless mode, `ro.config.headless`, from 2011 until it was removed in November 2013. It is in the 4.4 source and not in 5.0.
 - Droidspaces' `post_extract_fixes.sh` skips NetworkManager, dhcpcd, resolved and networkd when `net_mode=host`. A container that boots during `--takeover` needs its network manager, so the guard has to know about such a boot. It worked on 17 December 2026 only because NetworkManager was installed later than the guard.
 - A desktop draws under the A16's camera notch and rounded corners: the middle and both ends of XFCE's top bar are hidden.
+- `audioserver` and the audio HAL go on during `--takeover`, and the audio policy still lists the speaker. Whether a sound comes out was not tried.
+- A container stopped from outside under a running desktop, 18 December 2026, A16: the panel waited 10 seconds, `docker0` was removed, Android started 11 seconds after the stop. No crash, RescueParty's count stayed at 1. Wi-Fi took up to 50 seconds more.
