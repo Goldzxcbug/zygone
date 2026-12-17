@@ -1,0 +1,58 @@
+# Architecture
+
+## The path of a picture
+
+```
+ guest (container or chroot)          zygone, root                    Screen, system user
+ KWin, Xwayland, any client  ----->  /run/zygone/wayland-0  ----->  Wayland server in app_process
+                                                                      | copies the changed pixels
+                                                                      v
+                                 panel <-- vendor composer <-- SurfaceFlinger layer
+```
+
+The vendor's composer service owns the display device, whether that is DRM or a framebuffer. SurfaceFlinger
+speaks to it in whatever version it has. Zygone stands where an app would, so it needs no code for either.
+
+## Three processes
+
+| Process | Runs as | Does |
+|---|---|---|
+| `zygone` | root | makes the socket, waits, takes over, grabs the touchscreen, watches Volume Down |
+| `zygone.Screen` in `app_process` | system (1000) | the layer, the Wayland server, the backlight |
+| the watcher | root | only exists during `--takeover`. Brings Android back if `zygone` dies |
+
+`zygone` and the screen process share a socket pair (`src/include/control.h`). When one ends, the other does.
+
+## A visit, step by step
+
+1. `start` enters the guest's namespaces as its root, makes the listening socket there with the guest's own
+   SELinux label, and gets it back over a socket pair. It stays a small sleeping process.
+2. Something connects. `zygone` reads the screen's size and starts the screen process with the socket.
+3. The first window with a picture: the server sends `CONTROL_PICTURE`. `zygone` stops Android's UI if asked
+   to, grabs the touchscreen, and answers with its descriptor. The layer becomes visible.
+4. The visit ends when no window has been there for 2 seconds, on Volume Down, or on `stop`. The touchscreen
+   and the UI go back first. Then `zygone` waits again.
+
+Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
+take the panel right back.
+
+## The server
+
+`src/server/`, about 1,900 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
+`xdg_wm_base` 3, `wl_seat` 7 with touch, and one `wl_output`.
+
+- Every window gets the whole panel. A desktop is one window.
+- It draws on the CPU, and only what changed. The panel gives the pace, because taking its next buffer waits.
+- With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
+
+It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,
+`tests/fake_panel.c` is a file.
+
+## Why not
+
+- **Raw DRM or a framebuffer.** Every vendor's driver is different, and Zygone would own the differences.
+- **The composer service directly.** It has two interface generations and needs its own buffers, vsync and
+  fences. SurfaceFlinger already does all that, and it can stay when the UI goes.
+- **SurfaceFlinger from C++.** The symbols are private and change with almost every Android release. The
+  Java classes change far less, and the pixels do not pass through them.
+- **Anland's protocol.** It is good, and the prototype used it. But every desktop needs a patch for it.

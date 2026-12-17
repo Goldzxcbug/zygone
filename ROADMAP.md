@@ -1,0 +1,53 @@
+# Roadmap
+
+Top to bottom. A milestone ends with its gate: the checks pass, it ran on the phones named, and **Ravindu saw
+it on the panel**.
+
+## 0. Foundation
+
+- [x] Layout, Makefile for four platforms, pinned submodules, licence
+- [x] `AGENTS.md`, architecture, device table, research
+- [x] Tests on a fake panel, with and without sanitizers
+- [ ] Build in a clean Debian 13, with a setup script, and the same in CI
+- [ ] Gate: a fresh clone builds everything with one command, on this laptop and in Debian 13
+
+## 1. The socket
+
+- [x] Wayland server with shared memory buffers, windows, popups, subsurfaces, touch
+- [x] `check`, `clawd`, `start`, `stop`, `status`
+- [x] The socket inside unprivileged containers, SELinux enforcing
+- [x] The panel stays on while a guest is shown
+- [ ] `--takeover` on a phone, and the way back
+- [ ] `start` with a guest that connects later, and Volume Down
+- [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
+      with Android running
+
+## 2. Real desktops, unpatched
+
+- [ ] XFCE through the guest's own Xwayland
+- [ ] Plasma, drawn on the CPU
+- [ ] Whatever stock clients turn out to need: a pointer, a clipboard, a scale
+- [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,
+      one desktop on the S10, and one from a plain chroot
+
+## 3. Daily use
+
+- [ ] The power key turns the panel off and on during `--takeover`
+- [ ] USB and Bluetooth keyboard and mouse
+- [ ] Guest crashes, reconnects, logging out and in again
+- [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
+      the guest's program and the container, and after pulling the cable
+
+## 4. GPU buffers, on the Galaxy M14
+
+- [ ] `linux-dmabuf`, drawn with the phone's own GL driver
+- [ ] Gate: Plasma with `glxinfo -B` naming Turnip, or a written reason why stock KWin cannot
+
+## 5. Version 1.0
+
+- [ ] README, usage and troubleshooting pages, releases from CI
+- [ ] Gate: someone follows the README on a phone with nothing prepared
+
+## After 1.0
+
+Droidspaces ships the binary and shows a button. Sound. Rotation.

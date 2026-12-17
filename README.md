@@ -1,0 +1,39 @@
+# Zygone
+
+**A rooted Android phone's screen as a Wayland socket.** Zygone puts a standard Wayland socket into a Linux
+container or chroot. Run any desktop there, and it appears on the phone's own screen, with touch. No app, no
+patched packages in the guest, and no display driver code.
+
+> [!WARNING]
+> Early work. So far it has shown its test client, Clawd, from containers on two phones. No desktop has run
+> on it yet. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
+
+```
+zygone check                  # can this phone do it? changes nothing
+zygone clawd                  # shows Clawd for 15 seconds
+zygone start -n "Debian 13"   # puts the socket into a Droidspaces container and waits
+```
+
+In the guest, `. /run/zygone/env` and start a Wayland desktop, or Xwayland for an X11 one. The phone switches
+over with the first picture. Volume Down brings Android back.
+
+With `--takeover`, Android's UI is stopped meanwhile, which closes every open app.
+
+## Build
+
+```
+git clone --recurse-submodules <this repository>
+make          # output/zygone
+make check    # tests, on your own machine
+```
+
+## Documents
+
+| Page | What it is |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why not some other way |
+| [docs/DEVICES.md](docs/DEVICES.md) | what ran on which phone |
+| [docs/research/](docs/research/README.md) | the tests and sources behind the design |
+| [TOOLCHAINS.md](TOOLCHAINS.md) | what it is built with |
+
+GPL-3.0-or-later.

@@ -1,0 +1,118 @@
+# AGENTS.md
+
+Instructions for AI coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
+
+## What this is
+
+Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
+guest, a container or a chroot. Whatever the guest runs connects to it, and the picture goes to the panel
+through SurfaceFlinger, with no app, on top of Android's UI or instead of it.
+
+**The guest decides what runs.** Zygone never starts a desktop, names one, or carries a patch or a setting
+for one. A fix for KWin or Xwayland belongs here only when Zygone broke the Wayland protocol.
+
+Read next: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how and why, [ROADMAP.md](ROADMAP.md) for where
+we are, [docs/DEVICES.md](docs/DEVICES.md) for what ran on which phone.
+
+## Build and test
+
+```
+make               # output/zygone, the one file for the phone
+make check         # builds for this machine, runs the server on a fake panel against stock clients
+make check-asan    # the same with ASan and UBSan
+make format        # clang-format over src/ and tests/
+```
+
+Clone with `--recurse-submodules`. Tool versions are in [TOOLCHAINS.md](TOOLCHAINS.md).
+
+A single test, by hand:
+
+```
+make host
+output/host/fake-panel /tmp/w 1080 2340 90 /tmp/image &     # ends 2 seconds after its last window
+WAYLAND_DISPLAY=/tmp/w any-wayland-program
+```
+
+`/tmp/image` is then the last frame, and `tests/image.py` reads it. Debug there, not on a phone.
+
+A new `.c` file goes into its list in the `Makefile`. There is no wildcard.
+
+## Four builds in one
+
+| Platform | Is | Compiler |
+|---|---|---|
+| `static64` | the `zygone` program, on the phone and forked into the guest | musl, static |
+| `android64`, `android32` | `libzygone.so`, which `app_process` loads | NDK |
+| `host` | the tests | this machine's |
+
+`src/server/` is built for all but `static64`, so it uses no Android header outside `android.c`.
+`payload.c` packs the jar and both libraries into the program. `app_process` decides which library is
+used: the Galaxy A01 runs 32-bit Android on a 64-bit kernel.
+
+## On a phone
+
+Run `adb devices` first, every time. Serials and what each phone may be used for are in `.local/ENV.md`,
+which git ignores. **The Galaxy S10 is a live home router: never stop anything on it.** Ask before any run
+with `--takeover`, on any phone. It closes every open app.
+
+```
+adb push output/zygone /data/local/tmp/
+adb shell "su -c '/data/local/tmp/zygone check'"
+adb shell "su -c '/data/local/tmp/zygone clawd 10'"
+```
+
+**Logs are not proof.** On the night this began, SurfaceFlinger reported 90 fps over a black panel three
+times. A picture counts when someone saw it on the panel, or when a screenshot's pixels were checked. A
+screenshot needs `su` once Android's UI is stopped, and it says nothing about the backlight.
+
+## Rules that keep people safe
+
+These are choke points. Bypassing one is a bug.
+
+- `take_over()` and `give_back()` in `src/android/takeover.c` are the only code that stops or starts
+  Android's UI. The watcher process there must outlive everything else.
+- `input_open()` in `src/input/touch.c` is the only place that takes the touchscreen. It refuses when there
+  is no Volume Down key to get it back with.
+- The guest is not trusted. Its messages are read only by the server, which runs as the system user, never
+  as root. Every loop or recursion over what a client sent has a limit (`MAX_DEPTH`). A new request a
+  client can make gets an attack in `tests/hostile.c`.
+- Files inside a guest are made by a child that has entered the guest first (`target_fork()`), never through
+  `/proc/PID/root` from outside.
+
+## Gotchas
+
+- The panel loses its backlight level when SurfaceFlinger turns it off and on, which it does whenever
+  Android's UI ends. `/sys/class/backlight` may still show the old level.
+- Drivers may skip a backlight write that equals the last one, so `Backlight.set()` goes through 0.
+- The phone's root has no uid in an unprivileged container, so creating a file there fails with `EOVERFLOW`.
+- Read the screen's size before the UI stops. `wm` and `settings` need `system_server`.
+- Setting `debug.sf.boot_animation` to 0 also hides the animation on the way back, so `give_back()`
+  starts it.
+
+## Commits
+
+- `make format` before committing any `.c` or `.h` change.
+- Sign off every commit: `git commit -s`.
+- Never add a `Co-Authored-By:` trailer for an AI agent, or a session link.
+- Prefixes: `server:`, `session:`, `android:`, `target:`, `tests:`, `build:`, `docs:`, or `feat:`, `fix:`,
+  `refactor:`, and `fix(security):` for anything security related.
+- Linear history. Never push, and never create a remote, without being told to.
+
+## Style
+
+**No em-dashes.** Use a comma, a full stop, or rewrite the sentence.
+
+**No ASCII banner comments.** The SPDX lines at the top of each file stay.
+
+**Comments sound like a person.** Say why, or what breaks without it. Skip comments that restate the code.
+
+**Ten lines that work beat a hundred that do the same thing.** Before writing anything: does it need to
+exist, is it already here, does the platform do it? A shortcut with a known limit gets a comment:
+`shortcut: <the limit>, <when to change it>`.
+
+Docs state only what is in the code or was seen on a device. A claim without a source does not go in.
+
+## Keeping this file useful
+
+Anything that took more than two tries becomes one line under Gotchas. Small problems that are not fixed
+right away go into [findings.md](findings.md), one line each. Keep this file under 150 lines.
