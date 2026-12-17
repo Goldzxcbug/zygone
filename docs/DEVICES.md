@@ -13,11 +13,11 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | `zygone check` | ok | ok | | |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
-| Clawd, `--takeover` | seen | seen | never: live router | |
+| Clawd, `--takeover` | seen | seen | not yet | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
-| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | never: live router | |
-| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | never: live router | |
-| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | never: live router | |
+| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | not yet | |
+| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | not yet | |
+| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | not yet | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 
 ## The guest's GPU is the guest's business
