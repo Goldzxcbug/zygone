@@ -42,7 +42,7 @@ WAYLAND_XML := $(WAYLAND)/protocol/wayland.xml
 GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c wayland-client-protocol.h \
 	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c output.c render.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c render.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
@@ -140,7 +140,7 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 # The zygone program, with the phone's side packed into it
 
 ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
-	src/android/screen.c src/android/takeover.c src/input/touch.c src/session/session.c src/clawd/clawd.c
+	src/android/screen.c src/android/takeover.c src/input/input.c src/session/session.c src/clawd/clawd.c
 
 $(call our,static64,src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
 $(OUT)/zygone: $(call our,static64,$(ZYGONE_SRCS)) $(call ext,static64,$(CLIENT_LIB))

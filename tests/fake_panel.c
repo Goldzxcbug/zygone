@@ -44,14 +44,17 @@ static void picture(void *data) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 6 && argc != 7) {
-    fprintf(stderr, "usage: %s SOCKET WIDTH HEIGHT HZ IMAGE [TOUCH_FIFO]\n",
+  if (argc < 6 || argc > 8) {
+    fprintf(stderr,
+            "usage: %s SOCKET WIDTH HEIGHT HZ IMAGE [TOUCH_FIFO "
+            "[DEVICE_FIFO]]\n",
             argv[0]);
     return 2;
   }
   struct panel panel = {.width = atoi(argv[2]),
                         .height = atoi(argv[3]),
                         .hz = atoi(argv[4]),
+                        .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
                         .width_mm = 70,
                         .height_mm = 150,
                         .lock = lock,
@@ -78,15 +81,21 @@ int main(int argc, char **argv) {
       &(struct server_events){.picture = picture, .empty_ms = 2000});
   if (!server)
     return 1;
-  if (argc == 7) {
+  if (argc >= 7) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */
     const int touch = open(argv[6], O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (touch < 0 ||
-        !server_add_touch(server, touch, panel.width - 1, panel.height - 1)) {
+    if (touch < 0 || !server_add_touch(server, touch, panel.width - 1,
+                                       panel.top + panel.height - 1)) {
       perror(argv[6]);
       return 1;
     }
+  }
+  if (argc == 8 &&
+      !server_add_device(server, open(argv[7], O_RDWR | O_NONBLOCK | O_CLOEXEC),
+                         true, true)) {
+    perror(argv[7]);
+    return 1;
   }
   server_run(server);
   server_destroy(server);

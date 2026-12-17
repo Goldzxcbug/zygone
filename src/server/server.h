@@ -27,6 +27,11 @@ void server_show(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x
  * and max_y. */
 bool server_add_touch(struct server *server, int fd, int max_x, int max_y);
+/* The same from a keyboard, a mouse, or one that is both. Takes the fd. */
+bool server_add_device(struct server *server, int fd, bool keyboard,
+                       bool mouse);
+/* Draws nothing and hears nothing, until server_show(). */
+void server_sleep(struct server *server);
 void server_run(struct server *server);
 void server_stop(struct server *server);
 void server_destroy(struct server *server);

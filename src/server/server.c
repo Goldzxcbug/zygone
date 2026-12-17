@@ -30,6 +30,8 @@ static int frame(void *data) {
   struct server *server = data;
   struct panel *panel = server->panel;
   server->frame_pending = false;
+  if (!server->shown)
+    return 0;
   server->last_frame_ms = now_ms();
 
   /* With no window left, the last picture stays until one comes or the panel
@@ -99,6 +101,11 @@ void server_show(struct server *server) {
   server_damage_all(server);
 }
 
+void server_sleep(struct server *server) {
+  seat_release_all(server);
+  server->shown = false;
+}
+
 struct watch {
   void (*readable)(int fd, void *data);
   void *data;
@@ -130,6 +137,8 @@ struct server *server_create(int listen_fd, struct panel *panel,
   wl_list_init(&server->popups);
   wl_list_init(&server->callbacks);
   wl_list_init(&server->touches);
+  wl_list_init(&server->seats);
+  wl_list_init(&server->devices);
   server->display = wl_display_create();
   if (!server->display) {
     free(server);

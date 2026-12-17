@@ -33,6 +33,12 @@ static void activate_top(struct server *server) {
       toplevel_configure(xdg);
     }
   }
+  struct surface *focus = NULL;
+  if (!wl_list_empty(&server->toplevels)) {
+    xdg = wl_container_of(server->toplevels.prev, xdg, link);
+    focus = xdg->surface;
+  }
+  keyboard_focus(server, focus);
 }
 
 static void set_mapped(struct xdg_surface *xdg, bool mapped) {

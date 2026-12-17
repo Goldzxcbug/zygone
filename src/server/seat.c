@@ -49,21 +49,17 @@ static void finger_surface_gone(struct wl_listener *listener, void *data) {
 
 static void finger_down(struct server *server, struct finger *finger, int index,
                         double x, double y) {
-  int count;
-  const struct placed *placed = scene(server, &count);
-  while (count > 0 &&
-         !surface_takes_input(placed[count - 1].surface,
-                              x - placed[count - 1].x, y - placed[count - 1].y))
-    count--;
+  const struct placed *placed = placed_at(server, x, y);
   finger->down = true;
-  struct surface *surface = count > 0 ? placed[count - 1].surface : NULL;
+  struct surface *surface = placed ? placed->surface : NULL;
+  pointer_hide(server);
   popups_dismiss(server,
                  surface ? wl_resource_get_client(surface->resource) : NULL);
   if (!surface)
     return;
   finger->surface = surface;
-  finger->surface_x = placed[count - 1].x;
-  finger->surface_y = placed[count - 1].y;
+  finger->surface_x = placed->x;
+  finger->surface_y = placed->y;
   finger->surface_destroyed.notify = finger_surface_gone;
   wl_signal_add(&surface->destroyed, &finger->surface_destroyed);
   const uint32_t serial = wl_display_next_serial(server->display);
@@ -93,8 +89,10 @@ static void end_packet(struct touch_device *device) {
     finger->changed = false;
     const double x =
         (double)finger->x * server->panel->width / (device->max_x + 1);
-    const double y =
-        (double)finger->y * server->panel->height / (device->max_y + 1);
+    const double y = (double)finger->y *
+                         (server->panel->height + server->panel->top) /
+                         (device->max_y + 1) -
+                     server->panel->top;
     if (finger->id >= 0 && !finger->down) {
       finger_down(server, finger, i, x, y);
     } else if (finger->id < 0 && finger->down) {
@@ -186,8 +184,108 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
     return 0;
   }
   for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    handle(device, &events[i]);
+    if (device->server->shown)
+      handle(device, &events[i]);
   return 0;
+}
+
+/* Keyboards and mice */
+
+struct device {
+  struct server *server;
+  struct wl_event_source *source;
+  struct wl_list link;
+  int fd, dx, dy;
+};
+
+static void device_free(struct device *device) {
+  wl_event_source_remove(device->source);
+  wl_list_remove(&device->link);
+  close(device->fd);
+  free(device);
+}
+
+static void device_move(struct device *device) {
+  if (device->dx || device->dy)
+    pointer_motion(device->server, device->dx, device->dy);
+  device->dx = device->dy = 0;
+}
+
+static void device_event(struct device *device,
+                         const struct input_event *event) {
+  struct server *server = device->server;
+  if (event->type == EV_SYN && event->code == SYN_DROPPED) {
+    keyboard_release_all(server);
+    pointer_release_all(server);
+  } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
+    device_move(device);
+    pointer_frame(server);
+  } else if (event->type == EV_REL && event->code == REL_X) {
+    device->dx += event->value;
+  } else if (event->type == EV_REL && event->code == REL_Y) {
+    device->dy += event->value;
+  } else if (event->type == EV_REL && event->code == REL_WHEEL) {
+    pointer_wheel(server, WL_POINTER_AXIS_VERTICAL_SCROLL, -event->value);
+  } else if (event->type == EV_REL && event->code == REL_HWHEEL) {
+    pointer_wheel(server, WL_POINTER_AXIS_HORIZONTAL_SCROLL, event->value);
+  } else if (event->type == EV_KEY && event->code >= BTN_MOUSE &&
+             event->code < BTN_JOYSTICK) {
+    device_move(device);
+    pointer_button(server, event->code, event->value != 0);
+  } else if (event->type == EV_KEY && event->value != 2) {
+    keyboard_key(server, event->code,
+                 event->value != 0); /* 2: clients repeat */
+  }
+}
+
+static int device_ready(int fd, uint32_t mask, void *data) {
+  (void)mask;
+  struct device *device = data;
+  struct input_event events[64];
+  const ssize_t size = read(fd, events, sizeof(events));
+  if (size <= 0) {
+    if (size < 0 && (errno == EAGAIN || errno == EINTR))
+      return 0;
+    keyboard_release_all(device->server); /* unplugged */
+    pointer_release_all(device->server);
+    device_free(device);
+    return 0;
+  }
+  for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
+    if (device->server->shown)
+      device_event(device, &events[i]);
+  return 0;
+}
+
+bool server_add_device(struct server *server, int fd, bool keyboard,
+                       bool mouse) {
+  struct device *device = calloc(1, sizeof(*device));
+  if (device)
+    device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
+                                          device_ready, device);
+  if (!device || !device->source) {
+    free(device);
+    close(fd);
+    return false;
+  }
+  device->server = server;
+  device->fd = fd;
+  wl_list_insert(&server->devices, &device->link);
+  const uint32_t had = server->capabilities;
+  server->capabilities |= (keyboard ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
+                          (mouse ? WL_SEAT_CAPABILITY_POINTER : 0);
+  struct wl_resource *seat;
+  if (server->capabilities != had)
+    wl_resource_for_each(seat, &server->seats)
+        wl_seat_send_capabilities(seat, server->capabilities);
+  return true;
+}
+
+void seat_release_all(struct server *server) {
+  if (server->touch_device)
+    lift_all(server->touch_device);
+  keyboard_release_all(server);
+  pointer_release_all(server);
 }
 
 bool server_add_touch(struct server *server, int fd, int max_x, int max_y) {
@@ -212,6 +310,9 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y) {
 }
 
 void seat_finish(struct server *server) {
+  struct device *device, *next;
+  wl_list_for_each_safe(device, next, &server->devices, link)
+      device_free(device);
   if (server->touch_device && server->touch_device->source)
     wl_event_source_remove(server->touch_device->source);
   free(server->touch_device);
@@ -243,16 +344,33 @@ static void get_touch(struct wl_client *client, struct wl_resource *resource,
   wl_list_insert(&server->touches, wl_resource_get_link(touch));
 }
 
-static void no_pointer(struct wl_client *client, struct wl_resource *resource,
-                       uint32_t id) {
-  (void)client;
-  (void)id;
-  wl_resource_post_error(resource, WL_SEAT_ERROR_MISSING_CAPABILITY,
-                         "there is only a touchscreen");
+static bool missing(struct wl_resource *seat, uint32_t capability) {
+  const struct server *server = wl_resource_get_user_data(seat);
+  if (server->capabilities & capability)
+    return false;
+  wl_resource_post_error(seat, WL_SEAT_ERROR_MISSING_CAPABILITY,
+                         "there is no such device");
+  return true;
 }
 
-static const struct wl_seat_interface seat_impl = {.get_pointer = no_pointer,
-                                                   .get_keyboard = no_pointer,
+static void get_pointer(struct wl_client *client, struct wl_resource *resource,
+                        uint32_t id) {
+  if (!missing(resource, WL_SEAT_CAPABILITY_POINTER))
+    pointer_get(client, resource, id);
+}
+
+static void get_keyboard(struct wl_client *client, struct wl_resource *resource,
+                         uint32_t id) {
+  if (!missing(resource, WL_SEAT_CAPABILITY_KEYBOARD))
+    keyboard_get(client, resource, id);
+}
+
+static void seat_gone(struct wl_resource *resource) {
+  wl_list_remove(wl_resource_get_link(resource));
+}
+
+static const struct wl_seat_interface seat_impl = {.get_pointer = get_pointer,
+                                                   .get_keyboard = get_keyboard,
                                                    .get_touch = get_touch,
                                                    .release = release};
 
@@ -264,12 +382,17 @@ static void seat_bind(struct wl_client *client, void *data, uint32_t version,
     wl_client_post_no_memory(client);
     return;
   }
-  wl_resource_set_implementation(resource, &seat_impl, data, NULL);
-  wl_seat_send_capabilities(resource, WL_SEAT_CAPABILITY_TOUCH);
+  struct server *server = data;
+  wl_resource_set_implementation(resource, &seat_impl, server, seat_gone);
+  wl_list_insert(&server->seats, wl_resource_get_link(resource));
+  wl_seat_send_capabilities(resource, server->capabilities);
   if (version >= WL_SEAT_NAME_SINCE_VERSION)
     wl_seat_send_name(resource, "seat0");
 }
 
 void seat_init(struct server *server) {
+  server->capabilities = WL_SEAT_CAPABILITY_TOUCH;
+  pointer_init(server);
+  keyboard_init(server);
   wl_global_create(server->display, &wl_seat_interface, 7, server, seat_bind);
 }

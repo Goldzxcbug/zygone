@@ -14,6 +14,8 @@ struct rect {
  * tests. */
 struct panel {
   int width, height, hz;
+  int top; /* lines above the picture that the camera hides. The touchscreen
+            * covers them. */
   int width_mm, height_mm;
   /* Returns the pixels, RGBA in memory order. Everything inside *damage must be
    * drawn again, and *damage may have grown. stride is in pixels. NULL when the

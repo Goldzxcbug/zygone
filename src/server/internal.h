@@ -9,9 +9,27 @@
 #include <wayland-server-protocol.h>
 
 #define MAX_FINGERS 16
+#define KEYS 256     /* above are buttons */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 
 struct surface;
+
+struct pointer {
+  struct wl_list resources; /* wl_pointer */
+  double x, y;              /* on the panel */
+  bool visible;             /* not while fingers are used */
+  uint32_t buttons;         /* that are down, from BTN_MOUSE */
+  struct surface *focus, *cursor;
+  struct wl_listener focus_gone, cursor_gone;
+  int focus_x, focus_y, hot_x, hot_y;
+};
+
+struct keyboard {
+  struct wl_list resources; /* wl_keyboard */
+  uint32_t down[KEYS / 32], locked;
+  struct surface *focus;
+  struct wl_listener focus_gone;
+};
 
 struct server {
   struct wl_display *display;
@@ -31,6 +49,11 @@ struct server {
   int64_t last_frame_ms;
   struct wl_event_source *frame_timer, *empty_timer;
 
+  struct wl_list seats;   /* wl_seat resources */
+  uint32_t capabilities;  /* of the seat, they come with the devices */
+  struct wl_list devices; /* struct device.link: keyboards and mice */
+  struct pointer pointer;
+  struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
 };
@@ -57,7 +80,7 @@ struct surface_state {
   struct region input;
 };
 
-enum role { ROLE_NONE, ROLE_SUBSURFACE, ROLE_XDG };
+enum role { ROLE_NONE, ROLE_SUBSURFACE, ROLE_XDG, ROLE_CURSOR };
 
 struct surface {
   struct server *server;
@@ -118,6 +141,8 @@ int surface_height(const struct surface *surface);
 bool surface_takes_input(const struct surface *surface, double x, double y);
 /* Everything visible, bottom first. The array is valid until the next call. */
 const struct placed *scene(struct server *server, int *count);
+/* The topmost that takes input there, or NULL. */
+const struct placed *placed_at(struct server *server, double x, double y);
 
 /* shell.c */
 void shell_init(struct server *server);
@@ -131,7 +156,27 @@ void popups_dismiss(struct server *server, struct wl_client *except);
 void render(struct server *server, uint32_t *pixels, int stride,
             struct rect damage);
 
+/* pointer.c */
+void pointer_init(struct server *server);
+void pointer_get(struct wl_client *client, struct wl_resource *seat,
+                 uint32_t id);
+void pointer_motion(struct server *server, double dx, double dy);
+void pointer_button(struct server *server, uint32_t button, bool down);
+void pointer_wheel(struct server *server, enum wl_pointer_axis axis, int steps);
+void pointer_frame(struct server *server);
+void pointer_release_all(struct server *server);
+void pointer_hide(struct server *server);
+
+/* keyboard.c */
+void keyboard_init(struct server *server);
+void keyboard_get(struct wl_client *client, struct wl_resource *seat,
+                  uint32_t id);
+void keyboard_focus(struct server *server, struct surface *surface);
+void keyboard_key(struct server *server, uint32_t key, bool down);
+void keyboard_release_all(struct server *server);
+
 /* seat.c, output.c */
+void seat_release_all(struct server *server);
 void seat_init(struct server *server);
 void seat_finish(struct server *server);
 void output_init(struct server *server);

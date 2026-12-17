@@ -13,6 +13,7 @@
 static struct wl_compositor *compositor;
 static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
+static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
@@ -26,6 +27,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
         wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
   else if (!strcmp(interface, wl_shm_interface.name))
     shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+  else if (!strcmp(interface, wl_seat_interface.name))
+    seat = wl_registry_bind(registry, name, &wl_seat_interface, 7);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
 }
@@ -141,9 +144,39 @@ static void popups(struct wl_display *display) {
   wl_display_roundtrip(display);
 }
 
+/* Cursors that are gone while in use, that have children, and that are windows.
+ * Somebody has to move the mouse meanwhile. */
+static void cursors(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("cursors", 0);
+  if (fd < 0 || ftruncate(fd, 1080 * 2340 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 1080, 2340), 0, 0);
+  wl_surface_commit(surface);
+  struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+  wl_seat_get_keyboard(seat);
+  for (int i = 0; i < 50 && wl_display_roundtrip(display) >= 0; i++) {
+    struct wl_surface *cursor = wl_compositor_create_surface(compositor),
+                      *child = wl_compositor_create_surface(compositor);
+    wl_subcompositor_get_subsurface(subcompositor, child, cursor);
+    wl_surface_attach(cursor, buffer(fd, 64, 64), 0, 0);
+    wl_surface_attach(child, buffer(fd, 64, 64), 0, 0);
+    wl_surface_commit(child);
+    wl_pointer_set_cursor(pointer, 0, cursor, 2147483647 * (i & 1), -i);
+    wl_surface_commit(cursor);
+    usleep(5000);
+    wl_display_roundtrip(display);
+    wl_surface_destroy(i & 2 ? child : cursor);
+  }
+  wl_pointer_set_cursor(pointer, 0, surface, 0, 0);
+  if (wl_display_roundtrip(display) >= 0)
+    fprintf(stderr, "a window was accepted as a cursor\n");
+}
+
 int main(int argc, char **argv) {
-  static void (*const attacks[])(struct wl_display *) = {shrink, numbers,
-                                                         nested, popups};
+  static void (*const attacks[])(struct wl_display *) = {
+      shrink, numbers, nested, popups, cursors};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {

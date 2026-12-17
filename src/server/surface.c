@@ -160,8 +160,8 @@ int surface_height(const struct surface *surface) {
 }
 
 bool surface_takes_input(const struct surface *surface, double x, double y) {
-  return x >= 0 && y >= 0 && x < surface_width(surface) &&
-         y < surface_height(surface) &&
+  return surface->role != ROLE_CURSOR && x >= 0 && y >= 0 &&
+         x < surface_width(surface) && y < surface_height(surface) &&
          (surface->current.input_everywhere ||
           region_contains(&surface->current.input, x, y));
 }
@@ -611,6 +611,20 @@ const struct placed *scene(struct server *server, int *count) {
     xdg_surface_place(xdg, &x, &y);
     place(xdg->surface, x, y);
   }
+  const struct pointer *pointer = &server->pointer;
+  if (pointer->visible && pointer->cursor)
+    place(pointer->cursor, (int)pointer->x - pointer->hot_x,
+          (int)pointer->y - pointer->hot_y);
   *count = (int)(placed_array.size / sizeof(struct placed));
   return placed_array.data;
+}
+
+const struct placed *placed_at(struct server *server, double x, double y) {
+  int count;
+  const struct placed *placed = scene(server, &count);
+  while (count > 0 &&
+         !surface_takes_input(placed[count - 1].surface,
+                              x - placed[count - 1].x, y - placed[count - 1].y))
+    count--;
+  return count > 0 ? &placed[count - 1] : NULL;
 }

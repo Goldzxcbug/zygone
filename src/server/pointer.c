@@ -1,0 +1,229 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+/* A mouse. It is not there until one is plugged in. */
+#include "internal.h"
+
+#include <linux/input-event-codes.h>
+
+/* Every wl_pointer of the client under the mouse. */
+#define FOR_EACH_POINTER(p, pointer)                                           \
+  wl_resource_for_each(                                                        \
+      p, &(pointer)->resources) if ((pointer)->focus &&                        \
+                                    wl_resource_get_client(p) ==               \
+                                        wl_resource_get_client(                \
+                                            (pointer)->focus->resource))
+
+static void damage_cursor(struct server *server) {
+  const struct pointer *pointer = &server->pointer;
+  if (!pointer->visible || !pointer->cursor)
+    return;
+  const int x = (int)pointer->x - pointer->hot_x,
+            y = (int)pointer->y - pointer->hot_y;
+  server_damage(server, (struct rect){x, y, x + surface_width(pointer->cursor),
+                                      y + surface_height(pointer->cursor)});
+}
+
+static void set_cursor(struct server *server, struct surface *cursor, int hot_x,
+                       int hot_y) {
+  struct pointer *pointer = &server->pointer;
+  damage_cursor(server);
+  if (pointer->cursor)
+    wl_list_remove(&pointer->cursor_gone.link);
+  pointer->cursor = cursor;
+  pointer->hot_x = hot_x;
+  pointer->hot_y = hot_y;
+  if (cursor)
+    wl_signal_add(&cursor->destroyed, &pointer->cursor_gone);
+  damage_cursor(server);
+}
+
+static void cursor_gone(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct server *server =
+      wl_container_of(listener, server, pointer.cursor_gone);
+  set_cursor(server, NULL, 0, 0);
+}
+
+static void focus_gone(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct pointer *pointer = wl_container_of(listener, pointer, focus_gone);
+  wl_list_remove(&pointer->focus_gone.link);
+  pointer->focus = NULL;
+  pointer->buttons = 0;
+}
+
+static void send_enter(struct server *server, struct wl_resource *resource) {
+  const struct pointer *pointer = &server->pointer;
+  wl_pointer_send_enter(resource, wl_display_next_serial(server->display),
+                        pointer->focus->resource,
+                        wl_fixed_from_double(pointer->x - pointer->focus_x),
+                        wl_fixed_from_double(pointer->y - pointer->focus_y));
+  if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION)
+    wl_pointer_send_frame(resource);
+}
+
+static void set_focus(struct server *server, const struct placed *placed) {
+  struct pointer *pointer = &server->pointer;
+  struct surface *surface = placed ? placed->surface : NULL;
+  const int x = placed ? placed->x : 0, y = placed ? placed->y : 0;
+  struct wl_resource *p;
+  if (surface != pointer->focus) {
+    const struct wl_client *before =
+        pointer->focus ? wl_resource_get_client(pointer->focus->resource)
+                       : NULL;
+    if (pointer->focus) {
+      const uint32_t serial = wl_display_next_serial(server->display);
+      FOR_EACH_POINTER(p, pointer)
+      wl_pointer_send_leave(p, serial, pointer->focus->resource);
+      wl_list_remove(&pointer->focus_gone.link);
+    }
+    if (!surface || wl_resource_get_client(surface->resource) != before)
+      set_cursor(server, NULL, 0, 0); /* the next client brings its own */
+    pointer->focus = surface;
+    pointer->focus_x = x;
+    pointer->focus_y = y;
+    if (surface) {
+      wl_signal_add(&surface->destroyed, &pointer->focus_gone);
+      FOR_EACH_POINTER(p, pointer) send_enter(server, p);
+    }
+  }
+  pointer->focus_x = x;
+  pointer->focus_y = y;
+}
+
+static double limit(double value, int size) {
+  return value < 0 ? 0 : value > size - 1 ? size - 1 : value;
+}
+
+void pointer_motion(struct server *server, double dx, double dy) {
+  struct pointer *pointer = &server->pointer;
+  damage_cursor(server);
+  pointer->visible = true;
+  pointer->x = limit(pointer->x + dx, server->panel->width);
+  pointer->y = limit(pointer->y + dy, server->panel->height);
+  damage_cursor(server);
+  /* While a button is down, all goes to where it went down. */
+  if (!pointer->buttons)
+    set_focus(server, placed_at(server, pointer->x, pointer->y));
+  struct wl_resource *p;
+  FOR_EACH_POINTER(p, pointer)
+  wl_pointer_send_motion(p, (uint32_t)now_ms(),
+                         wl_fixed_from_double(pointer->x - pointer->focus_x),
+                         wl_fixed_from_double(pointer->y - pointer->focus_y));
+}
+
+void pointer_button(struct server *server, uint32_t button, bool down) {
+  struct pointer *pointer = &server->pointer;
+  const uint32_t bit = 1u << (button - BTN_MOUSE);
+  if (!(pointer->buttons & bit) == !down)
+    return;
+  if (down) {
+    pointer_motion(server, 0, 0);
+    popups_dismiss(server, pointer->focus ? wl_resource_get_client(
+                                                pointer->focus->resource)
+                                          : NULL);
+  }
+  if (!pointer->focus)
+    return;
+  pointer->buttons ^= bit;
+  const uint32_t serial = wl_display_next_serial(server->display);
+  struct wl_resource *p;
+  FOR_EACH_POINTER(p, pointer)
+  wl_pointer_send_button(p, serial, (uint32_t)now_ms(), button,
+                         down ? WL_POINTER_BUTTON_STATE_PRESSED
+                              : WL_POINTER_BUTTON_STATE_RELEASED);
+}
+
+void pointer_wheel(struct server *server, enum wl_pointer_axis axis,
+                   int steps) {
+  struct wl_resource *p;
+  FOR_EACH_POINTER(p, &server->pointer) {
+    if (wl_resource_get_version(p) >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION) {
+      wl_pointer_send_axis_source(p, WL_POINTER_AXIS_SOURCE_WHEEL);
+      wl_pointer_send_axis_discrete(p, axis, steps);
+    }
+    wl_pointer_send_axis(p, (uint32_t)now_ms(), axis,
+                         wl_fixed_from_int(steps * 15));
+  }
+}
+
+void pointer_frame(struct server *server) {
+  struct wl_resource *p;
+  FOR_EACH_POINTER(p, &server->pointer)
+  if (wl_resource_get_version(p) >= WL_POINTER_FRAME_SINCE_VERSION)
+    wl_pointer_send_frame(p);
+}
+
+void pointer_release_all(struct server *server) {
+  for (uint32_t i = 0; i < 16; i++)
+    if (server->pointer.buttons >> i & 1)
+      pointer_button(server, BTN_MOUSE + i, false);
+  pointer_frame(server);
+}
+
+void pointer_hide(struct server *server) {
+  damage_cursor(server);
+  server->pointer.visible = false;
+}
+
+/* wl_pointer */
+
+static void request_cursor(struct wl_client *client,
+                           struct wl_resource *resource, uint32_t serial,
+                           struct wl_resource *surface_resource, int hot_x,
+                           int hot_y) {
+  (void)serial;
+  struct server *server = wl_resource_get_user_data(resource);
+  struct surface *surface =
+      surface_resource ? wl_resource_get_user_data(surface_resource) : NULL;
+  if (surface && surface->role != ROLE_NONE && surface->role != ROLE_CURSOR) {
+    wl_resource_post_error(resource, WL_POINTER_ERROR_ROLE,
+                           "the surface has a role");
+    return;
+  }
+  if (surface)
+    surface->role = ROLE_CURSOR;
+  const struct surface *focus = server->pointer.focus;
+  if (!focus || wl_resource_get_client(focus->resource) != client)
+    return;
+  if (hot_x < -4096 || hot_x > 4096 || hot_y < -4096 || hot_y > 4096)
+    return;
+  set_cursor(server, surface, hot_x, hot_y);
+}
+
+static void release(struct wl_client *client, struct wl_resource *resource) {
+  (void)client;
+  wl_resource_destroy(resource);
+}
+
+static const struct wl_pointer_interface pointer_impl = {
+    .set_cursor = request_cursor, .release = release};
+
+static void pointer_gone(struct wl_resource *resource) {
+  wl_list_remove(wl_resource_get_link(resource));
+}
+
+void pointer_get(struct wl_client *client, struct wl_resource *seat,
+                 uint32_t id) {
+  struct server *server = wl_resource_get_user_data(seat);
+  struct wl_resource *p = wl_resource_create(client, &wl_pointer_interface,
+                                             wl_resource_get_version(seat), id);
+  if (!p) {
+    wl_resource_post_no_memory(seat);
+    return;
+  }
+  wl_resource_set_implementation(p, &pointer_impl, server, pointer_gone);
+  wl_list_insert(&server->pointer.resources, wl_resource_get_link(p));
+  if (server->pointer.focus &&
+      wl_resource_get_client(server->pointer.focus->resource) == client)
+    send_enter(server, p);
+}
+
+void pointer_init(struct server *server) {
+  struct pointer *pointer = &server->pointer;
+  wl_list_init(&pointer->resources);
+  pointer->focus_gone.notify = focus_gone;
+  pointer->cursor_gone.notify = cursor_gone;
+  pointer->x = server->panel->width / 2;
+  pointer->y = server->panel->height / 2;
+}

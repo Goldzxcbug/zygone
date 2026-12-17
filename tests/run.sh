@@ -9,8 +9,8 @@ trap cleanup EXIT
 export ASAN_OPTIONS=detect_leaks=0
 
 server() { # runs until its last window is gone
-    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch"
-    ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" >"$T/log" 2>&1 & SERVER=$!
+    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device"
+    ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" ${DEVICE:+"$T/device"} >"$T/log" 2>&1 & SERVER=$!
     for _ in $(seq 50); do [ -S "$T/socket" ] && return; sleep 0.1; done
 }
 check() { # NAME COMMAND...
@@ -31,18 +31,28 @@ check "a window comes after the splash" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "the splash leaves by itself" timeout 1 tail --pid=$SPLASH -f /dev/null
 check "the server ends after both" ended
 
+DEVICE=1
 server
+python3 -c '
+import struct, time
+with open("'"$T/device"'", "wb", buffering=0) as f:
+    while True:
+        for d in 3, -3:
+            f.write(struct.pack("llHHi", 0, 0, 2, 0, d) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.002)
+' 2>/dev/null & MOUSE=$!
 check "hostile clients" timeout 60 "$BIN/hostile" "$T/socket"
 check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1
 check "the server ends cleanly" ended
+kill $MOUSE
 
 if command -v Xwayland >/dev/null; then
+    DEVICE=1 TOP=96; export TOP
     server
     for n in $(seq 70 99); do [ -e /tmp/.X11-unix/X$n ] || break; done
     WAYLAND_DISPLAY=$T/socket Xwayland :$n -fullscreen -shm >"$T/xwayland" 2>&1 & XWAYLAND=$!
     for _ in $(seq 50); do [ -S /tmp/.X11-unix/X$n ] && break; sleep 0.1; done
     sleep 0.5
-    check "stock Xwayland: picture and touch" python3 tests/test_x11.py :$n "$T/image" "$T/touch" $W $H
+    check "stock Xwayland: picture, touch below a notch, keyboard, mouse" python3 tests/test_x11.py :$n "$T/image" "$T/touch" $W $H "$T/device" $TOP
     [ $FAILED = 0 ] || sed 's/^/      /' "$T/xwayland"
     kill $XWAYLAND
     check "the server ends after Xwayland" ended
