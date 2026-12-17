@@ -45,6 +45,10 @@ check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1
 check "the server ends cleanly" ended
 kill $MOUSE
 
+server
+check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
+check "the server ends after it" ended
+
 if command -v Xwayland >/dev/null; then
     DEVICE=1 TOP=96 SPEED=50; export TOP SPEED
     server

@@ -62,16 +62,26 @@ static void set_mapped(struct xdg_surface *xdg, bool mapped) {
   server_mapped_changed(server);
 }
 
+/* A window that draws at twice its size wants to be sharp, not small: it gets
+ * the panel in its own units, and each of its pixels is one of the panel's. */
+int xdg_surface_scale(const struct xdg_surface *xdg) {
+  while (xdg && xdg->is_popup)
+    xdg = xdg->parent;
+  const int scale = xdg && xdg->surface ? xdg->surface->current.scale : 1;
+  return scale < MAX_SCALE ? scale : MAX_SCALE;
+}
+
 void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y) {
   const struct server *server = xdg->surface->server;
+  const int scale = xdg_surface_scale(xdg);
   if (xdg->is_popup) {
-    *x = xdg->x - xdg->geometry.x1;
-    *y = xdg->y - xdg->geometry.y1;
+    *x = to_panel(xdg->x, scale) - to_panel(xdg->geometry.x1, scale);
+    *y = to_panel(xdg->y, scale) - to_panel(xdg->geometry.y1, scale);
     if (xdg->parent && xdg->parent->surface) {
       int px, py;
       xdg_surface_place(xdg->parent, &px, &py);
-      *x += px + xdg->parent->geometry.x1;
-      *y += py + xdg->parent->geometry.y1;
+      *x += px + to_panel(xdg->parent->geometry.x1, scale);
+      *y += py + to_panel(xdg->parent->geometry.y1, scale);
     }
     return;
   }
@@ -81,8 +91,10 @@ void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y) {
       set ? xdg->geometry.x2 - xdg->geometry.x1 : surface_width(xdg->surface);
   const int height =
       set ? xdg->geometry.y2 - xdg->geometry.y1 : surface_height(xdg->surface);
-  *x = (server->panel->width - width) / 2 - xdg->geometry.x1;
-  *y = (server->panel->height - height) / 2 - xdg->geometry.y1;
+  *x = (server->panel->width - to_panel(width, scale)) / 2 -
+       to_panel(xdg->geometry.x1, scale);
+  *y = (server->panel->height - to_panel(height, scale)) / 2 -
+       to_panel(xdg->geometry.y1, scale);
 }
 
 /* Popups */
@@ -137,14 +149,15 @@ static void popup_position(struct xdg_surface *xdg,
   /* shortcut: always slides into the panel, whatever the client allows. Add
    * flipping if menus end up on top of the button that opened them. */
   int px = 0, py = 0;
+  const int scale = xdg_surface_scale(xdg);
   if (xdg->parent && xdg->parent->surface) {
     xdg_surface_place(xdg->parent, &px, &py);
-    px += xdg->parent->geometry.x1;
-    py += xdg->parent->geometry.y1;
+    px = px / scale + xdg->parent->geometry.x1;
+    py = py / scale + xdg->parent->geometry.y1;
   }
   const struct panel *panel = xdg->surface->server->panel;
-  xdg->x = clamp(x + px, p->width, panel->width) - px;
-  xdg->y = clamp(y + py, p->height, panel->height) - py;
+  xdg->x = clamp(x + px, p->width, panel->width / scale) - px;
+  xdg->y = clamp(y + py, p->height, panel->height / scale) - py;
   xdg_popup_send_configure(xdg->role, xdg->x, xdg->y, p->width, p->height);
 }
 
@@ -185,7 +198,9 @@ static void toplevel_configure(struct xdg_surface *xdg) {
       *state = all[i];
   }
   const struct panel *panel = xdg->surface->server->panel;
-  xdg_toplevel_send_configure(xdg->role, panel->width, panel->height, &states);
+  xdg->scale = xdg_surface_scale(xdg);
+  xdg_toplevel_send_configure(xdg->role, panel->width / xdg->scale,
+                              panel->height / xdg->scale, &states);
   wl_array_release(&states);
   send_configure(xdg);
 }
@@ -411,6 +426,8 @@ void xdg_surface_committed(struct xdg_surface *xdg) {
       send_configure(xdg);
     else
       toplevel_configure(xdg);
+  } else if (!xdg->is_popup && xdg->scale != xdg_surface_scale(xdg)) {
+    toplevel_configure(xdg);
   }
   set_mapped(xdg, xdg->surface->current.buffer != NULL);
 }

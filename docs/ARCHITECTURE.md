@@ -43,6 +43,8 @@ take the panel right back.
 `xdg_wm_base` 3, `wl_seat` 7 with touch, and one `wl_output`.
 
 - Every window gets the whole panel. A desktop is one window.
+- A window that draws at scale 2 or 3 gets the panel in its own units, and its pixels are the panel's. So a desktop's
+  own scale setting works, in whole numbers.
 - It draws on the CPU, and only what changed. The panel gives the pace, because taking its next buffer waits.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 

@@ -160,8 +160,11 @@ $(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c tests/clawd_main.c) $(call 
 $(OUT)/host/hostile: $(call our,host,tests/hostile.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
+$(OUT)/host/scaled: $(call our,host,tests/scaled.c) $(call ext,host,$(CLIENT_LIB))
+	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled)
 
 check: host
 	tests/run.sh $(OUT)/host

@@ -17,10 +17,13 @@ static void damage_cursor(struct server *server) {
   const struct pointer *pointer = &server->pointer;
   if (!pointer->visible || !pointer->cursor)
     return;
-  const int x = (int)pointer->x - pointer->hot_x,
-            y = (int)pointer->y - pointer->hot_y;
-  server_damage(server, (struct rect){x, y, x + surface_width(pointer->cursor),
-                                      y + surface_height(pointer->cursor)});
+  const int scale = pointer->focus_scale;
+  const int x = (int)pointer->x - to_panel(pointer->hot_x, scale),
+            y = (int)pointer->y - to_panel(pointer->hot_y, scale);
+  server_damage(
+      server,
+      (struct rect){x, y, x + to_panel(surface_width(pointer->cursor), scale),
+                    y + to_panel(surface_height(pointer->cursor), scale)});
 }
 
 static void set_cursor(struct server *server, struct surface *cursor, int hot_x,
@@ -52,12 +55,22 @@ static void focus_gone(struct wl_listener *listener, void *data) {
   pointer->buttons = 0;
 }
 
+/* From the panel to the units of the surface under the mouse. */
+static wl_fixed_t focus_x(const struct pointer *pointer) {
+  return wl_fixed_from_double((pointer->x - pointer->focus_x) /
+                              pointer->focus_scale);
+}
+
+static wl_fixed_t focus_y(const struct pointer *pointer) {
+  return wl_fixed_from_double((pointer->y - pointer->focus_y) /
+                              pointer->focus_scale);
+}
+
 static void send_enter(struct server *server, struct wl_resource *resource) {
   const struct pointer *pointer = &server->pointer;
   wl_pointer_send_enter(resource, wl_display_next_serial(server->display),
-                        pointer->focus->resource,
-                        wl_fixed_from_double(pointer->x - pointer->focus_x),
-                        wl_fixed_from_double(pointer->y - pointer->focus_y));
+                        pointer->focus->resource, focus_x(pointer),
+                        focus_y(pointer));
   if (wl_resource_get_version(resource) >= WL_POINTER_FRAME_SINCE_VERSION)
     wl_pointer_send_frame(resource);
 }
@@ -66,7 +79,10 @@ static void set_focus(struct server *server, const struct placed *placed) {
   struct pointer *pointer = &server->pointer;
   struct surface *surface = placed ? placed->surface : NULL;
   const int x = placed ? placed->x : 0, y = placed ? placed->y : 0;
+  const int scale = placed ? placed->scale : 1;
   struct wl_resource *p;
+  if (scale != pointer->focus_scale)
+    server_damage_all(server); /* the cursor changes its size */
   if (surface != pointer->focus) {
     const struct wl_client *before =
         pointer->focus ? wl_resource_get_client(pointer->focus->resource)
@@ -82,6 +98,7 @@ static void set_focus(struct server *server, const struct placed *placed) {
     pointer->focus = surface;
     pointer->focus_x = x;
     pointer->focus_y = y;
+    pointer->focus_scale = scale;
     if (surface) {
       wl_signal_add(&surface->destroyed, &pointer->focus_gone);
       FOR_EACH_POINTER(p, pointer) send_enter(server, p);
@@ -89,6 +106,7 @@ static void set_focus(struct server *server, const struct placed *placed) {
   }
   pointer->focus_x = x;
   pointer->focus_y = y;
+  pointer->focus_scale = scale;
 }
 
 static double limit(double value, int size) {
@@ -107,9 +125,8 @@ void pointer_motion(struct server *server, double dx, double dy) {
     set_focus(server, placed_at(server, pointer->x, pointer->y));
   struct wl_resource *p;
   FOR_EACH_POINTER(p, pointer)
-  wl_pointer_send_motion(p, (uint32_t)now_ms(),
-                         wl_fixed_from_double(pointer->x - pointer->focus_x),
-                         wl_fixed_from_double(pointer->y - pointer->focus_y));
+  wl_pointer_send_motion(p, (uint32_t)now_ms(), focus_x(pointer),
+                         focus_y(pointer));
 }
 
 void pointer_button(struct server *server, uint32_t button, bool down) {
@@ -224,6 +241,7 @@ void pointer_init(struct server *server) {
   wl_list_init(&pointer->resources);
   pointer->focus_gone.notify = focus_gone;
   pointer->cursor_gone.notify = cursor_gone;
+  pointer->focus_scale = 1;
   pointer->speed = 1.5; /* felt right on a 6.7 inch phone */
   pointer->x = server->panel->width / 2;
   pointer->y = server->panel->height / 2;

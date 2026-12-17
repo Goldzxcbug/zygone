@@ -15,7 +15,7 @@ struct finger {
   struct surface
       *surface; /* where it went down, NULL if nowhere or gone since */
   struct wl_listener surface_destroyed;
-  int surface_x, surface_y;
+  int surface_x, surface_y, surface_scale;
   bool down;
 };
 
@@ -34,6 +34,12 @@ struct touch_device {
                                  wl_resource_get_client(t) ==                  \
                                      wl_resource_get_client(                   \
                                          (finger)->surface->resource))
+
+/* From the panel to the units of the surface under the finger. */
+static wl_fixed_t to_surface(const struct finger *finger, double panel,
+                             int surface) {
+  return wl_fixed_from_double((panel - surface) / finger->surface_scale);
+}
 
 static void finger_forget(struct finger *finger) {
   if (finger->surface)
@@ -60,14 +66,15 @@ static void finger_down(struct server *server, struct finger *finger, int index,
   finger->surface = surface;
   finger->surface_x = placed->x;
   finger->surface_y = placed->y;
+  finger->surface_scale = placed->scale;
   finger->surface_destroyed.notify = finger_surface_gone;
   wl_signal_add(&surface->destroyed, &finger->surface_destroyed);
   const uint32_t serial = wl_display_next_serial(server->display);
   struct wl_resource *touch;
   FOR_EACH_TOUCH(touch, finger, server)
   wl_touch_send_down(touch, serial, (uint32_t)now_ms(), surface->resource,
-                     index, wl_fixed_from_double(x - finger->surface_x),
-                     wl_fixed_from_double(y - finger->surface_y));
+                     index, to_surface(finger, x, finger->surface_x),
+                     to_surface(finger, y, finger->surface_y));
 }
 
 static void finger_up(struct server *server, struct finger *finger, int index) {
@@ -100,8 +107,8 @@ static void end_packet(struct touch_device *device) {
     } else {
       FOR_EACH_TOUCH(touch, finger, server)
       wl_touch_send_motion(touch, (uint32_t)now_ms(), i,
-                           wl_fixed_from_double(x - finger->surface_x),
-                           wl_fixed_from_double(y - finger->surface_y));
+                           to_surface(finger, x, finger->surface_x),
+                           to_surface(finger, y, finger->surface_y));
     }
     if (finger->surface)
       clients[i] = wl_resource_get_client(finger->surface->resource);

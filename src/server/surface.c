@@ -194,6 +194,7 @@ static void apply_children(struct wl_list *children) {
 static void apply(struct surface *surface, struct surface_state *state) {
   struct server *server = surface->server;
   const int width = surface_width(surface), height = surface_height(surface);
+  const int scale = surface->current.scale;
   surface->current.damage = (struct rect){0};
   state_merge(&surface->current, state);
   apply_children(&surface->below);
@@ -203,7 +204,8 @@ static void apply(struct surface *surface, struct surface_state *state) {
 
   wl_list_insert_list(server->callbacks.prev, &surface->current.callbacks);
   wl_list_init(&surface->current.callbacks);
-  if (surface_width(surface) != width || surface_height(surface) != height) {
+  if (surface_width(surface) != width || surface_height(surface) != height ||
+      surface->current.scale != scale) {
     server_damage_all(server);
   } else if (!rect_empty(surface->current.damage)) {
     int count;
@@ -212,9 +214,12 @@ static void apply(struct surface *surface, struct surface_state *state) {
                                          (struct rect){0, 0, width, height});
     for (int i = 0; i < count; i++)
       if (placed[i].surface == surface && !rect_empty(d))
-        server_damage(server,
-                      (struct rect){placed[i].x + d.x1, placed[i].y + d.y1,
-                                    placed[i].x + d.x2, placed[i].y + d.y2});
+        server_damage(
+            server,
+            (struct rect){placed[i].x + to_panel(d.x1, placed[i].scale),
+                          placed[i].y + to_panel(d.y1, placed[i].scale),
+                          placed[i].x + to_panel(d.x2, placed[i].scale),
+                          placed[i].y + to_panel(d.y2, placed[i].scale)});
   }
   server_schedule_frame(server); /* for the callbacks */
 }
@@ -586,17 +591,19 @@ void compositor_init(struct server *server) {
 
 static struct wl_array placed_array;
 
-static void place(struct surface *surface, int x, int y) {
+static void place(struct surface *surface, int x, int y, int scale) {
   struct subsurface *sub;
   if (!surface->current.buffer)
     return; /* and nothing on top of it either */
   wl_list_for_each(sub, &surface->below, link)
-      place(sub->surface, x + sub->x, y + sub->y);
+      place(sub->surface, x + to_panel(sub->x, scale),
+            y + to_panel(sub->y, scale), scale);
   struct placed *placed = wl_array_add(&placed_array, sizeof(*placed));
   if (placed)
-    *placed = (struct placed){surface, x, y};
+    *placed = (struct placed){surface, x, y, scale};
   wl_list_for_each(sub, &surface->above, link)
-      place(sub->surface, x + sub->x, y + sub->y);
+      place(sub->surface, x + to_panel(sub->x, scale),
+            y + to_panel(sub->y, scale), scale);
 }
 
 const struct placed *scene(struct server *server, int *count) {
@@ -605,16 +612,18 @@ const struct placed *scene(struct server *server, int *count) {
   int x, y;
   wl_list_for_each(xdg, &server->toplevels, link) {
     xdg_surface_place(xdg, &x, &y);
-    place(xdg->surface, x, y);
+    place(xdg->surface, x, y, xdg_surface_scale(xdg));
   }
   wl_list_for_each(xdg, &server->popups, link) {
     xdg_surface_place(xdg, &x, &y);
-    place(xdg->surface, x, y);
+    place(xdg->surface, x, y, xdg_surface_scale(xdg));
   }
   const struct pointer *pointer = &server->pointer;
   if (pointer->visible && pointer->cursor)
-    place(pointer->cursor, (int)pointer->x - pointer->hot_x,
-          (int)pointer->y - pointer->hot_y);
+    place(pointer->cursor,
+          (int)pointer->x - to_panel(pointer->hot_x, pointer->focus_scale),
+          (int)pointer->y - to_panel(pointer->hot_y, pointer->focus_scale),
+          pointer->focus_scale);
   *count = (int)(placed_array.size / sizeof(struct placed));
   return placed_array.data;
 }
@@ -622,9 +631,10 @@ const struct placed *scene(struct server *server, int *count) {
 const struct placed *placed_at(struct server *server, double x, double y) {
   int count;
   const struct placed *placed = scene(server, &count);
-  while (count > 0 &&
-         !surface_takes_input(placed[count - 1].surface,
-                              x - placed[count - 1].x, y - placed[count - 1].y))
+  while (count > 0 && !surface_takes_input(
+                          placed[count - 1].surface,
+                          (x - placed[count - 1].x) / placed[count - 1].scale,
+                          (y - placed[count - 1].y) / placed[count - 1].scale))
     count--;
   return count > 0 ? &placed[count - 1] : NULL;
 }

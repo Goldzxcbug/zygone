@@ -20,12 +20,14 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
                          int stride, struct rect clip) {
   const struct surface *surface = placed->surface;
   struct wl_shm_buffer *shm = surface->current.buffer->shm;
-  const int scale = surface->current.scale;
+  /* Pixels of the buffer, for this many of the panel */
+  const int64_t from_scale = surface->current.scale, to_scale = placed->scale;
   const bool opaque = wl_shm_buffer_get_format(shm) == WL_SHM_FORMAT_XRGB8888;
-  const struct rect area =
-      rect_intersect(clip, (struct rect){placed->x, placed->y,
-                                         placed->x + surface_width(surface),
-                                         placed->y + surface_height(surface)});
+  const struct rect area = rect_intersect(
+      clip, (struct rect){
+                placed->x, placed->y,
+                placed->x + to_panel(surface_width(surface), placed->scale),
+                placed->y + to_panel(surface_height(surface), placed->scale)});
   if (rect_empty(area))
     return;
 
@@ -36,17 +38,19 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
   const uint8_t *source = wl_shm_buffer_get_data(shm);
   for (int y = area.y1; y < area.y2; y++) {
     const uint32_t *from =
-        (const uint32_t *)(source + (size_t)((y - placed->y) * scale) *
-                                        (size_t)source_stride) +
-        (area.x1 - placed->x) * scale;
+        (const uint32_t *)(source +
+                           (size_t)((y - placed->y) * from_scale / to_scale) *
+                               (size_t)source_stride);
     uint32_t *to = pixels + (size_t)y * (size_t)stride + area.x1;
     const int count = area.x2 - area.x1;
-    if (opaque && scale == 1) {
+    if (opaque && from_scale == to_scale) {
+      from += area.x1 - placed->x;
       for (int i = 0; i < count; i++)
         to[i] = to_rgba(from[i]) | 0xff000000u;
     } else {
       for (int i = 0; i < count; i++) {
-        const uint32_t p = to_rgba(from[i * scale]);
+        const uint32_t p =
+            to_rgba(from[(area.x1 - placed->x + i) * from_scale / to_scale]);
         to[i] = opaque ? p | 0xff000000u : p >> 24 == 255 ? p : over(p, to[i]);
       }
     }
@@ -66,8 +70,9 @@ void render(struct server *server, uint32_t *pixels, int stride,
     if (wl_shm_buffer_get_format(s->current.buffer->shm) ==
             WL_SHM_FORMAT_XRGB8888 &&
         placed[i].x <= damage.x1 && placed[i].y <= damage.y1 &&
-        placed[i].x + surface_width(s) >= damage.x2 &&
-        placed[i].y + surface_height(s) >= damage.y2)
+        placed[i].x + to_panel(surface_width(s), placed[i].scale) >=
+            damage.x2 &&
+        placed[i].y + to_panel(surface_height(s), placed[i].scale) >= damage.y2)
       first = i + 1;
   }
   if (first == 0) {

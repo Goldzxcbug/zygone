@@ -11,6 +11,7 @@
 #define MAX_FINGERS 16
 #define KEYS 256     /* above are buttons */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
+#define MAX_SCALE 8
 
 struct surface;
 
@@ -22,7 +23,7 @@ struct pointer {
   uint32_t buttons;         /* that are down, from BTN_MOUSE */
   struct surface *focus, *cursor;
   struct wl_listener focus_gone, cursor_gone;
-  int focus_x, focus_y, hot_x, hot_y;
+  int focus_x, focus_y, focus_scale, hot_x, hot_y;
 };
 
 struct keyboard {
@@ -114,13 +115,22 @@ struct xdg_surface {
   struct rect
       geometry; /* the visible part of the surface, empty when not set */
   int x, y;     /* popup: place relative to the parent's geometry */
+  int scale;    /* windows only: what its size was last told in */
 };
 
-/* One surface with its place on the panel. */
+/* One surface with its place on the panel. A client counts in its own units,
+ * and scale is how many of the panel's pixels one of them is. */
 struct placed {
   struct surface *surface;
-  int x, y;
+  int x, y, scale;
 };
+
+/* Places come from the client. Nothing real is a million units away, and so
+ * their sums fit in an int. */
+static inline int to_panel(int units, int scale) {
+  const int far = 1 << 20;
+  return (units < -far ? -far : units > far ? far : units) * scale;
+}
 
 static inline bool rect_empty(struct rect r) {
   return r.x1 >= r.x2 || r.y1 >= r.y2;
@@ -151,6 +161,7 @@ void xdg_surface_committed(struct xdg_surface *xdg);
 void xdg_surface_gone(
     struct xdg_surface *xdg); /* its wl_surface was destroyed */
 void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y);
+int xdg_surface_scale(const struct xdg_surface *xdg);
 void popups_dismiss(struct server *server, struct wl_client *except);
 
 /* render.c */
