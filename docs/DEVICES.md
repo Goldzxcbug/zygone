@@ -13,13 +13,14 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | `zygone check` | ok | ok | ok | ok |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | pixels, 54.5 fps | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
-| Clawd, `--takeover` | seen | seen | seen | |
+| Clawd, `--takeover` | seen | seen | seen | seen |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps |
 | XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | |
-| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | |
+| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 | Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 69 to 78 fps |
+| Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand |
 
 ## Half an hour
 
