@@ -1,0 +1,616 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "internal.h"
+
+#include <stdlib.h>
+
+/* Regions */
+
+struct region_op {
+  bool add;
+  struct rect rect;
+};
+
+static void region_copy(struct region *to, const struct region *from) {
+  wl_array_release(&to->ops);
+  wl_array_init(&to->ops);
+  wl_array_copy(&to->ops, (struct wl_array *)&from->ops);
+}
+
+static bool region_contains(const struct region *region, double x, double y) {
+  bool inside = false;
+  const struct region_op *op;
+  wl_array_for_each(op, &region->ops) if (x >= op->rect.x1 && x < op->rect.x2 &&
+                                          y >= op->rect.y1 && y < op->rect.y2)
+      inside = op->add;
+  return inside;
+}
+
+/* Sizes come from the client, so their sum may not fit in an int. */
+static struct rect rect_from_size(int x, int y, int width, int height) {
+  const int64_t x2 = (int64_t)x + (width > 0 ? width : 0),
+                y2 = (int64_t)y + (height > 0 ? height : 0);
+  return (struct rect){x, y, x2 > INT32_MAX ? INT32_MAX : (int)x2,
+                       y2 > INT32_MAX ? INT32_MAX : (int)y2};
+}
+
+static void region_op(struct wl_resource *resource, bool add, int x, int y,
+                      int width, int height) {
+  struct region *region = wl_resource_get_user_data(resource);
+  struct region_op *op = wl_array_add(&region->ops, sizeof(*op));
+  if (op)
+    *op = (struct region_op){add, rect_from_size(x, y, width, height)};
+  else
+    wl_resource_post_no_memory(resource);
+}
+
+static void region_add(struct wl_client *client, struct wl_resource *resource,
+                       int x, int y, int w, int h) {
+  (void)client;
+  region_op(resource, true, x, y, w, h);
+}
+
+static void region_subtract(struct wl_client *client,
+                            struct wl_resource *resource, int x, int y, int w,
+                            int h) {
+  (void)client;
+  region_op(resource, false, x, y, w, h);
+}
+
+static void destroy_resource(struct wl_client *client,
+                             struct wl_resource *resource) {
+  (void)client;
+  wl_resource_destroy(resource);
+}
+
+static const struct wl_region_interface region_impl = {
+    .destroy = destroy_resource,
+    .add = region_add,
+    .subtract = region_subtract};
+
+static void region_free(struct wl_resource *resource) {
+  struct region *region = wl_resource_get_user_data(resource);
+  wl_array_release(&region->ops);
+  free(region);
+}
+
+/* Buffers */
+
+static void buffer_destroyed(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct buffer *buffer = wl_container_of(listener, buffer, destroyed);
+  buffer->resource = NULL;
+  wl_list_init(&buffer->destroyed.link);
+}
+
+static struct buffer *buffer_create(struct wl_resource *resource) {
+  struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
+  struct buffer *buffer = shm ? calloc(1, sizeof(*buffer)) : NULL;
+  if (!buffer)
+    return NULL;
+  buffer->shm = wl_shm_buffer_ref(shm);
+  buffer->width = wl_shm_buffer_get_width(shm);
+  buffer->height = wl_shm_buffer_get_height(shm);
+  buffer->resource = resource;
+  buffer->destroyed.notify = buffer_destroyed;
+  wl_resource_add_destroy_listener(resource, &buffer->destroyed);
+  return buffer;
+}
+
+static void buffer_free(struct buffer *buffer, bool release) {
+  if (!buffer)
+    return;
+  if (release && buffer->resource)
+    wl_buffer_send_release(buffer->resource);
+  wl_list_remove(&buffer->destroyed.link);
+  wl_shm_buffer_unref(buffer->shm);
+  free(buffer);
+}
+
+/* Surface state */
+
+static void state_init(struct surface_state *state) {
+  *state = (struct surface_state){.scale = 1, .input_everywhere = true};
+  wl_list_init(&state->callbacks);
+  wl_array_init(&state->input.ops);
+}
+
+static void state_finish(struct surface_state *state) {
+  buffer_free(state->buffer, true);
+  struct wl_resource *callback, *next;
+  wl_resource_for_each_safe(callback, next, &state->callbacks)
+      wl_resource_destroy(callback);
+  wl_array_release(&state->input.ops);
+}
+
+/* Moves everything that was set in from into to. */
+static void state_merge(struct surface_state *to, struct surface_state *from) {
+  if (from->attached) {
+    const bool same = to->buffer && from->buffer &&
+                      to->buffer->resource == from->buffer->resource;
+    buffer_free(to->buffer, !same);
+    to->buffer = from->buffer;
+    to->attached = true;
+    from->buffer = NULL;
+    from->attached = false;
+  }
+  to->scale = from->scale;
+  to->damage = rect_union(to->damage, from->damage);
+  from->damage = (struct rect){0};
+  wl_list_insert_list(to->callbacks.prev, &from->callbacks);
+  wl_list_init(&from->callbacks);
+  if (from->input_set) {
+    region_copy(&to->input, &from->input);
+    to->input_everywhere = from->input_everywhere;
+    to->input_set = true;
+    from->input_set = false;
+  }
+}
+
+int surface_width(const struct surface *surface) {
+  return surface->current.buffer
+             ? surface->current.buffer->width / surface->current.scale
+             : 0;
+}
+
+int surface_height(const struct surface *surface) {
+  return surface->current.buffer
+             ? surface->current.buffer->height / surface->current.scale
+             : 0;
+}
+
+bool surface_takes_input(const struct surface *surface, double x, double y) {
+  return x >= 0 && y >= 0 && x < surface_width(surface) &&
+         y < surface_height(surface) &&
+         (surface->current.input_everywhere ||
+          region_contains(&surface->current.input, x, y));
+}
+
+static bool is_sync(const struct surface *surface) {
+  for (const struct subsurface *sub = surface->sub; sub && sub->parent;
+       sub = sub->parent->sub)
+    if (sub->sync)
+      return true;
+  return false;
+}
+
+static void apply(struct surface *surface, struct surface_state *state);
+
+static void apply_children(struct wl_list *children) {
+  struct subsurface *sub;
+  wl_list_for_each(sub, children, link) {
+    if (sub->x != sub->next_x || sub->y != sub->next_y) {
+      sub->x = sub->next_x;
+      sub->y = sub->next_y;
+      server_damage_all(sub->surface->server);
+    }
+    if (sub->has_cached) {
+      sub->has_cached = false;
+      apply(sub->surface, &sub->surface->cached);
+    }
+  }
+}
+
+static void apply(struct surface *surface, struct surface_state *state) {
+  struct server *server = surface->server;
+  const int width = surface_width(surface), height = surface_height(surface);
+  surface->current.damage = (struct rect){0};
+  state_merge(&surface->current, state);
+  apply_children(&surface->below);
+  apply_children(&surface->above);
+  if (surface->xdg)
+    xdg_surface_committed(surface->xdg);
+
+  wl_list_insert_list(server->callbacks.prev, &surface->current.callbacks);
+  wl_list_init(&surface->current.callbacks);
+  if (surface_width(surface) != width || surface_height(surface) != height) {
+    server_damage_all(server);
+  } else if (!rect_empty(surface->current.damage)) {
+    int count;
+    const struct placed *placed = scene(server, &count);
+    const struct rect d = rect_intersect(surface->current.damage,
+                                         (struct rect){0, 0, width, height});
+    for (int i = 0; i < count; i++)
+      if (placed[i].surface == surface && !rect_empty(d))
+        server_damage(server,
+                      (struct rect){placed[i].x + d.x1, placed[i].y + d.y1,
+                                    placed[i].x + d.x2, placed[i].y + d.y2});
+  }
+  server_schedule_frame(server); /* for the callbacks */
+}
+
+/* wl_surface */
+
+static void surface_attach(struct wl_client *client,
+                           struct wl_resource *resource,
+                           struct wl_resource *buffer, int x, int y) {
+  (void)client;
+  (void)x;
+  (void)y;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  buffer_free(surface->pending.buffer, false);
+  surface->pending.buffer = NULL;
+  surface->pending.attached = true;
+  if (buffer && !(surface->pending.buffer = buffer_create(buffer)))
+    wl_resource_post_no_memory(resource);
+}
+
+static void surface_damage(struct wl_client *client,
+                           struct wl_resource *resource, int x, int y, int w,
+                           int h) {
+  (void)client;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  surface->pending.damage =
+      rect_union(surface->pending.damage, rect_from_size(x, y, w, h));
+}
+
+static void surface_damage_buffer(struct wl_client *client,
+                                  struct wl_resource *resource, int x, int y,
+                                  int w, int h) {
+  (void)client;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  const int scale = surface->pending.scale;
+  struct rect r = rect_from_size(x, y, w, h);
+  r = (struct rect){r.x1 / scale, r.y1 / scale,
+                    r.x2 / scale + (r.x2 % scale != 0),
+                    r.y2 / scale + (r.y2 % scale != 0)};
+  surface->pending.damage = rect_union(surface->pending.damage, r);
+}
+
+static void callback_gone(struct wl_resource *resource) {
+  wl_list_remove(wl_resource_get_link(resource));
+}
+
+static void surface_frame(struct wl_client *client,
+                          struct wl_resource *resource, uint32_t id) {
+  struct surface *surface = wl_resource_get_user_data(resource);
+  struct wl_resource *callback =
+      wl_resource_create(client, &wl_callback_interface, 1, id);
+  if (!callback) {
+    wl_resource_post_no_memory(resource);
+    return;
+  }
+  wl_resource_set_implementation(callback, NULL, NULL, callback_gone);
+  wl_list_insert(surface->pending.callbacks.prev,
+                 wl_resource_get_link(callback));
+}
+
+static void surface_opaque(struct wl_client *client,
+                           struct wl_resource *resource,
+                           struct wl_resource *region) {
+  /* Only a hint, and the pixel format already says it. */
+  (void)client;
+  (void)resource;
+  (void)region;
+}
+
+static void surface_input(struct wl_client *client,
+                          struct wl_resource *resource,
+                          struct wl_resource *region) {
+  (void)client;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  surface->pending.input_set = true;
+  surface->pending.input_everywhere = !region;
+  if (region)
+    region_copy(&surface->pending.input, wl_resource_get_user_data(region));
+}
+
+static void surface_commit(struct wl_client *client,
+                           struct wl_resource *resource) {
+  (void)client;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  if (is_sync(surface)) {
+    state_merge(&surface->cached, &surface->pending);
+    surface->sub->has_cached = true;
+    return;
+  }
+  if (surface->sub && surface->sub->has_cached) {
+    surface->sub->has_cached = false;
+    state_merge(&surface->cached, &surface->pending);
+    apply(surface, &surface->cached);
+    return;
+  }
+  apply(surface, &surface->pending);
+}
+
+static void surface_transform(struct wl_client *client,
+                              struct wl_resource *resource, int transform) {
+  /* shortcut: turned buffers are shown unturned, add it when a client really
+   * uses them */
+  (void)client;
+  (void)resource;
+  (void)transform;
+}
+
+static void surface_scale(struct wl_client *client,
+                          struct wl_resource *resource, int scale) {
+  (void)client;
+  struct surface *surface = wl_resource_get_user_data(resource);
+  if (scale < 1)
+    wl_resource_post_error(resource, WL_SURFACE_ERROR_INVALID_SCALE, "scale %d",
+                           scale);
+  else
+    surface->pending.scale = scale;
+}
+
+static void surface_offset(struct wl_client *client,
+                           struct wl_resource *resource, int x, int y) {
+  (void)client;
+  (void)resource;
+  (void)x;
+  (void)y;
+}
+
+static const struct wl_surface_interface surface_impl = {
+    .destroy = destroy_resource,
+    .attach = surface_attach,
+    .damage = surface_damage,
+    .frame = surface_frame,
+    .set_opaque_region = surface_opaque,
+    .set_input_region = surface_input,
+    .commit = surface_commit,
+    .set_buffer_transform = surface_transform,
+    .set_buffer_scale = surface_scale,
+    .damage_buffer = surface_damage_buffer,
+    .offset = surface_offset,
+};
+
+static void surface_free(struct wl_resource *resource) {
+  struct surface *surface = wl_resource_get_user_data(resource);
+  wl_signal_emit_mutable(&surface->destroyed, surface);
+  if (surface->xdg)
+    xdg_surface_gone(surface->xdg);
+  if (surface->sub) {
+    surface->sub->surface = NULL;
+    if (surface->sub->parent)
+      server_damage_all(surface->server);
+    wl_list_remove(&surface->sub->link);
+    wl_list_init(&surface->sub->link);
+  }
+  state_finish(&surface->pending);
+  state_finish(&surface->cached);
+  state_finish(&surface->current);
+  free(surface);
+}
+
+/* wl_subsurface */
+
+static void sub_position(struct wl_client *client, struct wl_resource *resource,
+                         int x, int y) {
+  (void)client;
+  struct subsurface *sub = wl_resource_get_user_data(resource);
+  sub->next_x = x;
+  sub->next_y = y;
+}
+
+/* shortcut: takes effect at once and not with the parent's next commit */
+static void sub_restack(struct wl_resource *resource, struct wl_resource *other,
+                        bool above) {
+  struct subsurface *sub = wl_resource_get_user_data(resource);
+  struct surface *sibling = wl_resource_get_user_data(other);
+  if (!sub->surface || !sub->parent)
+    return;
+  struct wl_list *place;
+  if (sibling == sub->parent) {
+    place = above ? &sub->parent->above : sub->parent->below.prev;
+  } else if (sibling->sub && sibling->sub != sub &&
+             sibling->sub->parent == sub->parent) {
+    place = above ? &sibling->sub->link : sibling->sub->link.prev;
+  } else {
+    wl_resource_post_error(resource, WL_SUBSURFACE_ERROR_BAD_SURFACE,
+                           "not a sibling or the parent");
+    return;
+  }
+  if (place != &sub->link) {
+    wl_list_remove(&sub->link);
+    wl_list_insert(place, &sub->link);
+  }
+  server_damage_all(sub->surface->server);
+}
+
+static void sub_above(struct wl_client *client, struct wl_resource *resource,
+                      struct wl_resource *sibling) {
+  (void)client;
+  sub_restack(resource, sibling, true);
+}
+
+static void sub_below(struct wl_client *client, struct wl_resource *resource,
+                      struct wl_resource *sibling) {
+  (void)client;
+  sub_restack(resource, sibling, false);
+}
+
+static void sub_set_sync(struct wl_client *client,
+                         struct wl_resource *resource) {
+  (void)client;
+  ((struct subsurface *)wl_resource_get_user_data(resource))->sync = true;
+}
+
+static void sub_set_desync(struct wl_client *client,
+                           struct wl_resource *resource) {
+  (void)client;
+  struct subsurface *sub = wl_resource_get_user_data(resource);
+  sub->sync = false;
+  if (sub->surface && sub->has_cached && !is_sync(sub->surface)) {
+    sub->has_cached = false;
+    apply(sub->surface, &sub->surface->cached);
+  }
+}
+
+static const struct wl_subsurface_interface subsurface_impl = {
+    .destroy = destroy_resource,
+    .set_position = sub_position,
+    .place_above = sub_above,
+    .place_below = sub_below,
+    .set_sync = sub_set_sync,
+    .set_desync = sub_set_desync,
+};
+
+static void sub_free(struct wl_resource *resource) {
+  struct subsurface *sub = wl_resource_get_user_data(resource);
+  if (sub->surface) {
+    sub->surface->sub = NULL;
+    server_damage_all(sub->surface->server);
+  }
+  wl_list_remove(&sub->link);
+  wl_list_remove(&sub->parent_destroyed.link);
+  free(sub);
+}
+
+static void sub_parent_gone(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct subsurface *sub = wl_container_of(listener, sub, parent_destroyed);
+  sub->parent = NULL;
+  wl_list_remove(&sub->link);
+  wl_list_init(&sub->link);
+  wl_list_remove(&sub->parent_destroyed.link);
+  wl_list_init(&sub->parent_destroyed.link);
+}
+
+static void subcompositor_get(struct wl_client *client,
+                              struct wl_resource *resource, uint32_t id,
+                              struct wl_resource *surface_resource,
+                              struct wl_resource *parent_resource) {
+  struct surface *surface = wl_resource_get_user_data(surface_resource);
+  struct surface *parent = wl_resource_get_user_data(parent_resource);
+  if (surface->sub ||
+      (surface->role != ROLE_NONE && surface->role != ROLE_SUBSURFACE)) {
+    wl_resource_post_error(resource, WL_SUBCOMPOSITOR_ERROR_BAD_SURFACE,
+                           "the surface has a role");
+    return;
+  }
+  /* Drawing walks down the children, so they must not form a loop or go on
+   * forever. */
+  int depth = 0;
+  for (const struct surface *up = parent; up;
+       up = up->sub ? up->sub->parent : NULL) {
+    if (up == surface || ++depth > MAX_DEPTH) {
+      wl_resource_post_error(resource, WL_SUBCOMPOSITOR_ERROR_BAD_PARENT,
+                             "bad parent");
+      return;
+    }
+  }
+  struct subsurface *sub = calloc(1, sizeof(*sub));
+  struct wl_resource *created =
+      sub ? wl_resource_create(client, &wl_subsurface_interface, 1, id) : NULL;
+  if (!created) {
+    free(sub);
+    wl_resource_post_no_memory(resource);
+    return;
+  }
+  surface->role = ROLE_SUBSURFACE;
+  surface->sub = sub;
+  sub->surface = surface;
+  sub->parent = parent;
+  sub->sync = true;
+  sub->parent_destroyed.notify = sub_parent_gone;
+  wl_signal_add(&parent->destroyed, &sub->parent_destroyed);
+  wl_list_insert(parent->above.prev, &sub->link);
+  wl_resource_set_implementation(created, &subsurface_impl, sub, sub_free);
+}
+
+static const struct wl_subcompositor_interface subcompositor_impl = {
+    .destroy = destroy_resource, .get_subsurface = subcompositor_get};
+
+/* wl_compositor */
+
+static void create_surface(struct wl_client *client,
+                           struct wl_resource *resource, uint32_t id) {
+  struct surface *surface = calloc(1, sizeof(*surface));
+  struct wl_resource *created =
+      surface ? wl_resource_create(client, &wl_surface_interface,
+                                   wl_resource_get_version(resource), id)
+              : NULL;
+  if (!created) {
+    free(surface);
+    wl_resource_post_no_memory(resource);
+    return;
+  }
+  surface->server = wl_resource_get_user_data(resource);
+  surface->resource = created;
+  state_init(&surface->pending);
+  state_init(&surface->cached);
+  state_init(&surface->current);
+  wl_list_init(&surface->above);
+  wl_list_init(&surface->below);
+  wl_signal_init(&surface->destroyed);
+  wl_resource_set_implementation(created, &surface_impl, surface, surface_free);
+}
+
+static void create_region(struct wl_client *client,
+                          struct wl_resource *resource, uint32_t id) {
+  struct region *region = calloc(1, sizeof(*region));
+  struct wl_resource *created =
+      region ? wl_resource_create(client, &wl_region_interface, 1, id) : NULL;
+  if (!created) {
+    free(region);
+    wl_resource_post_no_memory(resource);
+    return;
+  }
+  wl_array_init(&region->ops);
+  wl_resource_set_implementation(created, &region_impl, region, region_free);
+}
+
+static const struct wl_compositor_interface compositor_impl = {
+    .create_surface = create_surface, .create_region = create_region};
+
+static void compositor_bind(struct wl_client *client, void *data,
+                            uint32_t version, uint32_t id) {
+  struct wl_resource *resource =
+      wl_resource_create(client, &wl_compositor_interface, (int)version, id);
+  if (resource)
+    wl_resource_set_implementation(resource, &compositor_impl, data, NULL);
+  else
+    wl_client_post_no_memory(client);
+}
+
+static void subcompositor_bind(struct wl_client *client, void *data,
+                               uint32_t version, uint32_t id) {
+  struct wl_resource *resource =
+      wl_resource_create(client, &wl_subcompositor_interface, (int)version, id);
+  if (resource)
+    wl_resource_set_implementation(resource, &subcompositor_impl, data, NULL);
+  else
+    wl_client_post_no_memory(client);
+}
+
+void compositor_init(struct server *server) {
+  /* 5: from 6 on, surfaces expect to be told a preferred scale. */
+  wl_global_create(server->display, &wl_compositor_interface, 5, server,
+                   compositor_bind);
+  wl_global_create(server->display, &wl_subcompositor_interface, 1, server,
+                   subcompositor_bind);
+}
+
+/* The scene */
+
+static struct wl_array placed_array;
+
+static void place(struct surface *surface, int x, int y) {
+  struct subsurface *sub;
+  if (!surface->current.buffer)
+    return; /* and nothing on top of it either */
+  wl_list_for_each(sub, &surface->below, link)
+      place(sub->surface, x + sub->x, y + sub->y);
+  struct placed *placed = wl_array_add(&placed_array, sizeof(*placed));
+  if (placed)
+    *placed = (struct placed){surface, x, y};
+  wl_list_for_each(sub, &surface->above, link)
+      place(sub->surface, x + sub->x, y + sub->y);
+}
+
+const struct placed *scene(struct server *server, int *count) {
+  placed_array.size = 0;
+  struct xdg_surface *xdg;
+  int x, y;
+  wl_list_for_each(xdg, &server->toplevels, link) {
+    xdg_surface_place(xdg, &x, &y);
+    place(xdg->surface, x, y);
+  }
+  wl_list_for_each(xdg, &server->popups, link) {
+    xdg_surface_place(xdg, &x, &y);
+    place(xdg->surface, x, y);
+  }
+  *count = (int)(placed_array.size / sizeof(struct placed));
+  return placed_array.data;
+}

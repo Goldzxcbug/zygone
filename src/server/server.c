@@ -1,0 +1,171 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "internal.h"
+
+#include <stdlib.h>
+#include <time.h>
+
+/* How long the panel stays ours with nothing to show. Desktops restart parts of
+ * themselves. */
+#define EMPTY_MS 2000
+
+int64_t now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+struct rect rect_union(struct rect a, struct rect b) {
+  if (rect_empty(a))
+    return b;
+  if (rect_empty(b))
+    return a;
+  return (struct rect){a.x1 < b.x1 ? a.x1 : b.x1, a.y1 < b.y1 ? a.y1 : b.y1,
+                       a.x2 > b.x2 ? a.x2 : b.x2, a.y2 > b.y2 ? a.y2 : b.y2};
+}
+
+struct rect rect_intersect(struct rect a, struct rect b) {
+  struct rect r = {a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1,
+                   a.x2 < b.x2 ? a.x2 : b.x2, a.y2 < b.y2 ? a.y2 : b.y2};
+  return rect_empty(r) ? (struct rect){0} : r;
+}
+
+static int frame(void *data) {
+  struct server *server = data;
+  struct panel *panel = server->panel;
+  server->frame_pending = false;
+  server->last_frame_ms = now_ms();
+
+  /* With no window left, the last picture stays until one comes or the panel
+   * goes back. */
+  if (!rect_empty(server->damage) && !wl_list_empty(&server->toplevels)) {
+    struct rect damage = server->damage;
+    int stride;
+    uint32_t *pixels = panel->lock(panel, &damage, &stride);
+    if (!pixels) {
+      server_stop(server);
+      return 0;
+    }
+    server->damage = (struct rect){0};
+    render(server, pixels, stride, damage);
+    panel->post(panel);
+  }
+  struct wl_resource *callback, *next;
+  wl_resource_for_each_safe(callback, next, &server->callbacks) {
+    wl_callback_send_done(callback, (uint32_t)now_ms());
+    wl_resource_destroy(callback);
+  }
+  return 0;
+}
+
+void server_schedule_frame(struct server *server) {
+  if (!server->shown || server->frame_pending)
+    return;
+  server->frame_pending = true;
+  /* At least 1 ms away: a timer of 0 would disarm, and commits that arrive
+   * together share a frame. */
+  const int64_t wait =
+      server->last_frame_ms + 1000 / server->panel->hz - now_ms();
+  wl_event_source_timer_update(server->frame_timer, wait > 1 ? (int)wait : 1);
+}
+
+void server_damage(struct server *server, struct rect area) {
+  area = rect_intersect(
+      area, (struct rect){0, 0, server->panel->width, server->panel->height});
+  server->damage = rect_union(server->damage, area);
+  server_schedule_frame(server);
+}
+
+void server_damage_all(struct server *server) {
+  server_damage(
+      server, (struct rect){0, 0, server->panel->width, server->panel->height});
+}
+
+static int empty(void *data) {
+  server_stop(data);
+  return 0;
+}
+
+void server_mapped_changed(struct server *server) {
+  const bool visible = !wl_list_empty(&server->toplevels);
+  wl_event_source_timer_update(server->empty_timer,
+                               visible || !server->asked ? 0 : EMPTY_MS);
+  if (visible && !server->asked) {
+    server->asked = true;
+    server->events.picture(server->events.data);
+  }
+  server_damage_all(server);
+}
+
+void server_show(struct server *server) {
+  server->shown = true;
+  server_damage_all(server);
+}
+
+struct watch {
+  void (*readable)(int fd, void *data);
+  void *data;
+};
+
+static int watch_ready(int fd, uint32_t mask, void *data) {
+  (void)mask;
+  struct watch *watch = data;
+  watch->readable(fd, watch->data);
+  return 0;
+}
+
+void server_watch(struct server *server, int fd,
+                  void (*readable)(int fd, void *data), void *data) {
+  static struct watch watch; /* one is all anyone needs */
+  watch = (struct watch){readable, data};
+  wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE | WL_EVENT_HANGUP,
+                       watch_ready, &watch);
+}
+
+struct server *server_create(int listen_fd, struct panel *panel,
+                             const struct server_events *events) {
+  struct server *server = calloc(1, sizeof(*server));
+  if (!server)
+    return NULL;
+  server->panel = panel;
+  server->events = *events;
+  wl_list_init(&server->toplevels);
+  wl_list_init(&server->popups);
+  wl_list_init(&server->callbacks);
+  wl_list_init(&server->touches);
+  server->display = wl_display_create();
+  if (!server->display) {
+    free(server);
+    return NULL;
+  }
+  server->loop = wl_display_get_event_loop(server->display);
+  server->frame_timer = wl_event_loop_add_timer(server->loop, frame, server);
+  server->empty_timer = wl_event_loop_add_timer(server->loop, empty, server);
+  if (!server->frame_timer || !server->empty_timer ||
+      wl_display_init_shm(server->display) < 0 ||
+      wl_display_add_socket_fd(server->display, listen_fd) < 0) {
+    wl_display_destroy(server->display);
+    free(server);
+    return NULL;
+  }
+  compositor_init(server);
+  shell_init(server);
+  seat_init(server);
+  output_init(server);
+  return server;
+}
+
+void server_run(struct server *server) { wl_display_run(server->display); }
+
+void server_stop(struct server *server) {
+  wl_display_terminate(server->display);
+}
+
+void server_destroy(struct server *server) {
+  wl_display_destroy_clients(server->display);
+  seat_finish(server);
+  wl_event_source_remove(server->frame_timer);
+  wl_event_source_remove(server->empty_timer);
+  wl_display_destroy(server->display);
+  free(server);
+}

@@ -1,0 +1,31 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef ZG_SERVER_H
+#define ZG_SERVER_H
+
+#include "panel.h"
+
+struct server;
+
+struct server_events {
+  /* A client has something to show. Call server_show() when the panel is ours.
+   */
+  void (*picture)(void *data);
+  void *data;
+};
+
+/* Serves the listening socket until the last picture is gone, then returns.
+ * control_fd, if not -1, is watched and handed to control() when readable. */
+struct server *server_create(int listen_fd, struct panel *panel,
+                             const struct server_events *events);
+void server_watch(struct server *server, int fd,
+                  void (*readable)(int fd, void *data), void *data);
+void server_show(struct server *server);
+/* fd gives struct input_event from a multi-touch screen whose axes end at max_x
+ * and max_y. */
+bool server_add_touch(struct server *server, int fd, int max_x, int max_y);
+void server_run(struct server *server);
+void server_stop(struct server *server);
+void server_destroy(struct server *server);
+
+#endif

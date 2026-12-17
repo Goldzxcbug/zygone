@@ -1,0 +1,81 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "internal.h"
+
+static inline uint32_t to_rgba(uint32_t argb) {
+  return (argb & 0xff00ff00u) | (argb & 0xff) << 16 | (argb >> 16 & 0xff);
+}
+
+/* Both premultiplied. Two channels at a time, rounded. */
+static inline uint32_t over(uint32_t src, uint32_t dst) {
+  const uint32_t keep = 255 - (src >> 24);
+  uint32_t rb = (dst & 0xff00ff) * keep + 0x800080,
+           ga = (dst >> 8 & 0xff00ff) * keep + 0x800080;
+  rb = (rb + (rb >> 8 & 0xff00ff)) >> 8 & 0xff00ff;
+  ga = (ga + (ga >> 8 & 0xff00ff)) & 0xff00ff00u;
+  return src + (rb | ga);
+}
+
+static void draw_surface(const struct placed *placed, uint32_t *pixels,
+                         int stride, struct rect clip) {
+  const struct surface *surface = placed->surface;
+  struct wl_shm_buffer *shm = surface->current.buffer->shm;
+  const int scale = surface->current.scale;
+  const bool opaque = wl_shm_buffer_get_format(shm) == WL_SHM_FORMAT_XRGB8888;
+  const struct rect area =
+      rect_intersect(clip, (struct rect){placed->x, placed->y,
+                                         placed->x + surface_width(surface),
+                                         placed->y + surface_height(surface)});
+  if (rect_empty(area))
+    return;
+
+  const int source_stride = wl_shm_buffer_get_stride(shm);
+  /* A client can shrink its memory under us. libwayland then gives us zeros and
+   * ends the client. */
+  wl_shm_buffer_begin_access(shm);
+  const uint8_t *source = wl_shm_buffer_get_data(shm);
+  for (int y = area.y1; y < area.y2; y++) {
+    const uint32_t *from =
+        (const uint32_t *)(source + (size_t)((y - placed->y) * scale) *
+                                        (size_t)source_stride) +
+        (area.x1 - placed->x) * scale;
+    uint32_t *to = pixels + (size_t)y * (size_t)stride + area.x1;
+    const int count = area.x2 - area.x1;
+    if (opaque && scale == 1) {
+      for (int i = 0; i < count; i++)
+        to[i] = to_rgba(from[i]) | 0xff000000u;
+    } else {
+      for (int i = 0; i < count; i++) {
+        const uint32_t p = to_rgba(from[i * scale]);
+        to[i] = opaque ? p | 0xff000000u : p >> 24 == 255 ? p : over(p, to[i]);
+      }
+    }
+  }
+  wl_shm_buffer_end_access(shm);
+}
+
+void render(struct server *server, uint32_t *pixels, int stride,
+            struct rect damage) {
+  damage = rect_intersect(
+      damage, (struct rect){0, 0, server->panel->width, server->panel->height});
+  int count, first = 0;
+  const struct placed *placed = scene(server, &count);
+  /* Nothing under the topmost surface that covers the damage can be seen. */
+  for (int i = 0; i < count; i++) {
+    const struct surface *s = placed[i].surface;
+    if (wl_shm_buffer_get_format(s->current.buffer->shm) ==
+            WL_SHM_FORMAT_XRGB8888 &&
+        placed[i].x <= damage.x1 && placed[i].y <= damage.y1 &&
+        placed[i].x + surface_width(s) >= damage.x2 &&
+        placed[i].y + surface_height(s) >= damage.y2)
+      first = i + 1;
+  }
+  if (first == 0) {
+    for (int y = damage.y1; y < damage.y2; y++)
+      for (int x = damage.x1; x < damage.x2; x++)
+        pixels[(size_t)y * (size_t)stride + (size_t)x] = 0xff000000u;
+    first = 1;
+  }
+  for (int i = first - 1; i < count; i++)
+    draw_surface(&placed[i], pixels, stride, damage);
+}

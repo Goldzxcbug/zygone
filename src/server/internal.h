@@ -1,0 +1,138 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef ZG_SERVER_INTERNAL_H
+#define ZG_SERVER_INTERNAL_H
+
+#include "server.h"
+
+#include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
+
+#define MAX_FINGERS 16
+#define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
+
+struct surface;
+
+struct server {
+  struct wl_display *display;
+  struct wl_event_loop *loop;
+  struct panel *panel;
+  struct server_events events;
+
+  struct wl_list
+      toplevels; /* struct xdg_surface.link, bottom first, mapped ones only */
+  struct wl_list popups; /* the same for popups */
+  struct wl_list
+      callbacks; /* wl_callback resources waiting for the next frame */
+
+  bool asked, shown; /* asked for the panel, and got it */
+  struct rect damage;
+  bool frame_pending;
+  int64_t last_frame_ms;
+  struct wl_event_source *frame_timer, *empty_timer;
+
+  struct wl_list touches; /* wl_touch resources */
+  struct touch_device *touch_device;
+};
+
+/* A client's pixels, from attach until the surface shows something else. */
+struct buffer {
+  struct wl_shm_buffer *shm;
+  struct wl_resource *resource; /* NULL once the client destroyed it */
+  struct wl_listener destroyed;
+  int width, height;
+};
+
+struct region {
+  struct wl_array ops; /* struct region_op */
+};
+
+struct surface_state {
+  bool attached; /* buffer was set, maybe to NULL */
+  struct buffer *buffer;
+  int scale;
+  struct rect damage; /* in surface coordinates */
+  struct wl_list callbacks;
+  bool input_set, input_everywhere;
+  struct region input;
+};
+
+enum role { ROLE_NONE, ROLE_SUBSURFACE, ROLE_XDG };
+
+struct surface {
+  struct server *server;
+  struct wl_resource *resource;
+  struct surface_state pending, cached, current;
+  enum role role;
+  struct subsurface *sub;
+  struct xdg_surface *xdg;
+  struct wl_list above, below; /* struct subsurface.link, bottom first */
+  struct wl_signal destroyed;
+};
+
+struct subsurface {
+  struct surface *surface, *parent;
+  struct wl_listener parent_destroyed;
+  struct wl_list link;
+  int x, y, next_x, next_y;
+  bool sync, has_cached;
+};
+
+struct xdg_surface {
+  struct server *server;
+  struct surface *surface;             /* NULL once the client destroyed it */
+  struct wl_resource *resource, *role; /* role: the xdg_toplevel or xdg_popup */
+  bool is_popup, configured, mapped, grabbed;
+  struct xdg_surface *parent; /* popups only */
+  struct wl_listener parent_destroyed;
+  struct wl_list link;
+  struct rect
+      geometry; /* the visible part of the surface, empty when not set */
+  int x, y;     /* popup: place relative to the parent's geometry */
+};
+
+/* One surface with its place on the panel. */
+struct placed {
+  struct surface *surface;
+  int x, y;
+};
+
+static inline bool rect_empty(struct rect r) {
+  return r.x1 >= r.x2 || r.y1 >= r.y2;
+}
+struct rect rect_union(struct rect a, struct rect b);
+struct rect rect_intersect(struct rect a, struct rect b);
+int64_t now_ms(void);
+
+/* server.c */
+void server_damage(struct server *server, struct rect area);
+void server_damage_all(struct server *server);
+void server_schedule_frame(struct server *server);
+void server_mapped_changed(struct server *server);
+
+/* surface.c */
+void compositor_init(struct server *server);
+int surface_width(const struct surface *surface);
+int surface_height(const struct surface *surface);
+bool surface_takes_input(const struct surface *surface, double x, double y);
+/* Everything visible, bottom first. The array is valid until the next call. */
+const struct placed *scene(struct server *server, int *count);
+
+/* shell.c */
+void shell_init(struct server *server);
+void xdg_surface_committed(struct xdg_surface *xdg);
+void xdg_surface_gone(
+    struct xdg_surface *xdg); /* its wl_surface was destroyed */
+void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y);
+void popups_dismiss(struct server *server, struct wl_client *except);
+
+/* render.c */
+void render(struct server *server, uint32_t *pixels, int stride,
+            struct rect damage);
+
+/* seat.c, output.c */
+void seat_init(struct server *server);
+void seat_finish(struct server *server);
+void output_init(struct server *server);
+
+#endif

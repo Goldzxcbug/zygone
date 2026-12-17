@@ -1,0 +1,45 @@
+#!/bin/bash
+# Runs the server on a fake panel against stock clients. usage: run.sh OUTPUT_DIR
+set -uo pipefail
+cd "$(dirname "$0")/.."
+BIN=$1 W=1080 H=2340 HZ=90 T=$(mktemp -d) FAILED=0
+cleanup() { kill $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$T"; }
+trap cleanup EXIT
+# With the sanitizers on: the clients end right away, only the server has to clean up after itself.
+export ASAN_OPTIONS=detect_leaks=0
+
+server() { # runs until its last window is gone
+    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch"
+    ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" >"$T/log" 2>&1 & SERVER=$!
+    for _ in $(seq 50); do [ -S "$T/socket" ] && return; sleep 0.1; done
+}
+check() { # NAME COMMAND...
+    local name=$1; shift
+    if "$@" >"$T/out" 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; sed 's/^/      /' "$T/out" "$T/log"; FAILED=1; fi
+}
+ended() { timeout 5 tail --pid=$SERVER -f /dev/null && wait $SERVER; }
+
+server
+check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
+check "the server ends after the last window" ended
+
+server
+check "hostile clients" timeout 60 "$BIN/hostile" "$T/socket"
+check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1
+check "the server ends cleanly" ended
+
+if command -v Xwayland >/dev/null; then
+    server
+    for n in $(seq 70 99); do [ -e /tmp/.X11-unix/X$n ] || break; done
+    WAYLAND_DISPLAY=$T/socket Xwayland :$n -fullscreen -shm >"$T/xwayland" 2>&1 & XWAYLAND=$!
+    for _ in $(seq 50); do [ -S /tmp/.X11-unix/X$n ] && break; sleep 0.1; done
+    sleep 0.5
+    check "stock Xwayland: picture and touch" python3 tests/test_x11.py :$n "$T/image" "$T/touch" $W $H
+    [ $FAILED = 0 ] || sed 's/^/      /' "$T/xwayland"
+    kill $XWAYLAND
+    check "the server ends after Xwayland" ended
+else
+    echo "skip  Xwayland is not installed"
+fi
+exit $FAILED
