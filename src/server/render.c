@@ -2,6 +2,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "internal.h"
 
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
+
 static inline uint32_t to_rgba(uint32_t argb) {
   return (argb & 0xff00ff00u) | (argb & 0xff) << 16 | (argb >> 16 & 0xff);
 }
@@ -14,6 +18,22 @@ static inline uint32_t over(uint32_t src, uint32_t dst) {
   rb = (rb + (rb >> 8 & 0xff00ff)) >> 8 & 0xff00ff;
   ga = (ga + (ga >> 8 & 0xff00ff)) & 0xff00ff00u;
   return src + (rb | ga);
+}
+
+static void copy_row(const uint32_t *from, uint32_t *to, int count) {
+  int i = 0;
+#ifdef __ARM_NEON
+  for (; i + 16 <= count; i += 16) {
+    uint8x16x4_t pixels = vld4q_u8((const uint8_t *)(from + i));
+    const uint8x16_t blue = pixels.val[0];
+    pixels.val[0] = pixels.val[2];
+    pixels.val[2] = blue;
+    pixels.val[3] = vdupq_n_u8(255);
+    vst4q_u8((uint8_t *)(to + i), pixels);
+  }
+#endif
+  for (; i < count; i++)
+    to[i] = to_rgba(from[i]) | 0xff000000u;
 }
 
 static void draw_surface(const struct placed *placed, uint32_t *pixels,
@@ -44,9 +64,7 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     uint32_t *to = pixels + (size_t)y * (size_t)stride + area.x1;
     const int count = area.x2 - area.x1;
     if (opaque && from_scale == to_scale) {
-      from += area.x1 - placed->x;
-      for (int i = 0; i < count; i++)
-        to[i] = to_rgba(from[i]) | 0xff000000u;
+      copy_row(from + (area.x1 - placed->x), to, count);
     } else {
       for (int i = 0; i < count; i++) {
         const uint32_t p =
