@@ -27,6 +27,7 @@ it on the panel**.
       without a desktop
 - [x] The way back after logging out of XFCE
 - [ ] The way back after the cable is pulled
+- [ ] The stand-in for `permission` from the moment that Android stops, not from the first picture on
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 
