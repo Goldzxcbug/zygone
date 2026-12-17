@@ -6,6 +6,7 @@
 /* What a guest finds inside its own root. */
 #define GUEST_DIR "/run/zygone"
 #define GUEST_SOCKET GUEST_DIR "/wayland-0"
+#define GUEST_SPEAKER GUEST_DIR "/speaker"
 #define GUEST_ENV GUEST_DIR "/env"
 
 #endif

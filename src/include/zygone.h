@@ -37,9 +37,13 @@ struct target {
  * output left open, and runs work(data) there. Returns its pid, or -1. */
 pid_t target_fork(const struct target *target, int (*work)(void *data),
                   void *data, int keep_fd);
-/* Makes the listening socket and the env file inside the target. Returns the
- * socket, or -1. */
-int target_listen(const struct target *target);
+/* Our ends of what the guest finds in its root. */
+struct guest_fds {
+  int listen, speaker;
+};
+/* Makes the socket, the pipe for sound and the env file inside the target. */
+bool target_listen(const struct target *target, struct guest_fds *fds);
+void target_close(const struct guest_fds *fds);
 void target_clean(const struct target *target);
 /* For a takeover, where the container has to boot after Android is gone. */
 bool container_prepare(const char *name); /* it exists, and is stopped now */

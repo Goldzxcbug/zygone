@@ -41,7 +41,8 @@ it on the panel**.
 - [ ] The power key turns the panel off and on during `--takeover`
 - [ ] USB keyboard and mouse. zygone reads them on the phone's side, so the guest needs no device access.
 - [x] The desktop starts below the camera notch, on the A16
-- [ ] Sound, through `audioserver`, which goes on without Android's UI
+- [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
+- [ ] The volume keys, and a phone that was at volume 0
 - [ ] Guest crashes, reconnects, logging out and in again
 - [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
       the guest's program and the container, and after pulling the cable

@@ -4,6 +4,7 @@
  * Screen.java made. */
 #include "../include/control.h"
 #include "server.h"
+#include "speaker.h"
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -118,7 +119,7 @@ static void control(int control_fd, void *data) {
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
-    jint empty_ms, jint top) {
+    jint empty_ms, jint top, jint speaker_fd) {
   struct screen screen = {
       .panel = {.width = width,
                 .height = height - top,
@@ -146,6 +147,9 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   if (!screen.server)
     return JNI_FALSE;
   server_watch(screen.server, control_fd, control, &screen);
+  JavaVM *vm;
+  if ((*env)->GetJavaVM(env, &vm) != JNI_OK || !speaker_start(vm, speaker_fd))
+    LOGE("no sound: no thread for it");
   server_run(screen.server);
   server_destroy(screen.server);
   ANativeWindow_release(screen.window);

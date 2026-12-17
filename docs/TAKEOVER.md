@@ -33,4 +33,20 @@ dies, its watcher does the whole right column.
 ExecCondition=/bin/sh -c "! ip rule | grep -q '^32000:.*unreachable'"
 ```
 
+## Sound
+
+`/run/zygone/speaker` is a pipe. What is written into it comes out of the phone: 48000 Hz, stereo, signed 16 bit,
+little endian. It is there without `--takeover` too. For PulseAudio:
+
+```
+# /etc/pulse/default.pa.d/zygone.pa
+.ifexists /run/zygone/speaker
+load-module module-pipe-sink file=/run/zygone/speaker sink_name=phone format=s16le rate=48000 channels=2
+set-default-sink phone
+.endif
+```
+
+PulseAudio does not start by itself for root. The phone's media volume from before is the loudest it gets: at 0
+there is no sound.
+
 A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture.

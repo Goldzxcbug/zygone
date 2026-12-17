@@ -136,26 +136,48 @@ static int make_socket(void *data) {
     perror(GUEST_SOCKET);
     return 1;
   }
+  unlink(GUEST_SPEAKER);
+  /* Open for writing too, or it would end whenever the guest closes it. */
+  const int speaker =
+      mkfifo(GUEST_SPEAKER, 0666) == 0 && chmod(GUEST_SPEAKER, 0666) == 0
+          ? open(GUEST_SPEAKER, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+          : -1;
+  if (speaker < 0) {
+    perror(GUEST_SPEAKER);
+    return 1;
+  }
   if (!write_file(GUEST_ENV, env, sizeof(env) - 1, 0644))
     return 1;
-  return send_fd(3, "S", 1, fd) ? 0 : 1;
+  return send_fd(3, "S", 1, fd) && send_fd(3, "S", 1, speaker) ? 0 : 1;
 }
 
-int target_listen(const struct target *target) {
+bool target_listen(const struct target *target, struct guest_fds *fds) {
   int pair[2];
   if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) < 0)
-    return -1;
+    return false;
   const pid_t pid = target_fork(target, make_socket, NULL, pair[1]);
   close(pair[1]);
-  const int fd = pid > 0 ? receive_fd(pair[0]) : -1;
+  fds->listen = pid > 0 ? receive_fd(pair[0]) : -1;
+  fds->speaker = pid > 0 ? receive_fd(pair[0]) : -1;
   close(pair[0]);
   wait_for(pid);
-  return fd;
+  if (fds->listen >= 0 && fds->speaker >= 0)
+    return true;
+  target_close(fds);
+  return false;
+}
+
+void target_close(const struct guest_fds *fds) {
+  if (fds->listen >= 0)
+    close(fds->listen);
+  if (fds->speaker >= 0)
+    close(fds->speaker);
 }
 
 static int remove_files(void *data) {
   (void)data;
   unlink(GUEST_SOCKET);
+  unlink(GUEST_SPEAKER);
   unlink(GUEST_ENV);
   rmdir(GUEST_DIR);
   return 0;

@@ -42,18 +42,21 @@
 
 static sigset_t blocked;
 
-static pid_t start_screen(const struct screen_info *screen, int listen_fd,
-                          int control_fd, int empty_ms) {
+static pid_t start_screen(const struct screen_info *screen,
+                          const struct guest_fds *guest, int control_fd,
+                          int empty_ms) {
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[9][12];
-  /* Out of the way first: one of these may be 3 or 4 itself. */
-  const int listen_copy = fcntl(listen_fd, F_DUPFD, 10),
-            control_copy = fcntl(control_fd, F_DUPFD, 10);
+  char numbers[10][12];
+  /* Out of the way first: one of these may be 3, 4 or 5 itself. */
+  const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
+            control_copy = fcntl(control_fd, F_DUPFD, 10),
+            speaker_copy = fcntl(guest->speaker, F_DUPFD, 10);
   dup2(listen_copy, 3);
   dup2(control_copy, 4);
-  close_from(5);
+  dup2(speaker_copy, 5);
+  close_from(6);
   const int values[] = {3,
                         4,
                         screen->width,
@@ -62,8 +65,9 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
                         screen->width_mm,
                         screen->height_mm,
                         empty_ms,
-                        screen->top};
-  for (int i = 0; i < 9; i++)
+                        screen->top,
+                        5};
+  for (int i = 0; i < 10; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   sigset_t none;
   sigemptyset(&none);
@@ -81,7 +85,8 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
   }
   execl("/system/bin/app_process", "app_process", "/", "zygone.Screen",
         PAYLOAD_LIB, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4],
-        numbers[5], numbers[6], numbers[7], numbers[8], (char *)NULL);
+        numbers[5], numbers[6], numbers[7], numbers[8], numbers[9],
+        (char *)NULL);
   perror("app_process");
   _exit(127);
 }
@@ -125,8 +130,9 @@ static void send_devices(int screen_fd, struct input *input) {
 
 /* One visit of a guest, from its first connection until the panel is Android's
  * again. booted is NULL, or the panel already is the guest's. */
-static enum end visit(const struct session *session, int listen_fd,
-                      int signal_fd, const struct booted *booted) {
+static enum end visit(const struct session *session,
+                      const struct guest_fds *guest, int signal_fd,
+                      const struct booted *booted) {
   struct screen_info screen;
   int pair[2];
   if (booted)
@@ -135,7 +141,7 @@ static enum end visit(const struct session *session, int listen_fd,
     return END_FAILED;
   if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
     return END_FAILED;
-  const pid_t pid = start_screen(&screen, listen_fd, pair[1],
+  const pid_t pid = start_screen(&screen, guest, pair[1],
                                  booted ? EMPTY_BOOTED_MS : EMPTY_MS);
   close(pair[1]);
   if (pid < 0) {
@@ -242,7 +248,7 @@ static int run_clawd(void *data) {
              : clawd_run(GUEST_SOCKET, BOOT_SECONDS, session->target.container);
 }
 
-static int serve(const struct session *session, int listen_fd,
+static int serve(const struct session *session, const struct guest_fds *guest,
                  const struct booted *booted) {
   sigset_t signals;
   sigemptyset(&signals);
@@ -258,7 +264,7 @@ static int serve(const struct session *session, int listen_fd,
     clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
 
   for (bool stop = false; !stop;) {
-    struct pollfd fds[] = {{.fd = listen_fd, .events = POLLIN},
+    struct pollfd fds[] = {{.fd = guest->listen, .events = POLLIN},
                            {.fd = signal_fd, .events = POLLIN}};
     if (poll(fds, 2, -1) < 0 && errno != EINTR)
       break;
@@ -266,12 +272,12 @@ static int serve(const struct session *session, int listen_fd,
       break;
     if (!fds[0].revents)
       continue;
-    const enum end end = visit(session, listen_fd, signal_fd, booted);
+    const enum end end = visit(session, guest, signal_fd, booted);
     fflush(NULL);
     if (end == END_STOPPED || once)
       stop = true;
     else if (end != END_GUEST)
-      drain(listen_fd);
+      drain(guest->listen);
     if (end == END_FAILED)
       status = 1;
   }
@@ -312,13 +318,14 @@ static int boot_and_serve(const struct session *session,
   const struct booted booted = {.screen = *screen,
                                 .backlight = take_over(name)};
   int status = 1;
-  const int listen_fd =
-      container_start(name) ? target_listen(&session->target) : -1;
+  struct guest_fds guest;
+  const bool ready =
+      container_start(name) && target_listen(&session->target, &guest);
   /* shortcut: the socket comes a moment after the container's init. A desktop
    * that starts sooner than that needs the socket mounted in by Droidspaces. */
-  if (listen_fd >= 0) {
-    status = serve(session, listen_fd, &booted);
-    close(listen_fd);
+  if (ready) {
+    status = serve(session, &guest, &booted);
+    target_close(&guest);
   }
   give_back();
   return status;
@@ -344,11 +351,11 @@ int session_start(const struct session *session) {
     return 1;
   const bool boot =
       session->takeover && session->target.container && !session->clawd_seconds;
-  int listen_fd = -1;
+  struct guest_fds guest;
   if (boot) {
     if (!takeover_allowed() || !container_prepare(session->target.container))
       return 1;
-  } else if ((listen_fd = target_listen(&session->target)) < 0) {
+  } else if (!target_listen(&session->target, &guest)) {
     return 1;
   }
 
@@ -379,8 +386,8 @@ int session_start(const struct session *session) {
   if (boot) {
     status = boot_and_serve(session, &screen);
   } else {
-    status = serve(session, listen_fd, NULL);
-    close(listen_fd);
+    status = serve(session, &guest, NULL);
+    target_close(&guest);
     target_clean(&session->target);
   }
   unlink(PAYLOAD_JAR);

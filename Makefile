@@ -128,8 +128,8 @@ $(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
 	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $@ $(OUT)/classes/zygone/*.class
 
 define android_lib
-$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c) $(call ext,$(1),$(SERVER_LIB))
-	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -llog -lm -Wl,--no-undefined -o $$@
+$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
+	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -laaudio -llog -lm -Wl,--no-undefined -o $$@
 	$(NDK_BIN)/llvm-strip $$@
 endef
 $(foreach p,android64 android32,$(eval $(call android_lib,$(p))))
