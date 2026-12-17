@@ -15,6 +15,7 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
 | Clawd, `--takeover` | seen | seen | never: live router | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
+| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | never: live router | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 
 ## The guest's GPU is the guest's business

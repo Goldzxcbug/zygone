@@ -19,13 +19,13 @@ it on the panel**.
 - [x] The panel stays on while a guest is shown
 - [x] `--takeover` on the A16 and the A01, and the way back
 - [x] `start` with a guest that connects later, and the panel going back when it leaves
-- [ ] Volume Down, on a phone
+- [x] Volume Down, on the A16
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 
 ## 2. Real desktops, unpatched
 
-- [ ] XFCE through the guest's own Xwayland. It shows on the A16. Touch and real use are next.
+- [ ] XFCE through the guest's own Xwayland. It works on the A16, with touch. The A01 is next.
 - [ ] `wp_viewporter`, which Xwayland asks for before it accepts `-fullscreen`
 - [ ] Plasma, drawn on the CPU
 - [ ] Whatever stock clients turn out to need: a pointer, a clipboard, a scale
