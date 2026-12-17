@@ -24,6 +24,7 @@
 
 #define LOCK ZG_DIR "/lock"
 #define LOG ZG_DIR "/log"
+#define MOUSE ZG_DIR "/mouse" /* its speed in percent */
 #define AID_SYSTEM 1000
 #define AID_GRAPHICS 1003
 
@@ -116,6 +117,16 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
+static void send_mouse_speed(int screen_fd) {
+  struct control_message message = {.type = CONTROL_MOUSE};
+  FILE *file = fopen(MOUSE, "re");
+  if (!file)
+    return;
+  if (fscanf(file, "%d", &message.speed) == 1)
+    send_fd(screen_fd, &message, sizeof(message), -1);
+  fclose(file);
+}
+
 static void send_devices(int screen_fd, struct input *input) {
   int fd;
   bool keyboard, mouse;
@@ -186,7 +197,9 @@ static enum end visit(const struct session *session,
     struct signalfd_siginfo info;
     if (fds[1].revents &&
         read(signal_fd, &info, sizeof(info)) == (ssize_t)sizeof(info) &&
-        info.ssi_signo != SIGCHLD) {
+        info.ssi_signo == SIGUSR1) {
+      send_mouse_speed(pair[0]);
+    } else if (fds[1].revents) {
       end = END_STOPPED;
       done = true;
     }
@@ -215,6 +228,7 @@ static enum end visit(const struct session *session,
     backlight = show.backlight;
     if (!send_fd(pair[0], &show, sizeof(show), input.touch))
       done = true;
+    send_mouse_speed(pair[0]);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
   }
@@ -255,6 +269,7 @@ static int serve(const struct session *session, const struct guest_fds *guest,
   sigaddset(&signals, SIGTERM);
   sigaddset(&signals, SIGINT);
   sigaddset(&signals, SIGHUP);
+  sigaddset(&signals, SIGUSR1);
   sigprocmask(SIG_BLOCK, &signals, &blocked);
   const int signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
   int status = 0;
@@ -268,7 +283,10 @@ static int serve(const struct session *session, const struct guest_fds *guest,
                            {.fd = signal_fd, .events = POLLIN}};
     if (poll(fds, 2, -1) < 0 && errno != EINTR)
       break;
-    if (fds[1].revents)
+    struct signalfd_siginfo info;
+    if (fds[1].revents &&
+        (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
+         info.ssi_signo != SIGUSR1))
       break;
     if (!fds[0].revents)
       continue;
@@ -377,6 +395,12 @@ int session_start(const struct session *session) {
     dup2(log, STDOUT_FILENO);
     dup2(log, STDERR_FILENO);
   }
+  /* From here on others know our pid, and this would end us before serve()
+   * listens to it. */
+  sigset_t speed;
+  sigemptyset(&speed);
+  sigaddset(&speed, SIGUSR1);
+  sigprocmask(SIG_BLOCK, &speed, NULL);
   char pid[16];
   const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
   if (ftruncate(lock, 0) < 0 || pwrite(lock, pid, (size_t)size, 0) != size)
@@ -415,6 +439,21 @@ int session_stop(void) {
   }
   fprintf(stderr, "pid %d did not stop within 60 seconds\n", (int)pid);
   return 1;
+}
+
+int session_mouse(int percent) {
+  char text[16];
+  const int size = snprintf(text, sizeof(text), "%d\n", percent);
+  mkdir(ZG_DIR, 0755);
+  if (!write_file(MOUSE, text, (size_t)size, 0600))
+    return 1;
+  const pid_t pid = running_pid();
+  if (pid && kill(pid, SIGUSR1) < 0) {
+    perror("tell zygone");
+    return 1;
+  }
+  printf("mouse: %d%%%s\n", percent, pid ? "" : ", from the next start on");
+  return 0;
 }
 
 int session_status(void) {

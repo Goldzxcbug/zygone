@@ -207,7 +207,8 @@ static void device_free(struct device *device) {
 
 static void device_move(struct device *device) {
   if (device->dx || device->dy)
-    pointer_motion(device->server, device->dx, device->dy);
+    pointer_motion(device->server, device->dx * device->server->pointer.speed,
+                   device->dy * device->server->pointer.speed);
   device->dx = device->dy = 0;
 }
 
@@ -279,6 +280,11 @@ bool server_add_device(struct server *server, int fd, bool keyboard,
     wl_resource_for_each(seat, &server->seats)
         wl_seat_send_capabilities(seat, server->capabilities);
   return true;
+}
+
+void server_mouse_speed(struct server *server, int percent) {
+  if (percent > 0)
+    server->pointer.speed = percent / 100.0;
 }
 
 void seat_release_all(struct server *server) {

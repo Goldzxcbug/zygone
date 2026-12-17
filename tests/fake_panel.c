@@ -97,6 +97,8 @@ int main(int argc, char **argv) {
     perror(argv[7]);
     return 1;
   }
+  if (getenv("SPEED"))
+    server_mouse_speed(server, atoi(getenv("SPEED")));
   server_run(server);
   server_destroy(server);
   printf("frames %lu\n", frames);

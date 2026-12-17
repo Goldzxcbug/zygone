@@ -64,9 +64,9 @@ for x, y in (200, 300), (width - 100, height - 200):
     if max(abs(got[0] - x), abs(got[1] - y)) > 1:
         sys.exit("touched %s, X says %s" % ((x, y), got))
 
-# A mouse moves the same pointer, from where the mouse was: the middle.
+# A mouse moves the same pointer, from where the mouse was: the middle. At half speed.
 KEY, REL, LEFT = 1, 2, 0x110
-send([(REL, 0, 40), (REL, 1, -30)], devices)
+send([(REL, 0, 80), (REL, 1, -60)], devices)
 send([(KEY, LEFT, 1)], devices)
 got = pointer()
 send([(KEY, LEFT, 0)], devices)

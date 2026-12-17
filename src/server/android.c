@@ -105,6 +105,9 @@ static void control(int control_fd, void *data) {
     if (fd >= 0)
       server_add_device(screen->server, fd, message.keyboard, message.mouse);
     break;
+  case CONTROL_MOUSE:
+    server_mouse_speed(screen->server, message.speed);
+    break;
   case CONTROL_SLEEP:
     server_sleep(screen->server);
     call(screen, screen->power, -1);

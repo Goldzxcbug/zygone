@@ -30,6 +30,9 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y);
 /* The same from a keyboard, a mouse, or one that is both. Takes the fd. */
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse);
+/* In percent: 100 is a pixel for each step of the mouse. No desktop can set it,
+ * they only get told where the pointer is. */
+void server_mouse_speed(struct server *server, int percent);
 /* Draws nothing and hears nothing, until server_show(). */
 void server_sleep(struct server *server);
 void server_run(struct server *server);

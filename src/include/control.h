@@ -18,6 +18,7 @@ enum control_type {
   CONTROL_DEVICE, /* with the descriptor of a keyboard or a mouse */
   CONTROL_SLEEP,  /* the panel goes off */
   CONTROL_WAKE,
+  CONTROL_MOUSE, /* a new speed */
 };
 
 struct control_message {
@@ -25,6 +26,7 @@ struct control_message {
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
   int32_t touch_max_x, touch_max_y; /* SHOW */
   int32_t keyboard, mouse;          /* DEVICE: which of them it is */
+  int32_t speed;                    /* MOUSE: in percent */
 };
 
 #endif

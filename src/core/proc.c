@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,9 @@ int run(char *out, size_t size, const char *const argv[]) {
     dup2(null, STDERR_FILENO);
     dup2(out ? pipe_fds[1] : null, STDOUT_FILENO);
     close_from(3);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
     execvp(argv[0], (char *const *)argv);
     _exit(127);
   }

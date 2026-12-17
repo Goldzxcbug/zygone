@@ -224,6 +224,7 @@ void pointer_init(struct server *server) {
   wl_list_init(&pointer->resources);
   pointer->focus_gone.notify = focus_gone;
   pointer->cursor_gone.notify = cursor_gone;
+  pointer->speed = 1;
   pointer->x = server->panel->width / 2;
   pointer->y = server->panel->height / 2;
 }

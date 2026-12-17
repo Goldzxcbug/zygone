@@ -33,6 +33,14 @@ dies, its watcher does the whole right column.
 ExecCondition=/bin/sh -c "! ip rule | grep -q '^32000:.*unreachable'"
 ```
 
+## The mouse
+
+A desktop cannot set its speed: it only hears where the pointer is, and Zygone decides that. On the phone, as root:
+
+```
+zygone mouse 60        # percent, at once, and from now on
+```
+
 ## Sound
 
 `/run/zygone/speaker` is a pipe. What is written into it comes out of the phone: 48000 Hz, stereo, signed 16 bit,

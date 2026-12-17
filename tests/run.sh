@@ -46,7 +46,7 @@ check "the server ends cleanly" ended
 kill $MOUSE
 
 if command -v Xwayland >/dev/null; then
-    DEVICE=1 TOP=96; export TOP
+    DEVICE=1 TOP=96 SPEED=50; export TOP SPEED
     server
     for n in $(seq 70 99); do [ -e /tmp/.X11-unix/X$n ] || break; done
     WAYLAND_DISPLAY=$T/socket Xwayland :$n -fullscreen -shm >"$T/xwayland" 2>&1 & XWAYLAND=$!

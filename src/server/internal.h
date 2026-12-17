@@ -17,6 +17,7 @@ struct surface;
 struct pointer {
   struct wl_list resources; /* wl_pointer */
   double x, y;              /* on the panel */
+  double speed;             /* pixels for one step of the mouse */
   bool visible;             /* not while fingers are used */
   uint32_t buttons;         /* that are down, from BTN_MOUSE */
   struct surface *focus, *cursor;
