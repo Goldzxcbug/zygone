@@ -38,8 +38,9 @@ it on the panel**.
 
 ## 3. Daily use
 
-- [ ] The power key turns the panel off and on during `--takeover`
-- [ ] USB keyboard and mouse. zygone reads them on the phone's side, so the guest needs no device access.
+- [x] The power key turns the panel off and on during `--takeover`
+- [x] USB mouse, plugged in while the desktop runs
+- [ ] USB keyboard, the same way. Tested on the laptop only.
 - [x] The desktop starts below the camera notch, on the A16
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
 - [ ] The volume keys, and a phone that was at volume 0
