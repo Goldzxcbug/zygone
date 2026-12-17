@@ -49,6 +49,14 @@ server
 check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
 check "the server ends after it" ended
 
+if [ -w /dev/udmabuf ]; then
+    server
+    check "the same from a dma-buf, as a GPU draws it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
+    check "the server ends after the dma-buf" ended
+else
+    echo "skip  dma-bufs, /dev/udmabuf is not here"
+fi
+
 if command -v Xwayland >/dev/null; then
     DEVICE=1 TOP=96 SPEED=50; export TOP SPEED
     server

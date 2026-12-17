@@ -45,6 +45,9 @@ take the panel right back.
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at scale 2 or 3 gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
+- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. The drivers of phones cannot import them
+  (the Adreno 610 has neither `EGL_EXT_image_dma_buf_import` nor `VK_EXT_external_memory_dma_buf`), so the CPU reads
+  them. A full screen costs about 5.5 ms for the cache and 2 ms for the copy on the Galaxy M14.
 - It draws on the CPU, and only what changed. The panel gives the pace, because taking its next buffer waits.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 

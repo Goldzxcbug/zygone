@@ -85,12 +85,22 @@ static void buffer_destroyed(struct wl_listener *listener, void *data) {
 
 static struct buffer *buffer_create(struct wl_resource *resource) {
   struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
-  struct buffer *buffer = shm ? calloc(1, sizeof(*buffer)) : NULL;
+  struct dmabuf *dmabuf = shm ? NULL : dmabuf_get(resource);
+  struct buffer *buffer = shm || dmabuf ? calloc(1, sizeof(*buffer)) : NULL;
   if (!buffer)
     return NULL;
-  buffer->shm = wl_shm_buffer_ref(shm);
-  buffer->width = wl_shm_buffer_get_width(shm);
-  buffer->height = wl_shm_buffer_get_height(shm);
+  if (shm) {
+    buffer->shm = wl_shm_buffer_ref(shm);
+    buffer->width = wl_shm_buffer_get_width(shm);
+    buffer->height = wl_shm_buffer_get_height(shm);
+    buffer->opaque = wl_shm_buffer_get_format(shm) == WL_SHM_FORMAT_XRGB8888;
+  } else {
+    dmabuf->refs++;
+    buffer->dmabuf = dmabuf;
+    buffer->width = dmabuf->width;
+    buffer->height = dmabuf->height;
+    buffer->opaque = dmabuf->opaque;
+  }
   buffer->resource = resource;
   buffer->destroyed.notify = buffer_destroyed;
   wl_resource_add_destroy_listener(resource, &buffer->destroyed);
@@ -103,7 +113,9 @@ static void buffer_free(struct buffer *buffer, bool release) {
   if (release && buffer->resource)
     wl_buffer_send_release(buffer->resource);
   wl_list_remove(&buffer->destroyed.link);
-  wl_shm_buffer_unref(buffer->shm);
+  if (buffer->shm)
+    wl_shm_buffer_unref(buffer->shm);
+  dmabuf_unref(buffer->dmabuf);
   free(buffer);
 }
 

@@ -2,14 +2,20 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
- * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT */
+ * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf]
+ *
+ * With dmabuf its picture is in one, like a GPU's. */
 #include <fcntl.h>
+#include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
+#include <linux/udmabuf.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
@@ -22,6 +28,7 @@ static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct xdg_wm_base *base;
+static struct zwp_linux_dmabuf_v1 *dmabuf;
 static int told_width, told_height;
 static double touch_x, touch_y, mouse_x, mouse_y;
 
@@ -40,6 +47,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+  else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
+    dmabuf =
+        wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
 }
 static void global_remove(void *data, struct wl_registry *registry,
                           uint32_t name) {
@@ -136,9 +146,87 @@ static uint32_t pattern(int x, int y) {
          (uint32_t)(x % 2 * 200) << 8 | (uint32_t)(y % 2 * 200);
 }
 
-static struct wl_buffer *buffer(int width, int height, uint32_t colour) {
-  const size_t bytes = (size_t)width * (size_t)height * 4;
-  const int fd = memfd_create("scaled", MFD_CLOEXEC);
+#define XRGB8888 0x34325258
+
+/* What KWin needs to hear before it draws with the GPU. */
+static dev_t gpu;
+static bool linear, done;
+static void format_table(void *data, struct zwp_linux_dmabuf_feedback_v1 *f,
+                         int fd, uint32_t bytes) {
+  (void)data;
+  (void)f;
+  const struct {
+    uint32_t format, pad;
+    uint64_t modifier;
+  } *t = mmap(NULL, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+  for (size_t i = 0; t != MAP_FAILED && i < bytes / sizeof(*t); i++)
+    linear |= t[i].format == XRGB8888 && t[i].modifier == 0;
+  if (ftruncate(fd, 0) == 0)
+    fprintf(stderr, "a client can change everyone's formats\n"), exit(1);
+  close(fd);
+}
+static void main_device(void *data, struct zwp_linux_dmabuf_feedback_v1 *f,
+                        struct wl_array *device) {
+  (void)data;
+  (void)f;
+  if (device->size == sizeof(gpu))
+    memcpy(&gpu, device->data, sizeof(gpu));
+}
+static void feedback_done(void *data, struct zwp_linux_dmabuf_feedback_v1 *f) {
+  (void)data;
+  (void)f;
+  done = true;
+}
+static void tranche(void *data, struct zwp_linux_dmabuf_feedback_v1 *f) {
+  (void)data;
+  (void)f;
+}
+static void tranche_array(void *data, struct zwp_linux_dmabuf_feedback_v1 *f,
+                          struct wl_array *array) {
+  (void)data;
+  (void)f;
+  (void)array;
+}
+static void tranche_flags(void *data, struct zwp_linux_dmabuf_feedback_v1 *f,
+                          uint32_t flags) {
+  (void)data;
+  (void)f;
+  (void)flags;
+}
+static const struct zwp_linux_dmabuf_feedback_v1_listener feedback_listener = {
+    .done = feedback_done,
+    .format_table = format_table,
+    .main_device = main_device,
+    .tranche_done = tranche,
+    .tranche_target_device = tranche_array,
+    .tranche_formats = tranche_array,
+    .tranche_flags = tranche_flags};
+
+static struct wl_buffer *as_dmabuf(int fd, size_t bytes, int width,
+                                   int height) {
+  const int device = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
+  const struct udmabuf_create args = {
+      .memfd = (uint32_t)fd, .flags = UDMABUF_FLAGS_CLOEXEC, .size = bytes};
+  const int made = fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK) == 0
+                       ? ioctl(device, UDMABUF_CREATE, &args)
+                       : -1;
+  if (made < 0) {
+    perror("/dev/udmabuf");
+    exit(1);
+  }
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, made, 0, 0, (uint32_t)width * 4, 0, 0);
+  return zwp_linux_buffer_params_v1_create_immed(params, width, height,
+                                                 XRGB8888, 0);
+}
+
+static struct wl_buffer *buffer(int width, int height, uint32_t colour,
+                                bool gpu_memory) {
+  const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  const size_t bytes =
+      ((size_t)width * (size_t)height * 4 + page - 1) / page * page;
+  const int fd = memfd_create("scaled", MFD_CLOEXEC | MFD_ALLOW_SEALING);
   uint32_t *pixels;
   if (fd < 0 || ftruncate(fd, (off_t)bytes) < 0 ||
       (pixels = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)) ==
@@ -149,6 +237,8 @@ static struct wl_buffer *buffer(int width, int height, uint32_t colour) {
   for (int y = 0; y < height; y++)
     for (int x = 0; x < width; x++)
       pixels[y * width + x] = colour ? colour : pattern(x, y);
+  if (gpu_memory)
+    return as_dmabuf(fd, bytes, width, height);
   struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int)bytes);
   return wl_shm_pool_create_buffer(pool, 0, width, height, width * 4,
                                    WL_SHM_FORMAT_XRGB8888);
@@ -182,8 +272,9 @@ static void expect(const char *what, double got_x, double got_y, double x,
 }
 
 int main(int argc, char **argv) {
-  if (argc != 7)
+  if (argc < 7)
     return 2;
+  const bool gpu_memory = argc > 7;
   const int width = atoi(argv[5]), height = atoi(argv[6]);
   struct wl_display *display = wl_display_connect(argv[1]);
   if (!display)
@@ -191,6 +282,17 @@ int main(int argc, char **argv) {
   struct wl_registry *registry = wl_display_get_registry(display);
   wl_registry_add_listener(registry, &registry_listener, NULL);
   wl_display_roundtrip(display);
+
+  if (gpu_memory) {
+    zwp_linux_dmabuf_feedback_v1_add_listener(
+        zwp_linux_dmabuf_v1_get_default_feedback(dmabuf), &feedback_listener,
+        NULL);
+    settle(display);
+    if (!done || !linear || gpu != makedev(226, 128)) {
+      fprintf(stderr, "no usable feedback\n");
+      return 1;
+    }
+  }
 
   struct wl_surface *surface = wl_compositor_create_surface(compositor);
   struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(base, surface);
@@ -202,14 +304,14 @@ int main(int argc, char **argv) {
   expect("size before the scale", told_width, told_height, width, height);
 
   wl_surface_set_buffer_scale(surface, SCALE);
-  wl_surface_attach(surface, buffer(width, height, 0), 0, 0);
+  wl_surface_attach(surface, buffer(width, height, 0, gpu_memory), 0, 0);
   wl_surface_damage(surface, 0, 0, width, height);
   /* One pixel for each unit, so each of them is four on the panel. */
   struct wl_surface *child = wl_compositor_create_surface(compositor);
   struct wl_subsurface *sub =
       wl_subcompositor_get_subsurface(subcompositor, child, surface);
   wl_subsurface_set_position(sub, 100, 100);
-  wl_surface_attach(child, buffer(10, 10, 0xff123456), 0, 0);
+  wl_surface_attach(child, buffer(10, 10, 0xff123456, false), 0, 0);
   wl_surface_commit(child);
   wl_surface_commit(surface);
   wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);

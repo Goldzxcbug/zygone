@@ -58,11 +58,26 @@ struct server {
   struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
+
+  int format_table; /* for dmabuf.c, -1 if there is no GPU */
+};
+
+/* Memory that a GPU draws into. */
+struct dmabuf {
+  int refs, fd;
+  void *map;
+  size_t size;
+  const uint8_t *pixels;
+  int width, height, stride;
+  bool opaque;
 };
 
 /* A client's pixels, from attach until the surface shows something else. */
 struct buffer {
-  struct wl_shm_buffer *shm;
+  struct wl_shm_buffer *shm; /* one of these two */
+  struct dmabuf *dmabuf;
+  bool synced; /* a dmabuf, since it was attached */
+  bool opaque;
   struct wl_resource *resource; /* NULL once the client destroyed it */
   struct wl_listener destroyed;
   int width, height;
@@ -163,6 +178,14 @@ void xdg_surface_gone(
 void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y);
 int xdg_surface_scale(const struct xdg_surface *xdg);
 void popups_dismiss(struct server *server, struct wl_client *except);
+
+/* dmabuf.c */
+void dmabuf_init(struct server *server);
+void dmabuf_finish(struct server *server);
+/* NULL if that wl_buffer is another kind. */
+struct dmabuf *dmabuf_get(struct wl_resource *buffer);
+void dmabuf_unref(struct dmabuf *dmabuf);
+void dmabuf_sync(const struct dmabuf *dmabuf);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

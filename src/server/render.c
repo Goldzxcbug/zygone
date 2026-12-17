@@ -39,10 +39,10 @@ static void copy_row(const uint32_t *from, uint32_t *to, int count) {
 static void draw_surface(const struct placed *placed, uint32_t *pixels,
                          int stride, struct rect clip) {
   const struct surface *surface = placed->surface;
-  struct wl_shm_buffer *shm = surface->current.buffer->shm;
+  struct buffer *buffer = surface->current.buffer;
   /* Pixels of the buffer, for this many of the panel */
   const int64_t from_scale = surface->current.scale, to_scale = placed->scale;
-  const bool opaque = wl_shm_buffer_get_format(shm) == WL_SHM_FORMAT_XRGB8888;
+  const bool opaque = buffer->opaque;
   const struct rect area = rect_intersect(
       clip, (struct rect){
                 placed->x, placed->y,
@@ -51,11 +51,21 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
   if (rect_empty(area))
     return;
 
-  const int source_stride = wl_shm_buffer_get_stride(shm);
-  /* A client can shrink its memory under us. libwayland then gives us zeros and
-   * ends the client. */
-  wl_shm_buffer_begin_access(shm);
-  const uint8_t *source = wl_shm_buffer_get_data(shm);
+  const uint8_t *source;
+  int source_stride;
+  if (buffer->shm) {
+    /* A client can shrink its memory under us. libwayland then gives us zeros
+     * and ends the client. */
+    wl_shm_buffer_begin_access(buffer->shm);
+    source = wl_shm_buffer_get_data(buffer->shm);
+    source_stride = wl_shm_buffer_get_stride(buffer->shm);
+  } else {
+    if (!buffer->synced)
+      dmabuf_sync(buffer->dmabuf);
+    buffer->synced = true;
+    source = buffer->dmabuf->pixels;
+    source_stride = buffer->dmabuf->stride;
+  }
   for (int y = area.y1; y < area.y2; y++) {
     const uint32_t *from =
         (const uint32_t *)(source +
@@ -73,7 +83,8 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
       }
     }
   }
-  wl_shm_buffer_end_access(shm);
+  if (buffer->shm)
+    wl_shm_buffer_end_access(buffer->shm);
 }
 
 void render(struct server *server, uint32_t *pixels, int stride,
@@ -85,9 +96,8 @@ void render(struct server *server, uint32_t *pixels, int stride,
   /* Nothing under the topmost surface that covers the damage can be seen. */
   for (int i = 0; i < count; i++) {
     const struct surface *s = placed[i].surface;
-    if (wl_shm_buffer_get_format(s->current.buffer->shm) ==
-            WL_SHM_FORMAT_XRGB8888 &&
-        placed[i].x <= damage.x1 && placed[i].y <= damage.y1 &&
+    if (s->current.buffer->opaque && placed[i].x <= damage.x1 &&
+        placed[i].y <= damage.y1 &&
         placed[i].x + to_panel(surface_width(s), placed[i].scale) >=
             damage.x2 &&
         placed[i].y + to_panel(surface_height(s), placed[i].scale) >= damage.y2)

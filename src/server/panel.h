@@ -17,6 +17,7 @@ struct panel {
   int top; /* lines above the picture that the camera hides. The touchscreen
             * covers them. */
   int width_mm, height_mm;
+  uint64_t gpu; /* device number of the render node, 0 if there is none */
   /* Returns the pixels, RGBA in memory order. Everything inside *damage must be
    * drawn again, and *damage may have grown. stride is in pixels. NULL when the
    * panel is gone. */

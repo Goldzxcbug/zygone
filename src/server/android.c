@@ -10,6 +10,7 @@
 #include <android/native_window_jni.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
@@ -126,6 +127,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
     jint empty_ms, jint top, jint speaker_fd) {
+  struct stat gpu;
   struct screen screen = {
       .panel = {.width = width,
                 .height = height - top,
@@ -133,6 +135,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                 .top = top,
                 .width_mm = width_mm,
                 .height_mm = height_mm * (height - top) / height,
+                .gpu = stat("/dev/dri/renderD128", &gpu) == 0 ? gpu.st_rdev : 0,
                 .lock = lock,
                 .post = post},
       .window = ANativeWindow_fromSurface(env, surface),

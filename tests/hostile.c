@@ -3,8 +3,12 @@
 /* Clients that try to crash the server. A guest is not trusted, so the worst
  * that may happen to the server is that it ends that client. usage: hostile
  * SOCKET */
+#include <fcntl.h>
+#include <linux-dmabuf-client-protocol.h>
+#include <linux/udmabuf.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -15,6 +19,7 @@ static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct xdg_wm_base *base;
+static struct zwp_linux_dmabuf_v1 *dmabuf;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -31,6 +36,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 7);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+  else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
+    dmabuf =
+        wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -41,6 +49,12 @@ static void global_remove(void *data, struct wl_registry *registry,
 }
 
 static const struct wl_registry_listener listener = {global, global_remove};
+
+static int failed;
+static void fail(const char *what) {
+  fprintf(stderr, "FAILED: %s\n", what);
+  failed = 1;
+}
 
 static void configure(void *data, struct xdg_surface *surface,
                       uint32_t serial) {
@@ -124,7 +138,7 @@ static void nested(struct wl_display *display) {
     if (i % 1000 == 0 && wl_display_roundtrip(display) < 0)
       return;
   }
-  fprintf(stderr, "100000 nested surfaces were accepted\n");
+  fail("100000 nested surfaces were accepted");
 }
 
 /* Popups that are each other's parent. */
@@ -171,12 +185,125 @@ static void cursors(struct wl_display *display) {
   }
   wl_pointer_set_cursor(pointer, 0, surface, 0, 0);
   if (wl_display_roundtrip(display) >= 0)
-    fprintf(stderr, "a window was accepted as a cursor\n");
+    fail("a window was accepted as a cursor");
+}
+
+#define XRGB8888 0x34325258
+
+static void refused(struct wl_display *display, const char *what) {
+  if (wl_display_roundtrip(display) >= 0)
+    fail(what);
+}
+
+/* A file that says it is a GPU's memory. It could be cut short at any time. */
+static void posing(struct wl_display *display) {
+  const int fd = memfd_create("posing", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, fd, 0, 0, 64 * 4, 0, 0);
+  zwp_linux_buffer_params_v1_create_immed(params, 64, 64, XRGB8888, 0);
+  refused(display, "a file as a dma-buf");
+}
+
+/* The same, asked nicely, only has to hear a no. */
+static void asking(struct wl_display *display) {
+  const int fd = memfd_create("asking", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, fd, 0, 0, 64 * 4, 0, 0);
+  zwp_linux_buffer_params_v1_create(params, 64, 64, XRGB8888, 0);
+  if (wl_display_roundtrip(display) < 0)
+    fail("asking for a buffer ended the client");
+  zwp_linux_buffer_params_v1_create(params, 64, 64, XRGB8888, 0);
+  refused(display, "asking twice");
+}
+
+static int real_dmabuf(void) {
+  const int device = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
+  const struct udmabuf_create args = {
+      .memfd = (uint32_t)memfd_create("real", MFD_ALLOW_SEALING), .size = 4096};
+  if (device < 0 || ftruncate((int)args.memfd, 4096) < 0 ||
+      fcntl((int)args.memfd, F_ADD_SEALS, F_SEAL_SHRINK) < 0)
+    return -1;
+  return ioctl(device, UDMABUF_CREATE, &args);
+}
+
+static void real(struct wl_display *display, uint32_t plane, uint32_t offset,
+                 uint32_t stride, int width, int height, uint32_t format,
+                 const char *what) {
+  const int fd = real_dmabuf();
+  if (fd < 0)
+    return; /* no /dev/udmabuf here */
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, fd, plane, offset, stride, 0, 0);
+  zwp_linux_buffer_params_v1_create_immed(params, width, height, format, 0);
+  refused(display, what);
+}
+static void tall(struct wl_display *display) {
+  real(display, 0, 0, 128, 32, 33, XRGB8888, "a row too many");
+}
+static void wide(struct wl_display *display) {
+  real(display, 0, 0, 124, 32, 32, XRGB8888, "a stride too small");
+}
+static void shifted(struct wl_display *display) {
+  real(display, 0, 4294967292u, 128, 32, 32, XRGB8888, "an offset outside");
+}
+static void huge(struct wl_display *display) {
+  real(display, 0, 0, 4294967292u, 2147483647, 2147483647, XRGB8888,
+       "a huge size");
+}
+static void negative(struct wl_display *display) {
+  real(display, 0, 0, 128, -32, -32, XRGB8888, "a negative size");
+}
+static void planes(struct wl_display *display) {
+  real(display, 1, 0, 128, 32, 32, XRGB8888, "a second plane");
+}
+static void formats(struct wl_display *display) {
+  real(display, 0, 0, 128, 32, 32, 0x3231564e, "a video format");
+}
+static void nothing_added(struct wl_display *display) {
+  zwp_linux_buffer_params_v1_create_immed(
+      zwp_linux_dmabuf_v1_create_params(dmabuf), 32, 32, XRGB8888, 0);
+  refused(display, "a buffer of nothing");
+}
+
+/* Gone while it is on the screen. */
+static void pulled(struct wl_display *display) {
+  const int fd = real_dmabuf();
+  if (fd < 0)
+    return;
+  struct wl_surface *surface;
+  window(display, &surface);
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, fd, 0, 0, 128, 0, 0);
+  struct wl_buffer *buffer =
+      zwp_linux_buffer_params_v1_create_immed(params, 32, 32, XRGB8888, 0);
+  wl_surface_attach(surface, buffer, 0, 0);
+  wl_surface_commit(surface);
+  wl_buffer_destroy(buffer);
+  close(fd);
+  for (int i = 0; i < 10; i++) {
+    wl_surface_damage(surface, 0, 0, 32, 32);
+    wl_surface_commit(surface);
+    if (wl_display_roundtrip(display) < 0) {
+      fail("a good dma-buf was refused");
+      return;
+    }
+    usleep(10000);
+  }
 }
 
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      shrink, numbers, nested, popups, cursors};
+      shrink, numbers, nested,        popups,  cursors, posing,
+      asking, tall,    wide,          shifted, huge,    negative,
+      planes, formats, nothing_added, pulled};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
@@ -188,7 +315,7 @@ int main(int argc, char **argv) {
     compositor = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base)
+        !shm || !base || !dmabuf)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);
@@ -199,5 +326,5 @@ int main(int argc, char **argv) {
     return 1;
   }
   wl_display_disconnect(display);
-  return 0;
+  return failed;
 }

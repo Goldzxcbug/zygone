@@ -54,7 +54,8 @@ it on the panel**.
 
 ## 4. GPU buffers, on the Galaxy M14
 
-- [ ] `linux-dmabuf`, drawn with the phone's own GL driver
+- [x] `linux-dmabuf`, read by the CPU, because the phone's own GL and Vulkan drivers do not import it
+- [ ] A guest that waits for its GPU: Adreno's kernel driver gives nobody a fence, and nested KWin only flushes
 - [ ] Gate: Plasma with `glxinfo -B` naming Turnip, or a written reason why stock KWin cannot
 
 ## 5. Version 1.0

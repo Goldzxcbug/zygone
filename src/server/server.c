@@ -158,6 +158,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   shell_init(server);
   seat_init(server);
   output_init(server);
+  dmabuf_init(server);
   return server;
 }
 
@@ -170,6 +171,7 @@ void server_stop(struct server *server) {
 void server_destroy(struct server *server) {
   wl_display_destroy_clients(server->display);
   seat_finish(server);
+  dmabuf_finish(server);
   wl_event_source_remove(server->frame_timer);
   wl_event_source_remove(server->empty_timer);
   wl_display_destroy(server->display);

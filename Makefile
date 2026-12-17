@@ -38,15 +38,17 @@ WAYLAND := external/wayland
 WAYLAND_VERSION := $(shell sed -n "s/^\tversion: '\(.*\)',/\1/p" $(WAYLAND)/meson.build)
 GEN := $(OUT)/gen
 XDG_SHELL := external/wayland-protocols/stable/xdg-shell/xdg-shell.xml
+DMABUF := external/wayland-protocols/stable/linux-dmabuf/linux-dmabuf-v1.xml
 WAYLAND_XML := $(WAYLAND)/protocol/wayland.xml
 GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c wayland-client-protocol.h \
-	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h)
+	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h \
+	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c render.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c render.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
-	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c
+	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
-	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c
+	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
 
 .PHONY: all help check check-asan clean format
 all: zygone
@@ -75,6 +77,10 @@ $(GEN)/wayland-%-protocol.h: $(WAYLAND_XML) | $(GEN)/up
 $(GEN)/xdg-shell-protocol.c: $(XDG_SHELL) | $(GEN)/up
 	wayland-scanner private-code $< $@
 $(GEN)/xdg-shell-%-protocol.h: $(XDG_SHELL) | $(GEN)/up
+	wayland-scanner $*-header $< $@
+$(GEN)/linux-dmabuf-protocol.c: $(DMABUF) | $(GEN)/up
+	wayland-scanner private-code $< $@
+$(GEN)/linux-dmabuf-%-protocol.h: $(DMABUF) | $(GEN)/up
 	wayland-scanner $*-header $< $@
 $(GEN)/up:
 	mkdir -p $@

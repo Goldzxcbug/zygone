@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/sysmacros.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -57,6 +58,7 @@ int main(int argc, char **argv) {
                         .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
                         .width_mm = 70,
                         .height_mm = 150,
+                        .gpu = makedev(226, 128),
                         .lock = lock,
                         .post = post};
   const size_t size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
