@@ -49,6 +49,7 @@ public final class Screen {
             stayAwake();
             return;
         }
+        Permission.standIn();
         String way = Backlight.set(backlight);
         System.err.println(way == null ? "no way to set the backlight" : "backlight " + backlight + ", " + way);
     }

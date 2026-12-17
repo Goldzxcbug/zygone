@@ -66,7 +66,25 @@ bool takeover_allowed(void) {
   return true;
 }
 
+/* init sets this when a system service crashed five times. A system_server that
+ * starts and sees it rolls back the phone's system updates and reboots. What
+ * crashed meanwhile did so because Android was gone. */
+#define CRASHING "sys.init.updatable_crashing"
+
+static void forget_crashes(void) {
+  char value[8], name[64] = "";
+  if (RUN(value, sizeof(value), "getprop", CRASHING) != 0 ||
+      strcmp(value, "1") != 0)
+    return;
+  RUN(name, sizeof(name), "getprop", CRASHING "_process_name");
+  RUN(NULL, 0, "setprop", CRASHING, "0");
+  RUN(value, sizeof(value), "getprop", CRASHING);
+  fprintf(stderr, "warning: %s kept crashing while Android was gone%s\n", name,
+          strcmp(value, "1") ? "" : ", and Android may roll back its updates");
+}
+
 static void start_ui(void) {
+  forget_crashes();
   /* This start is ours and not a crash. Crashes after it still count. */
   char value[32];
   for (int i = 0; i < 2; i++)

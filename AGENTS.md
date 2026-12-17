@@ -73,6 +73,9 @@ These are choke points. Bypassing one is a bug.
   Android's UI. The watcher process there must outlive everything else.
 - `input_open()` in `src/input/input.c` is the only place that takes the touchscreen. It refuses when there
   is no Volume Down key to get it back with.
+- Android must not take what happens during `--takeover` for a broken phone. It counts starts of `system_server`
+  and crashes of system services, and answers with a reboot, a rollback of system updates, or a factory reset.
+  Never let a service crash in a loop in a test, and read both counters before and after every run.
 - The guest is not trusted. Its messages are read only by the server, which runs as the system user, never
   as root. Every loop or recursion over what a client sent has a limit (`MAX_DEPTH`). A new request a
   client can make gets an attack in `tests/hostile.c`.
