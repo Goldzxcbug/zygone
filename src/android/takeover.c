@@ -39,7 +39,39 @@ static bool running(const char *service) {
          !strcmp(value, "running");
 }
 
+/* RescueParty takes five starts of system_server in ten minutes for a crash
+ * loop. It then reboots the phone, and its last step is a factory reset.
+ * Android 15 renamed its properties, and some phones have both names. */
+static const char *const START_COUNTS[] = {"crashrecovery.rescue_boot_count",
+                                           "sys.rescue_boot_count"};
+static const char *const RESCUE_COUNTS[] = {
+    "crashrecovery.boot_mitigation_count", "sys.boot_mitigation_count"};
+
+bool takeover_allowed(void) {
+  char value[32];
+  for (int i = 0; i < 2; i++) {
+    if (RUN(value, sizeof(value), "getprop", RESCUE_COUNTS[i]) == 0 &&
+        atoi(value) > 0) {
+      fprintf(stderr,
+              "Android's UI stays on: RescueParty has already acted on this "
+              "phone, and its next step can be a factory reset. Reboot the "
+              "phone first.\n");
+      return false;
+    }
+  }
+  return true;
+}
+
 static void start_ui(void) {
+  /* This start is ours and not a crash. Crashes after it still count. */
+  char value[32];
+  for (int i = 0; i < 2; i++)
+    if (RUN(value, sizeof(value), "getprop", START_COUNTS[i]) == 0 && value[0])
+      RUN(NULL, 0, "setprop", START_COUNTS[i], "0");
+  /* netd remembers the system_server that is gone and refuses the new one,
+   * which then crashes once. Android's own `start` command restarts netd too.
+   */
+  RUN(NULL, 0, "setprop", "ctl.restart", "netd");
   if (state.zygote)
     RUN(NULL, 0, "setprop", "ctl.start", "zygote");
   if (state.secondary)

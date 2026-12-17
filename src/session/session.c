@@ -138,7 +138,7 @@ static enum end visit(const struct session *session, int listen_fd,
       continue;
     }
     struct control_show show = {.backlight = -1};
-    if (session->takeover && !ours) {
+    if (session->takeover && !ours && takeover_allowed()) {
       ours = true;
       show.backlight = take_over();
     }

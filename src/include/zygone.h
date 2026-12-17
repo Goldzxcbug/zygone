@@ -50,6 +50,7 @@ bool screen_read(struct screen_info *screen);
 
 /* android/takeover.c */
 /* Stops Android's UI, and returns the backlight level it had, or -1. */
+bool takeover_allowed(void); /* false, and says why, when it is not safe */
 int take_over(void);
 void give_back(void);
 void takeover_tick(void); /* call every couple of seconds in between */
