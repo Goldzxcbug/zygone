@@ -48,6 +48,9 @@ take the panel right back.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
   gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
   small layer of its own.
+- A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
+  Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
+  which root borrows with `pidfd_getfd()`.
 - Everything else is drawn by the CPU into Android's buffer, always the whole panel: Android would copy the rest from
   the picture before, and that can cost ten times more. The panel gives the pace, because taking its next buffer waits.
 - A client hears that it may draw its next picture before this one is copied, so both work at the same time.

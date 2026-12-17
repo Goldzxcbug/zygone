@@ -104,9 +104,10 @@ bool direct_show(struct server *server) {
       server->waiting = true; /* the panel is behind, released() goes on */
       return true;
     }
-    if (!panel->show(panel, picture, top->x, top->y, buffer->width,
-                     buffer->height))
+    if (!panel->show(panel, picture, buffer->fence, top->x, top->y,
+                     buffer->width, buffer->height))
       return false;
+    buffer->fence = -1;
     replace(server, buffer);
   }
   show_cursor(server, placed + windows, count - windows);
@@ -121,7 +122,7 @@ void direct_hide(struct server *server) {
     return;
   }
   server->panel->cursor(server->panel, NULL, 0, 0, 0, 0);
-  server->panel->show(server->panel, NULL, 0, 0, 0, 0);
+  server->panel->show(server->panel, NULL, -1, 0, 0, 0, 0);
   replace(server, NULL);
   server->cursor_changed = true;
 }

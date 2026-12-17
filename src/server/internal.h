@@ -60,7 +60,8 @@ struct server {
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
 
-  int format_table; /* for dmabuf.c, -1 if there is no GPU */
+  int format_table;         /* for dmabuf.c, -1 if there is no GPU */
+  struct wl_list gpu_users; /* struct gpu_user.link, for kgsl.c */
 
   struct buffer *front;                /* shown without a copy, or NULL */
   struct buffer *leaving[MAX_LEAVING]; /* were, oldest first. May be NULL. */
@@ -88,6 +89,7 @@ struct buffer {
   struct wl_shm_buffer *shm; /* one of these two */
   struct dmabuf *dmabuf;
   bool synced; /* a dmabuf, since it was attached */
+  int fence;   /* until the client's GPU is done with it, or -1 */
   int holds;   /* by the panel. It goes when they end. */
   bool gone, release;
   bool opaque;
@@ -201,6 +203,14 @@ void dmabuf_finish(struct server *server);
 struct dmabuf *dmabuf_get(struct wl_resource *buffer);
 void dmabuf_unref(struct dmabuf *dmabuf);
 void dmabuf_sync(const struct dmabuf *dmabuf);
+
+/* kgsl.c */
+/* Each time a client has a new GPU buffer. */
+void kgsl_meet(struct server *server, struct wl_client *client);
+/* For what the client gave the GPU before now. fence is -1 if that is done.
+ * False if this is not known. */
+bool kgsl_fence(const struct server *server, const struct wl_client *client,
+                int *fence);
 
 /* direct.c */
 void direct_init(struct server *server);

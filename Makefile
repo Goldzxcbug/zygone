@@ -44,7 +44,7 @@ GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c w
 	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h \
 	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c direct.c render.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c kgsl.c direct.c render.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \

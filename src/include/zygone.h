@@ -20,6 +20,8 @@ int run(char *out, size_t size, const char *const argv[]);
 bool send_fd(int socket, const void *data, size_t size,
              int fd); /* fd may be -1 */
 int receive_fd(int socket);
+/* The same open file that process pid has of a device, or -1. */
+int borrow_device(pid_t pid, const char *device);
 bool write_file(const char *path, const void *data, size_t size, mode_t mode);
 void close_from(int first);
 

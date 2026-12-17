@@ -45,7 +45,17 @@ them:
 | Plasma at scale 2, drawn by the GPU | 17.5 fps | 69 to 78 fps, without a copy |
 | XFCE, drawn by the CPU | 19 to 24.5 fps | 50 to 57 fps, copied |
 
-The guest needs `MESA_LOADER_DRIVER_OVERRIDE=kgsl` there and a Mesa that has that driver. Under XFCE the same variable
+The guest needs a Mesa with the kgsl driver ([mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container)) and
+two variables for its desktop:
+
+```
+MESA_LOADER_DRIVER_OVERRIDE=kgsl
+MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0
+```
+
+The second makes programs wait for their own GPU work before they hand a picture to the desktop. Without it KWin
+showed Firefox's old frames now and then: a frame counter went back 4 times in 400 frames, by up to 9. With it, not
+once in 2,000 after the page had loaded, for 5 percent fewer frames a second. Under XFCE the same variable
 made OpenGL programs fail, with an Xwayland that had no GPU buffers yet.
 
 ## The guest's GPU is the guest's business

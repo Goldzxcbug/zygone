@@ -104,11 +104,11 @@ static bool gpu_init(void) {
          destroy_sync && dup_fence;
 }
 
-/* A fence for what the guest gave the GPU before now. Not every kernel driver
- * puts one on its buffers (Adreno's kgsl does not), and nested desktops only
- * flush. But the GPU works in order: a job of our own is done when theirs are.
- * -1 if that fails. */
-static int gpu_fence(void) {
+/* A job of our own is mostly done when older ones are. But kgsl takes turns
+ * between programs, and on a busy GPU ours overtook KWin's in 125 of 276
+ * pictures. So this is only for clients whose own fences nobody can get. */
+static int any_fence(struct panel *panel) {
+  (void)panel;
   glClear(GL_COLOR_BUFFER_BIT);
   const EGLSyncKHR sync =
       create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
@@ -126,11 +126,6 @@ static void wait_fence(int fence) {
     return;
   poll(&ready, 1, 1000);
   close(fence);
-}
-
-static void wait_gpu(struct panel *panel) {
-  (void)panel;
-  wait_fence(gpu_fence());
 }
 
 /* Pictures */
@@ -211,8 +206,8 @@ static bool black(void) {
   return ANativeWindow_unlockAndPost(window) == 0;
 }
 
-static bool show(struct panel *panel, void *picture, int x, int y, int width,
-                 int height) {
+static bool show(struct panel *panel, void *picture, int fence, int x, int y,
+                 int width, int height) {
   if (picture && !picture_shown && !black())
     return false;
   ASurfaceTransaction *t = ASurfaceTransaction_create();
@@ -220,7 +215,7 @@ static bool show(struct panel *panel, void *picture, int x, int y, int width,
     const ARect from = {0, 0, width, height},
                 to = {x, y + panel->top, x + width, y + panel->top + height};
     ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to, 0);
-    ASurfaceTransaction_setBuffer(t, picture_layer, picture, gpu_fence());
+    ASurfaceTransaction_setBuffer(t, picture_layer, picture, fence);
   }
   if (picture_shown != (picture != NULL)) {
     ASurfaceTransaction_setZOrder(t, picture_layer, 1);
@@ -284,7 +279,7 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
     LOGE("no GPU to wait for");
     return;
   }
-  panel->wait_gpu = wait_gpu;
+  panel->any_fence = any_fence;
 
   void *library = dlopen("libnativewindow.so", RTLD_NOW);
   if (library) {

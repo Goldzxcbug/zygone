@@ -157,6 +157,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   wl_list_init(&server->touches);
   wl_list_init(&server->seats);
   wl_list_init(&server->devices);
+  wl_list_init(&server->gpu_users);
   server->display = wl_display_create();
   if (!server->display) {
     free(server);

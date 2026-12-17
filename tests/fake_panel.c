@@ -83,8 +83,9 @@ static void forget(struct panel *panel, void *adopted) {
   munmap(adopted, (size_t)panel->width * (size_t)panel->height * 4);
 }
 
-static bool show(struct panel *panel, void *adopted, int x, int y, int width,
-                 int height) {
+static bool show(struct panel *panel, void *adopted, int fence, int x, int y,
+                 int width, int height) {
+  (void)fence;
   struct shown *before = malloc(sizeof(*before));
   *before = front;
   front = (struct shown){adopted, (size_t)width * (size_t)height, 0};

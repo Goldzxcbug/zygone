@@ -127,6 +127,15 @@ static void send_devices(int screen_fd, struct input *input) {
   }
 }
 
+static void send_gpu(int screen_fd, int pid) {
+  const struct control_message message = {.type = CONTROL_GPU, .pid = pid};
+  const int fd = borrow_device(pid, "/dev/kgsl-3d0");
+  if (fd < 0)
+    return; /* another GPU, and nothing to do */
+  send_fd(screen_fd, &message, sizeof(message), fd);
+  close(fd);
+}
+
 /* One visit of a guest, from its first connection until the panel is Android's
  * again. booted is NULL, or the panel already is the guest's. */
 static enum end visit(const struct session *session,
@@ -206,11 +215,16 @@ static enum end visit(const struct session *session,
       end = END_STOPPED;
       done = true;
     }
-    char message;
+    struct screen_message message;
     if (!fds[0].revents || done)
       continue;
-    if (recv(pair[0], &message, 1, 0) != 1 || message != CONTROL_PICTURE) {
+    if (recv(pair[0], &message, sizeof(message), 0) !=
+        (ssize_t)sizeof(message)) {
       done = true; /* the last window is gone, or the screen process is */
+      continue;
+    }
+    if (message.type == SCREEN_GPU) {
+      send_gpu(pair[0], message.pid);
       continue;
     }
     struct control_message show = {

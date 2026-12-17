@@ -2,11 +2,15 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "internal.h"
 
+#include <poll.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
+
+#define FENCE_MS 1000 /* a GPU that takes longer hangs */
 
 static inline uint32_t to_rgba(uint32_t argb) {
   return (argb & 0xff00ff00u) | (argb & 0xff) << 16 | (argb >> 16 & 0xff);
@@ -62,12 +66,14 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     source = wl_shm_buffer_get_data(buffer->shm);
     source_stride = wl_shm_buffer_get_stride(buffer->shm);
   } else {
-    struct panel *panel = surface->server->panel;
-    if (!buffer->synced) {
-      if (panel->wait_gpu)
-        panel->wait_gpu(panel);
-      dmabuf_sync(buffer->dmabuf);
+    if (buffer->fence >= 0) {
+      struct pollfd done = {.fd = buffer->fence, .events = POLLIN};
+      poll(&done, 1, FENCE_MS);
+      close(buffer->fence);
+      buffer->fence = -1;
     }
+    if (!buffer->synced)
+      dmabuf_sync(buffer->dmabuf);
     buffer->synced = true;
     source = buffer->dmabuf->pixels;
     source_stride = buffer->dmabuf->stride;

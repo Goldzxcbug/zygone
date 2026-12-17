@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -149,6 +150,27 @@ int receive_fd(int socket) {
     return -1;
   int fd;
   memcpy(&fd, CMSG_DATA(header), sizeof(fd));
+  return fd;
+}
+
+int borrow_device(pid_t pid, const char *device) {
+  struct stat want, has;
+  char path[64];
+  int fd = -1;
+  /* Before its files are looked at, so that they stay the same process's. */
+  const int process = (int)syscall(SYS_pidfd_open, pid, 0);
+  snprintf(path, sizeof(path), "/proc/%d/fd", (int)pid);
+  DIR *files = process >= 0 && stat(device, &want) == 0 ? opendir(path) : NULL;
+  const struct dirent *file;
+  while (files && fd < 0 && (file = readdir(files))) {
+    if (fstatat(dirfd(files), file->d_name, &has, 0) == 0 &&
+        S_ISCHR(has.st_mode) && has.st_rdev == want.st_rdev)
+      fd = (int)syscall(SYS_pidfd_getfd, process, atoi(file->d_name), 0);
+  }
+  if (files)
+    closedir(files);
+  if (process >= 0)
+    close(process);
   return fd;
 }
 

@@ -25,18 +25,20 @@ struct panel {
   void (*post)(struct panel *panel);
 
   /* The rest is for GPU pictures, and NULL where the panel cannot do it. */
-  /* Waits until the GPU is done with all that it was given so far. */
-  void (*wait_gpu)(struct panel *panel);
+  /* A fence for what the GPU was given so far, by anyone. Not exact: a busy GPU
+   * can get to it before it gets to older work. -1 if there is none. */
+  int (*any_fence)(struct panel *panel);
   /* Makes a dma-buf of BGRX pixels something that show() takes. NULL if this
    * phone refuses it. whole: the picture starts where the memory does. */
   void *(*adopt)(struct panel *panel, int fd, bool whole, int width, int height,
                  int stride);
   void (*forget)(struct panel *panel, void *picture);
-  /* Puts it above what lock() draws, once the GPU is done with it. NULL takes
-   * it away. For each call that worked, released_fd gives one byte when the
-   * picture before that one is not read any more. */
-  bool (*show)(struct panel *panel, void *picture, int x, int y, int width,
-               int height);
+  /* Puts it above what lock() draws, once its fence is ready. NULL takes it
+   * away. Takes the fence if it works, which may be -1. For each call that
+   * worked, released_fd gives one byte when the picture before that one is not
+   * read any more. */
+  bool (*show)(struct panel *panel, void *picture, int fence, int x, int y,
+               int width, int height);
   int released_fd;
   /* Above show()'s picture. pixels are premultiplied RGBA without padding, or
    * NULL for the same as before. No width means no cursor. */

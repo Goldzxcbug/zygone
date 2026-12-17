@@ -55,9 +55,15 @@ static void post(struct panel *panel) {
 
 static void picture(void *data) {
   const struct screen *screen = data;
-  const char message = CONTROL_PICTURE;
-  if (send(screen->control_fd, &message, 1, MSG_NOSIGNAL) != 1)
+  const struct screen_message message = {.type = SCREEN_PICTURE};
+  if (send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL) < 0)
     server_stop(screen->server);
+}
+
+static void gpu_user(void *data, int pid) {
+  const struct screen *screen = data;
+  const struct screen_message message = {.type = SCREEN_GPU, .pid = pid};
+  send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
 }
 
 /* Calls one of Screen's static methods. Without it nobody could see the panel,
@@ -112,6 +118,10 @@ static void control(int control_fd, void *data) {
   case CONTROL_VOLUME:
     call(screen, screen->volume, message.louder);
     break;
+  case CONTROL_GPU:
+    if (fd >= 0)
+      server_add_gpu(screen->server, message.pid, fd);
+    break;
   case CONTROL_SLEEP:
     server_sleep(screen->server);
     call(screen, screen->power, -1);
@@ -154,6 +164,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     layer_init(&screen.panel, screen.window);
   screen.server = server_create(listen_fd, &screen.panel,
                                 &(struct server_events){.picture = picture,
+                                                        .gpu_user = gpu_user,
                                                         .data = &screen,
                                                         .empty_ms = empty_ms});
   if (!screen.server)

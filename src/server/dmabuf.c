@@ -33,6 +33,7 @@ struct params {
   uint32_t offset, stride;
   uint64_t modifier;
   bool used;
+  struct server *server;
 };
 
 static void destroy_resource(struct wl_client *client,
@@ -187,6 +188,7 @@ static void create(struct wl_client *client, struct wl_resource *resource,
       dmabuf ? wl_resource_create(client, &wl_buffer_interface, 1, id) : NULL;
   if (buffer) {
     wl_resource_set_implementation(buffer, &buffer_impl, dmabuf, buffer_gone);
+    kgsl_meet(params->server, client);
     if (id == 0)
       zwp_linux_buffer_params_v1_send_created(resource, buffer);
     return;
@@ -241,6 +243,7 @@ static void create_params(struct wl_client *client,
     return;
   }
   params->fd = -1;
+  params->server = wl_resource_get_user_data(resource);
   wl_resource_set_implementation(created, &params_impl, params, params_gone);
 }
 

@@ -3,6 +3,7 @@
 #include "internal.h"
 
 #include <stdlib.h>
+#include <unistd.h>
 
 /* Regions */
 
@@ -83,12 +84,14 @@ static void buffer_destroyed(struct wl_listener *listener, void *data) {
   wl_list_init(&buffer->destroyed.link);
 }
 
-static struct buffer *buffer_create(struct wl_resource *resource) {
+static struct buffer *buffer_create(struct server *server,
+                                    struct wl_resource *resource) {
   struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
   struct dmabuf *dmabuf = shm ? NULL : dmabuf_get(resource);
   struct buffer *buffer = shm || dmabuf ? calloc(1, sizeof(*buffer)) : NULL;
   if (!buffer)
     return NULL;
+  buffer->fence = -1;
   if (shm) {
     buffer->shm = wl_shm_buffer_ref(shm);
     buffer->width = wl_shm_buffer_get_width(shm);
@@ -100,6 +103,10 @@ static struct buffer *buffer_create(struct wl_resource *resource) {
     buffer->width = dmabuf->width;
     buffer->height = dmabuf->height;
     buffer->opaque = dmabuf->opaque;
+    /* Now, and not when it is shown: by then the client draws the next one. */
+    if (!kgsl_fence(server, wl_resource_get_client(resource), &buffer->fence) &&
+        server->panel->any_fence)
+      buffer->fence = server->panel->any_fence(server->panel);
   }
   buffer->resource = resource;
   buffer->destroyed.notify = buffer_destroyed;
@@ -121,6 +128,8 @@ static void buffer_free(struct buffer *buffer, bool release) {
   if (buffer->shm)
     wl_shm_buffer_unref(buffer->shm);
   dmabuf_unref(buffer->dmabuf);
+  if (buffer->fence >= 0)
+    close(buffer->fence);
   free(buffer);
 }
 
@@ -260,7 +269,8 @@ static void surface_attach(struct wl_client *client,
   buffer_free(surface->pending.buffer, false);
   surface->pending.buffer = NULL;
   surface->pending.attached = true;
-  if (buffer && !(surface->pending.buffer = buffer_create(buffer)))
+  if (buffer &&
+      !(surface->pending.buffer = buffer_create(surface->server, buffer)))
     wl_resource_post_no_memory(resource);
 }
 

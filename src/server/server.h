@@ -11,6 +11,9 @@ struct server_events {
   /* A client has something to show. Call server_show() when the panel is ours.
    */
   void (*picture)(void *data);
+  /* A client draws with the GPU. Answer with server_add_gpu() if its driver
+   * puts no fences on buffers. May be NULL. */
+  void (*gpu_user)(void *data, int pid);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */
@@ -30,6 +33,8 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y);
 /* The same from a keyboard, a mouse, or one that is both. Takes the fd. */
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse);
+/* The client's own descriptor of /dev/kgsl-3d0. Takes the fd. */
+void server_add_gpu(struct server *server, int pid, int fd);
 /* In percent: 100 is a pixel for each step of the mouse. No desktop can set it,
  * they only get told where the pointer is. */
 void server_mouse_speed(struct server *server, int percent);

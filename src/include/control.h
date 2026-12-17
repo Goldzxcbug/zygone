@@ -8,10 +8,19 @@
 /* Between zygone, which is root, and its screen process, which is not. A
  * SOCK_SEQPACKET pair: either side ending ends the other.
  *
- * The screen sends one CONTROL_PICTURE when a guest has something to show.
+ * The screen sends one SCREEN_PICTURE when a guest has something to show.
  * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
- * after that. */
-#define CONTROL_PICTURE 'P'
+ * after that. Only CONTROL_GPU can come any time, as the answer to SCREEN_GPU.
+ */
+enum screen_type {
+  SCREEN_PICTURE,
+  SCREEN_GPU, /* this guest program draws with the GPU */
+};
+
+struct screen_message {
+  int32_t type;
+  int32_t pid; /* GPU */
+};
 
 enum control_type {
   CONTROL_SHOW,   /* with the touchscreen's descriptor, if any */
@@ -20,6 +29,7 @@ enum control_type {
   CONTROL_WAKE,
   CONTROL_MOUSE,  /* a new speed */
   CONTROL_VOLUME, /* louder or quieter */
+  CONTROL_GPU,    /* with that program's own descriptor of the GPU */
 };
 
 struct control_message {
@@ -29,6 +39,7 @@ struct control_message {
   int32_t keyboard, mouse;          /* DEVICE: which of them it is */
   int32_t speed;                    /* MOUSE: in percent */
   int32_t louder;                   /* VOLUME: 1 or -1 */
+  int32_t pid;                      /* GPU */
 };
 
 #endif
