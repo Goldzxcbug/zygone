@@ -53,6 +53,13 @@ if [ -w /dev/udmabuf ]; then
     server
     check "the same from a dma-buf, as a GPU draws it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
     check "the server ends after the dma-buf" ended
+    DIRECT=1 server
+    check "dma-bufs without a copy, and never drawn into on screen" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
+    check "the server ends after those" ended
+    check "they really were not copied" grep -q "without a copy 2[0-9]" "$T/log"
+    DIRECT=1 server
+    check "something on top: back to copying" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
+    check "the server ends after that" ended
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi

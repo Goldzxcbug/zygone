@@ -110,6 +110,11 @@ static struct buffer *buffer_create(struct wl_resource *resource) {
 static void buffer_free(struct buffer *buffer, bool release) {
   if (!buffer)
     return;
+  if (buffer->holds > 0) {
+    buffer->gone = true;
+    buffer->release = release;
+    return;
+  }
   if (release && buffer->resource)
     wl_buffer_send_release(buffer->resource);
   wl_list_remove(&buffer->destroyed.link);
@@ -117,6 +122,11 @@ static void buffer_free(struct buffer *buffer, bool release) {
     wl_shm_buffer_unref(buffer->shm);
   dmabuf_unref(buffer->dmabuf);
   free(buffer);
+}
+
+void buffer_drop(struct buffer *buffer) {
+  if (buffer && --buffer->holds == 0 && buffer->gone)
+    buffer_free(buffer, buffer->release);
 }
 
 /* Surface state */
@@ -213,6 +223,8 @@ static void apply(struct surface *surface, struct surface_state *state) {
   apply_children(&surface->above);
   if (surface->xdg)
     xdg_surface_committed(surface->xdg);
+  if (surface->role == ROLE_CURSOR || surface->sub)
+    server->cursor_changed = true;
 
   wl_list_insert_list(server->callbacks.prev, &surface->current.callbacks);
   wl_list_init(&surface->current.callbacks);
@@ -221,7 +233,7 @@ static void apply(struct surface *surface, struct surface_state *state) {
     server_damage_all(server);
   } else if (!rect_empty(surface->current.damage)) {
     int count;
-    const struct placed *placed = scene(server, &count);
+    const struct placed *placed = scene(server, &count, NULL);
     const struct rect d = rect_intersect(surface->current.damage,
                                          (struct rect){0, 0, width, height});
     for (int i = 0; i < count; i++)
@@ -618,7 +630,7 @@ static void place(struct surface *surface, int x, int y, int scale) {
             y + to_panel(sub->y, scale), scale);
 }
 
-const struct placed *scene(struct server *server, int *count) {
+const struct placed *scene(struct server *server, int *count, int *windows) {
   placed_array.size = 0;
   struct xdg_surface *xdg;
   int x, y;
@@ -630,6 +642,8 @@ const struct placed *scene(struct server *server, int *count) {
     xdg_surface_place(xdg, &x, &y);
     place(xdg->surface, x, y, xdg_surface_scale(xdg));
   }
+  if (windows)
+    *windows = (int)(placed_array.size / sizeof(struct placed));
   const struct pointer *pointer = &server->pointer;
   if (pointer->visible && pointer->cursor)
     place(pointer->cursor,
@@ -642,7 +656,7 @@ const struct placed *scene(struct server *server, int *count) {
 
 const struct placed *placed_at(struct server *server, double x, double y) {
   int count;
-  const struct placed *placed = scene(server, &count);
+  const struct placed *placed = scene(server, &count, NULL);
   while (count > 0 && !surface_takes_input(
                           placed[count - 1].surface,
                           (x - placed[count - 1].x) / placed[count - 1].scale,

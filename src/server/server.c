@@ -26,6 +26,16 @@ struct rect rect_intersect(struct rect a, struct rect b) {
   return rect_empty(r) ? (struct rect){0} : r;
 }
 
+/* Clients draw their next picture after this. */
+static void send_callbacks(struct server *server) {
+  struct wl_resource *callback, *next;
+  wl_resource_for_each_safe(callback, next, &server->callbacks) {
+    wl_callback_send_done(callback, (uint32_t)now_ms());
+    wl_resource_destroy(callback);
+  }
+  wl_display_flush_clients(server->display);
+}
+
 static int frame(void *data) {
   struct server *server = data;
   struct panel *panel = server->panel;
@@ -37,22 +47,30 @@ static int frame(void *data) {
   /* With no window left, the last picture stays until one comes or the panel
    * goes back. */
   if (!rect_empty(server->damage) && !wl_list_empty(&server->toplevels)) {
-    struct rect damage = server->damage;
-    int stride;
-    uint32_t *pixels = panel->lock(panel, &damage, &stride);
-    if (!pixels) {
-      server_stop(server);
-      return 0;
+    if (direct_show(server)) {
+      if (server->waiting)
+        return 0;
+      server->damage = (struct rect){0};
+    } else {
+      struct rect damage =
+          server->front ? (struct rect){0, 0, panel->width, panel->height}
+                        : server->damage;
+      int stride;
+      uint32_t *pixels = panel->lock(panel, &damage, &stride);
+      if (!pixels) {
+        server_stop(server);
+        return 0;
+      }
+      server->damage = (struct rect){0};
+      /* Not after it, so the client draws while we copy. It has to leave this
+       * picture alone until we release it. */
+      send_callbacks(server);
+      render(server, pixels, stride, damage);
+      panel->post(panel);
+      direct_hide(server);
     }
-    server->damage = (struct rect){0};
-    render(server, pixels, stride, damage);
-    panel->post(panel);
   }
-  struct wl_resource *callback, *next;
-  wl_resource_for_each_safe(callback, next, &server->callbacks) {
-    wl_callback_send_done(callback, (uint32_t)now_ms());
-    wl_resource_destroy(callback);
-  }
+  send_callbacks(server);
   return 0;
 }
 
@@ -159,6 +177,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   seat_init(server);
   output_init(server);
   dmabuf_init(server);
+  direct_init(server);
   return server;
 }
 
@@ -171,6 +190,7 @@ void server_stop(struct server *server) {
 void server_destroy(struct server *server) {
   wl_display_destroy_clients(server->display);
   seat_finish(server);
+  direct_finish(server);
   dmabuf_finish(server);
   wl_event_source_remove(server->frame_timer);
   wl_event_source_remove(server->empty_timer);

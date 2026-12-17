@@ -2,9 +2,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
- * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf]
+ * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct]
  *
- * With dmabuf its picture is in one, like a GPU's. */
+ * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
+ * top of it, so it can be shown without a copy, and it draws into two in turns.
+ */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -141,8 +143,9 @@ static const struct wl_pointer_listener pointer_listener = {
     .enter = enter, .leave = leave, .motion = motion};
 
 /* No two neighbours look the same, so a pixel that is off by one shows. */
+static int turn; /* each picture is another one */
 static uint32_t pattern(int x, int y) {
-  return 0xff000000u | (uint32_t)(x * 7 + y * 13) % 251 << 16 |
+  return 0xff000000u | (uint32_t)(x * 7 + y * 13 + turn * 5) % 251 << 16 |
          (uint32_t)(x % 2 * 200) << 8 | (uint32_t)(y % 2 * 200);
 }
 
@@ -221,6 +224,7 @@ static struct wl_buffer *as_dmabuf(int fd, size_t bytes, int width,
                                                  XRGB8888, 0);
 }
 
+static uint32_t *last_pixels;
 static struct wl_buffer *buffer(int width, int height, uint32_t colour,
                                 bool gpu_memory) {
   const size_t page = (size_t)sysconf(_SC_PAGESIZE);
@@ -237,6 +241,7 @@ static struct wl_buffer *buffer(int width, int height, uint32_t colour,
   for (int y = 0; y < height; y++)
     for (int x = 0; x < width; x++)
       pixels[y * width + x] = colour ? colour : pattern(x, y);
+  last_pixels = pixels;
   if (gpu_memory)
     return as_dmabuf(fd, bytes, width, height);
   struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int)bytes);
@@ -262,6 +267,12 @@ static void send_events(const char *path, const struct input_event *events,
   close(fd);
 }
 
+static void is_free(void *data, struct wl_buffer *which) {
+  (void)which;
+  *(bool *)data = true;
+}
+static const struct wl_buffer_listener buffer_listener = {is_free};
+
 static int failed;
 static void expect(const char *what, double got_x, double got_y, double x,
                    double y) {
@@ -274,7 +285,8 @@ static void expect(const char *what, double got_x, double got_y, double x,
 int main(int argc, char **argv) {
   if (argc < 7)
     return 2;
-  const bool gpu_memory = argc > 7;
+  const bool gpu_memory = argc > 7,
+             direct = gpu_memory && !strcmp(argv[7], "direct");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
   struct wl_display *display = wl_display_connect(argv[1]);
   if (!display)
@@ -304,14 +316,19 @@ int main(int argc, char **argv) {
   expect("size before the scale", told_width, told_height, width, height);
 
   wl_surface_set_buffer_scale(surface, SCALE);
-  wl_surface_attach(surface, buffer(width, height, 0, gpu_memory), 0, 0);
+  bool is_back[2] = {false, true};
+  struct wl_buffer *pictures[2] = {buffer(width, height, 0, gpu_memory)};
+  uint32_t *memory[2] = {last_pixels};
+  wl_buffer_add_listener(pictures[0], &buffer_listener, &is_back[0]);
+  wl_surface_attach(surface, pictures[0], 0, 0);
   wl_surface_damage(surface, 0, 0, width, height);
   /* One pixel for each unit, so each of them is four on the panel. */
   struct wl_surface *child = wl_compositor_create_surface(compositor);
   struct wl_subsurface *sub =
       wl_subcompositor_get_subsurface(subcompositor, child, surface);
   wl_subsurface_set_position(sub, 100, 100);
-  wl_surface_attach(child, buffer(10, 10, 0xff123456, false), 0, 0);
+  if (!direct)
+    wl_surface_attach(child, buffer(10, 10, 0xff123456, false), 0, 0);
   wl_surface_commit(child);
   wl_surface_commit(surface);
   wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
@@ -319,6 +336,33 @@ int main(int argc, char **argv) {
   settle(display);
   expect("size at the scale", told_width, told_height, width / SCALE,
          height / SCALE);
+
+  if (direct) {
+    pictures[1] = buffer(width, height, 0, true);
+    memory[1] = last_pixels;
+    wl_buffer_add_listener(pictures[1], &buffer_listener, &is_back[1]);
+    for (turn = 1; turn <= 20; turn++) {
+      const int next = turn % 2;
+      for (int i = 0; i < 200 && !is_back[next]; i++) {
+        wl_display_roundtrip(display);
+        usleep(1000);
+      }
+      if (!is_back[next]) {
+        fprintf(stderr, "picture %d never came back\n", turn);
+        return 1;
+      }
+      is_back[next] = false;
+      for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+          memory[next][y * width + x] = pattern(x, y);
+      wl_surface_attach(surface, pictures[next], 0, 0);
+      wl_surface_damage(surface, 0, 0, width, height);
+      wl_surface_commit(surface);
+      wl_display_flush(display);
+    }
+    turn--;
+    settle(display);
+  }
 
   const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;
   const int image = open(argv[2], O_RDONLY | O_CLOEXEC);
@@ -332,7 +376,8 @@ int main(int argc, char **argv) {
     for (int x = 0; x < width; x++) {
       const uint8_t *p = panel + ((size_t)y * (size_t)(width + PAD) + x) * 4;
       const uint32_t got = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
-      const bool in_child = x >= 200 && x < 220 && y >= 200 && y < 220;
+      const bool in_child =
+          !direct && x >= 200 && x < 220 && y >= 200 && y < 220;
       wrong += got != (in_child ? 0xff123456 : pattern(x, y));
     }
   if (wrong) {

@@ -39,16 +39,18 @@ take the panel right back.
 
 ## The server
 
-`src/server/`, about 1,900 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
+`src/server/`, about 3,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
 `xdg_wm_base` 3, `wl_seat` 7 with touch, and one `wl_output`.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at scale 2 or 3 gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
-- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. The drivers of phones cannot import them
-  (the Adreno 610 has neither `EGL_EXT_image_dma_buf_import` nor `VK_EXT_external_memory_dma_buf`), so the CPU reads
-  them. A full screen costs about 5.5 ms for the cache and 2 ms for the copy on the Galaxy M14.
-- It draws on the CPU, and only what changed. The panel gives the pace, because taking its next buffer waits.
+- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
+  gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
+  small layer of its own.
+- Everything else is drawn by the CPU into Android's buffer, always the whole panel: Android would copy the rest from
+  the picture before, and that can cost ten times more. The panel gives the pace, because taking its next buffer waits.
+- A client hears that it may draw its next picture before this one is copied, so both work at the same time.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,

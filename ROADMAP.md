@@ -54,9 +54,11 @@ it on the panel**.
 
 ## 4. GPU buffers, on the Galaxy M14
 
-- [x] `linux-dmabuf`, read by the CPU, because the phone's own GL and Vulkan drivers do not import it
-- [ ] A guest that waits for its GPU: Adreno's kernel driver gives nobody a fence, and nested KWin only flushes
-- [ ] Gate: Plasma with `glxinfo -B` naming Turnip, or a written reason why stock KWin cannot
+- [x] `linux-dmabuf`, shown without a copy where the phone takes it, and else read by the CPU
+- [x] Waits for the guest's GPU, although Adreno's kernel driver gives nobody a fence and nested KWin only flushes
+- [x] Gate: Plasma with stock KWin on the GPU. It names `FD610`, the OpenGL driver for that chip. Turnip is Vulkan.
+- [ ] The same on the Galaxy A16, S10 and A01: which of them take the guest's memory?
+- [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
 
 ## 5. Version 1.0
 

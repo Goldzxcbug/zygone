@@ -7,10 +7,15 @@
  *
  * IMAGE always holds the last frame, RGBA rows padded by PAD pixels as phones
  * do. TOUCH_FIFO takes struct input_event, with axes as large as the panel.
- * Prints "picture" when a client first has one, and "frames N" at the end. */
+ * Prints "picture" when a client first has one, and "frames N" at the end.
+ *
+ * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
+ * It reads each one until 8 ms after the next is there, and complains when
+ * somebody draws into it before that. */
 #include "../src/server/server.h"
 
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +42,75 @@ static void post(struct panel *panel) {
   frames++;
 }
 
+struct shown {
+  const uint32_t *pixels;
+  size_t count;
+  uint32_t sum;
+};
+static struct shown front;
+static int released_write;
+static unsigned long shows;
+
+static uint32_t sum(const struct shown *shown) {
+  uint32_t total = 0;
+  for (size_t i = 0; i < shown->count; i++)
+    total = total * 31 + shown->pixels[i];
+  return total;
+}
+
+static void *give_back(void *data) {
+  struct shown *shown = data;
+  usleep(8000);
+  if (shown->pixels && sum(shown) != shown->sum) {
+    puts("FAILED: drawn into while it was on the screen");
+    exit(1);
+  }
+  if (write(released_write, "", 1) != 1)
+    perror("give back");
+  free(shown);
+  return NULL;
+}
+
+static void *adopt(struct panel *panel, int fd, bool whole, int width,
+                   int height, int stride) {
+  (void)panel;
+  void *map =
+      mmap(NULL, (size_t)stride * (size_t)height, PROT_READ, MAP_SHARED, fd, 0);
+  return whole && stride == width * 4 && map != MAP_FAILED ? map : NULL;
+}
+
+static void forget(struct panel *panel, void *adopted) {
+  munmap(adopted, (size_t)panel->width * (size_t)panel->height * 4);
+}
+
+static bool show(struct panel *panel, void *adopted, int x, int y, int width,
+                 int height) {
+  struct shown *before = malloc(sizeof(*before));
+  *before = front;
+  front = (struct shown){adopted, (size_t)width * (size_t)height, 0};
+  front.sum = sum(&front);
+  for (int row = 0; row < height; row++)
+    for (int i = 0; i < width; i++) {
+      const uint32_t p = front.pixels[row * width + i];
+      pixels[(y + row) * (panel->width + PAD) + x + i] =
+          (p & 0xff00ff00u) | (p & 0xff) << 16 | (p >> 16 & 0xff) | 0xff000000u;
+    }
+  shows += adopted != NULL;
+  pthread_t thread;
+  return pthread_create(&thread, NULL, give_back, before) == 0 &&
+         pthread_detach(thread) == 0;
+}
+
+static void cursor(struct panel *panel, const uint32_t *image, int width,
+                   int height, int x, int y) {
+  (void)panel;
+  (void)image;
+  (void)width;
+  (void)height;
+  (void)x;
+  (void)y;
+}
+
 static void picture(void *data) {
   (void)data;
   puts("picture");
@@ -61,6 +135,15 @@ int main(int argc, char **argv) {
                         .gpu = makedev(226, 128),
                         .lock = lock,
                         .post = post};
+  int ends[2];
+  if (getenv("DIRECT") && pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0) {
+    panel.adopt = adopt;
+    panel.forget = forget;
+    panel.show = show;
+    panel.cursor = cursor;
+    panel.released_fd = ends[0];
+    released_write = ends[1];
+  }
   const size_t size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
   const int image = open(argv[5], O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (image < 0 || ftruncate(image, (off_t)size) < 0 ||
@@ -103,6 +186,6 @@ int main(int argc, char **argv) {
     server_mouse_speed(server, atoi(getenv("SPEED")));
   server_run(server);
   server_destroy(server);
-  printf("frames %lu\n", frames);
+  printf("frames %lu, without a copy %lu\n", frames, shows);
   return 0;
 }

@@ -44,7 +44,7 @@ GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c w
 	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h \
 	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c render.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c direct.c render.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
@@ -134,8 +134,8 @@ $(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
 	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $@ $(OUT)/classes/zygone/*.class
 
 define android_lib
-$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
-	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -laaudio -llog -lm -Wl,--no-undefined -o $$@
+$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c src/server/layer.c src/server/speaker.c) $(call ext,$(1),$(SERVER_LIB))
+	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -lnativewindow -lEGL -lGLESv2 -laaudio -llog -lm -Wl,--no-undefined -o $$@
 	$(NDK_BIN)/llvm-strip $$@
 endef
 $(foreach p,android64 android32,$(eval $(call android_lib,$(p))))

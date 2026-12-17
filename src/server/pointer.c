@@ -37,6 +37,7 @@ static void set_cursor(struct server *server, struct surface *cursor, int hot_x,
   pointer->hot_y = hot_y;
   if (cursor)
     wl_signal_add(&cursor->destroyed, &pointer->cursor_gone);
+  server->cursor_changed = true;
   damage_cursor(server);
 }
 
@@ -81,8 +82,10 @@ static void set_focus(struct server *server, const struct placed *placed) {
   const int x = placed ? placed->x : 0, y = placed ? placed->y : 0;
   const int scale = placed ? placed->scale : 1;
   struct wl_resource *p;
-  if (scale != pointer->focus_scale)
-    server_damage_all(server); /* the cursor changes its size */
+  if (scale != pointer->focus_scale) {
+    server->cursor_changed = true; /* its size */
+    server_damage_all(server);
+  }
   if (surface != pointer->focus) {
     const struct wl_client *before =
         pointer->focus ? wl_resource_get_client(pointer->focus->resource)

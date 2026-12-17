@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "internal.h"
 
+#include <string.h>
+
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
@@ -60,8 +62,12 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     source = wl_shm_buffer_get_data(buffer->shm);
     source_stride = wl_shm_buffer_get_stride(buffer->shm);
   } else {
-    if (!buffer->synced)
+    struct panel *panel = surface->server->panel;
+    if (!buffer->synced) {
+      if (panel->wait_gpu)
+        panel->wait_gpu(panel);
       dmabuf_sync(buffer->dmabuf);
+    }
     buffer->synced = true;
     source = buffer->dmabuf->pixels;
     source_stride = buffer->dmabuf->stride;
@@ -92,7 +98,7 @@ void render(struct server *server, uint32_t *pixels, int stride,
   damage = rect_intersect(
       damage, (struct rect){0, 0, server->panel->width, server->panel->height});
   int count, first = 0;
-  const struct placed *placed = scene(server, &count);
+  const struct placed *placed = scene(server, &count, NULL);
   /* Nothing under the topmost surface that covers the damage can be seen. */
   for (int i = 0; i < count; i++) {
     const struct surface *s = placed[i].surface;
@@ -111,4 +117,15 @@ void render(struct server *server, uint32_t *pixels, int stride,
   }
   for (int i = first - 1; i < count; i++)
     draw_surface(&placed[i], pixels, stride, damage);
+}
+
+void render_alone(const struct placed *placed, int count, uint32_t *pixels,
+                  int width, int height, int x, int y) {
+  memset(pixels, 0, (size_t)width * (size_t)height * 4);
+  for (int i = 0; i < count; i++) {
+    struct placed moved = placed[i];
+    moved.x -= x;
+    moved.y -= y;
+    draw_surface(&moved, pixels, width, (struct rect){0, 0, width, height});
+  }
 }

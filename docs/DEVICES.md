@@ -4,21 +4,22 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 
 | | Galaxy A16 5G | Galaxy A01 | Galaxy S10 | Galaxy M14 |
 |---|---|---|---|---|
-| Model | SM-A166P | SM-A015G | Exynos 9820, custom ROM | not connected yet |
-| Android, its vendor part | 15, 13 | 12, 12 | 15, 12 | |
-| Android is | 64-bit | **32-bit** | 64-bit | |
-| Kernel display driver | DRM | framebuffer | framebuffer | |
+| Model | SM-A166P | SM-A015G | Exynos 9820, custom ROM | SM-M145F, Snapdragon 680 |
+| Android, its vendor part | 15, 13 | 12, 12 | 15, 12 | 15 |
+| Android is | 64-bit | **32-bit** | 64-bit | 64-bit, kernel 5.15 without user namespaces |
+| Kernel display driver | DRM | framebuffer | framebuffer | DRM |
 | Composer service | AIDL composer3 | HIDL 2.1 | HIDL 2.2 | |
-| Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | |
-| `zygone check` | ok | ok | ok | |
+| Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | 1080x2400, 90 Hz |
+| `zygone check` | ok | ok | ok | ok |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | pixels, 54.5 fps | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
 | Clawd, `--takeover` | seen | seen | seen | |
-| XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
+| XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps |
 | XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | |
 | Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
+| Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 69 to 78 fps |
 
 ## Half an hour
 
@@ -33,6 +34,19 @@ for 31 minutes:
 | Processor | 45 to 47 C, 56 C while it started |
 | Battery | 59 to 54 percent, not charging |
 | Crashes | none |
+
+## Dragging a window
+
+Galaxy M14, 18 December 2026, Android's UI on, one finger up and down for 4 seconds, frames as SurfaceFlinger counted
+them:
+
+| | Everything copied, as before | Now |
+|---|---|---|
+| Plasma at scale 2, drawn by the GPU | 17.5 fps | 69 to 78 fps, without a copy |
+| XFCE, drawn by the CPU | 19 to 24.5 fps | 50 to 57 fps, copied |
+
+The guest needs `MESA_LOADER_DRIVER_OVERRIDE=kgsl` there and a Mesa that has that driver. Under XFCE the same variable
+made OpenGL programs fail, with an Xwayland that had no GPU buffers yet.
 
 ## The guest's GPU is the guest's business
 

@@ -3,6 +3,7 @@
 /* The server inside app_process: draws into a SurfaceFlinger layer that
  * Screen.java made. */
 #include "../include/control.h"
+#include "layer.h"
 #include "server.h"
 #include "speaker.h"
 
@@ -29,9 +30,10 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   struct screen *screen = (struct screen *)panel;
   const int top = panel->top;
   ANativeWindow_Buffer buffer;
-  ARect dirty = {damage->x1, damage->y1 + top, damage->x2, damage->y2 + top};
-  /* Waits for a free buffer, so this also keeps us at the panel's pace. */
-  const int error = ANativeWindow_lock(screen->window, &buffer, &dirty);
+  /* Waits for a free buffer, so this also keeps us at the panel's pace.
+   * All of it is drawn again: else Android copies the rest from the picture
+   * before, and on the Galaxy M14 that costs 22 ms where drawing costs 2. */
+  const int error = ANativeWindow_lock(screen->window, &buffer, NULL);
   if (error || buffer.width != panel->width ||
       buffer.height != panel->height + top) {
     LOGE("cannot draw: error %d, buffer %dx%d", error, buffer.width,
@@ -39,12 +41,10 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
     return NULL;
   }
   uint32_t *pixels = buffer.bits;
-  for (int y = dirty.top; y < top; y++) /* next to the camera it stays black */
+  for (int y = 0; y < top; y++) /* next to the camera it stays black */
     for (int x = 0; x < buffer.width; x++)
       pixels[(size_t)y * (size_t)buffer.stride + (size_t)x] = 0xff000000u;
-  *damage =
-      (struct rect){dirty.left, dirty.top > top ? dirty.top - top : 0,
-                    dirty.right, dirty.bottom > top ? dirty.bottom - top : 0};
+  *damage = (struct rect){0, 0, panel->width, panel->height};
   *stride = buffer.stride;
   return pixels + (size_t)top * (size_t)buffer.stride;
 }
@@ -150,6 +150,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
+  if (screen.panel.gpu)
+    layer_init(&screen.panel, screen.window);
   screen.server = server_create(listen_fd, &screen.panel,
                                 &(struct server_events){.picture = picture,
                                                         .data = &screen,

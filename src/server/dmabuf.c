@@ -46,6 +46,8 @@ static void destroy_resource(struct wl_client *client,
 void dmabuf_unref(struct dmabuf *dmabuf) {
   if (!dmabuf || --dmabuf->refs > 0)
     return;
+  if (dmabuf->picture)
+    dmabuf->panel->forget(dmabuf->panel, dmabuf->picture);
   munmap(dmabuf->map, dmabuf->size);
   close(dmabuf->fd);
   free(dmabuf);

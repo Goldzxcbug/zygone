@@ -12,6 +12,7 @@
 #define KEYS 256     /* above are buttons */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
+#define MAX_LEAVING 4 /* pictures that the panel may be late to give back */
 
 struct surface;
 
@@ -60,6 +61,13 @@ struct server {
   struct touch_device *touch_device;
 
   int format_table; /* for dmabuf.c, -1 if there is no GPU */
+
+  struct buffer *front;                /* shown without a copy, or NULL */
+  struct buffer *leaving[MAX_LEAVING]; /* were, oldest first. May be NULL. */
+  int leaving_count;
+  struct wl_event_source *released_source;
+  bool waiting;        /* for one of them, to show the next */
+  bool cursor_changed; /* its picture, not its place */
 };
 
 /* Memory that a GPU draws into. */
@@ -70,6 +78,9 @@ struct dmabuf {
   const uint8_t *pixels;
   int width, height, stride;
   bool opaque;
+  bool asked;    /* if the panel takes it */
+  void *picture; /* what it made of it */
+  struct panel *panel;
 };
 
 /* A client's pixels, from attach until the surface shows something else. */
@@ -77,6 +88,8 @@ struct buffer {
   struct wl_shm_buffer *shm; /* one of these two */
   struct dmabuf *dmabuf;
   bool synced; /* a dmabuf, since it was attached */
+  int holds;   /* by the panel. It goes when they end. */
+  bool gone, release;
   bool opaque;
   struct wl_resource *resource; /* NULL once the client destroyed it */
   struct wl_listener destroyed;
@@ -165,8 +178,10 @@ void compositor_init(struct server *server);
 int surface_width(const struct surface *surface);
 int surface_height(const struct surface *surface);
 bool surface_takes_input(const struct surface *surface, double x, double y);
-/* Everything visible, bottom first. The array is valid until the next call. */
-const struct placed *scene(struct server *server, int *count);
+/* Everything visible, bottom first. After the windows comes the cursor. The
+ * array is valid until the next call. */
+const struct placed *scene(struct server *server, int *count, int *windows);
+void buffer_drop(struct buffer *buffer); /* ends a hold, NULL is fine */
 /* The topmost that takes input there, or NULL. */
 const struct placed *placed_at(struct server *server, double x, double y);
 
@@ -187,9 +202,19 @@ struct dmabuf *dmabuf_get(struct wl_resource *buffer);
 void dmabuf_unref(struct dmabuf *dmabuf);
 void dmabuf_sync(const struct dmabuf *dmabuf);
 
+/* direct.c */
+void direct_init(struct server *server);
+void direct_finish(struct server *server);
+/* False if this picture has to be copied. */
+bool direct_show(struct server *server);
+void direct_hide(struct server *server);
+
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,
             struct rect damage);
+/* Only these, on nothing. pixels is width * height, and starts at x, y. */
+void render_alone(const struct placed *placed, int count, uint32_t *pixels,
+                  int width, int height, int x, int y);
 
 /* pointer.c */
 void pointer_init(struct server *server);
