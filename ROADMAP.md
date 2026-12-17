@@ -20,7 +20,7 @@ it on the panel**.
 - [x] `--takeover` on the A16 and the A01, and the way back
 - [x] `start` with a guest that connects later, and the panel going back when it leaves
 - [x] Volume Down, on the A16
-- [ ] The way back without a crash of `system_server`, and without RescueParty counting it. Written, not proven on a phone.
+- [x] The way back without a crash of `system_server`, and without RescueParty counting it. Traced on the A16; the A01 is next.
 - [ ] Wi-Fi for the guest during `--takeover`
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
