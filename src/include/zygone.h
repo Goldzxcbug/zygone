@@ -1,0 +1,81 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef ZG_ZYGONE_H
+#define ZG_ZYGONE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+#define ZG_VERSION "0.1.0"
+#define ZG_DIR "/data/local/zygone"
+
+/* core/proc.c */
+/* Runs a program and returns its exit status, -1 if it did not run. With out,
+ * its standard output goes there as a string, cut to size, without the last
+ * newline. */
+int run(char *out, size_t size, const char *const argv[]);
+#define RUN(out, size, ...)                                                    \
+  run(out, size, (const char *const[]){__VA_ARGS__, NULL})
+bool send_fd(int socket, const void *data, size_t size,
+             int fd); /* fd may be -1 */
+int receive_fd(int socket);
+bool write_file(const char *path, const void *data, size_t size, mode_t mode);
+void close_from(int first);
+
+/* core/payload.c */
+bool payload_unpack(void);
+extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB;
+
+/* target/target.c */
+/* Where the socket goes: a running Droidspaces container, or a folder that is
+ * some system's root. */
+struct target {
+  const char *container, *root;
+};
+/* Forks a child that is root inside the target, with only standard input and
+ * output left open, and runs work(data) there. Returns its pid, or -1. */
+pid_t target_fork(const struct target *target, int (*work)(void *data),
+                  void *data, int keep_fd);
+/* Makes the listening socket and the env file inside the target. Returns the
+ * socket, or -1. */
+int target_listen(const struct target *target);
+void target_clean(const struct target *target);
+
+/* android/screen.c */
+struct screen_info {
+  int width, height, hz, width_mm, height_mm;
+};
+bool screen_read(struct screen_info *screen);
+
+/* android/takeover.c */
+/* Stops Android's UI, and returns the backlight level it had, or -1. */
+int take_over(void);
+void give_back(void);
+void takeover_tick(void); /* call every couple of seconds in between */
+
+/* input/touch.c */
+#define MAX_KEYS 8
+struct input {
+  int touch, max_x, max_y;       /* touch is grabbed, -1 for none */
+  int keys[MAX_KEYS], key_count; /* devices with a Volume Down key */
+};
+bool input_open(struct input *input, bool grab);
+void input_close(struct input *input);
+bool input_volume_down(
+    int key_fd); /* reads what is there, true if it was pressed */
+
+/* session/session.c */
+struct session {
+  struct target target;
+  bool takeover, foreground;
+  int clawd_seconds; /* not 0: run Clawd in the target, and end with him */
+};
+int session_start(const struct session *session);
+int session_stop(void);
+int session_status(void);
+
+/* cli/check.c */
+int check(void);
+
+#endif

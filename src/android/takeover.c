@@ -1,0 +1,159 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+/* Stops Android's UI, and always brings it back: when asked, and when zygone
+ * dies. */
+#include "zygone.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define WAKELOCK "zygone"
+#define MAX_DOGS 4
+
+static struct {
+  bool zygote, secondary; /* which ones ran. Phones have one or two. */
+  char boot_animation[16];
+  char dogs[MAX_DOGS][64]; /* watchdogs that system_server fed */
+  int dog_count, watcher_pipe;
+} state;
+
+static void write_to(const char *path, const char *text) {
+  const int fd = open(path, O_WRONLY | O_CLOEXEC);
+  if (fd < 0 || write(fd, text, strlen(text)) < 0)
+    perror(path);
+  if (fd >= 0)
+    close(fd);
+}
+
+static bool running(const char *service) {
+  char name[64], value[32];
+  snprintf(name, sizeof(name), "init.svc.%s", service);
+  return RUN(value, sizeof(value), "getprop", name) == 0 &&
+         !strcmp(value, "running");
+}
+
+static void start_ui(void) {
+  if (state.zygote)
+    RUN(NULL, 0, "setprop", "ctl.start", "zygote");
+  if (state.secondary)
+    RUN(NULL, 0, "setprop", "ctl.start", "zygote_secondary");
+}
+
+/* A process of its own that outlives us. It reads a pipe whose other end only
+ * we have. */
+static void start_watcher(void) {
+  int fds[2];
+  state.watcher_pipe = -1;
+  if (pipe2(fds, O_CLOEXEC) < 0)
+    return;
+  const pid_t pid = fork();
+  if (pid == 0) {
+    if (fork() > 0)
+      _exit(0);
+    setsid();
+    signal(SIGTERM, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    dup2(fds[0], 3);
+    close_from(4);
+    char byte;
+    ssize_t n;
+    while ((n = read(3, &byte, 1)) < 0 && errno == EINTR) {
+    }
+    if (n == 0) { /* we died without giving back */
+      start_ui();
+      write_to("/sys/power/wake_unlock", WAKELOCK);
+    }
+    _exit(0);
+  }
+  close(fds[0]);
+  if (pid > 0)
+    waitpid(pid, NULL, 0);
+  state.watcher_pipe = fds[1];
+}
+
+static void find_dogs(const char *server_pid) {
+  char path[64], target[64];
+  snprintf(path, sizeof(path), "/proc/%d/fd", atoi(server_pid));
+  DIR *dir = opendir(path);
+  const struct dirent *entry;
+  state.dog_count = 0;
+  while (dir && (entry = readdir(dir)) && state.dog_count < MAX_DOGS) {
+    const ssize_t n =
+        readlinkat(dirfd(dir), entry->d_name, target, sizeof(target) - 1);
+    target[n > 0 ? n : 0] = '\0';
+    if (!strncmp(target, "/dev/watchdog", 13) ||
+        !strncmp(target, "/dev/softdog", 12))
+      strcpy(state.dogs[state.dog_count++], target);
+  }
+  if (dir)
+    closedir(dir);
+}
+
+void takeover_tick(void) {
+  for (int i = 0; i < state.dog_count; i++)
+    write_to(state.dogs[i], "V");
+}
+
+int take_over(void) {
+  char out[64];
+  const int backlight = RUN(out, sizeof(out), "settings", "get", "system",
+                            "screen_brightness") == 0 &&
+                                out[0] >= '0' && out[0] <= '9'
+                            ? atoi(out)
+                            : 128;
+  if (RUN(out, sizeof(out), "pidof", "system_server") == 0)
+    find_dogs(out);
+  if (RUN(state.boot_animation, sizeof(state.boot_animation), "getprop",
+          "debug.sf.boot_animation") != 0)
+    state.boot_animation[0] = '\0';
+  state.zygote = running("zygote");
+  state.secondary = running("zygote_secondary");
+
+  start_watcher();
+  write_to("/sys/power/wake_lock",
+           WAKELOCK); /* system_server was what kept the phone awake */
+  /* SurfaceFlinger takes the end of the UI for a reboot, and would play this
+   * behind us. */
+  RUN(NULL, 0, "setprop", "debug.sf.boot_animation", "0");
+  if (state.secondary)
+    RUN(NULL, 0, "setprop", "ctl.stop", "zygote_secondary");
+  RUN(NULL, 0, "setprop", "ctl.stop", "zygote");
+  for (int i = 0; i < 50 && RUN(NULL, 0, "pidof", "system_server") == 0; i++)
+    usleep(100000);
+  /* SurfaceFlinger now turns the panel off and on. Only after that does a
+   * backlight level stay. */
+  sleep(1);
+  RUN(NULL, 0, "setprop", "ctl.stop",
+      "bootanim"); /* versions that do not know the property */
+  takeover_tick();
+  printf("Android's UI is stopped\n");
+  return backlight > 255 ? 255 : backlight;
+}
+
+void give_back(void) {
+  takeover_tick();
+  RUN(NULL, 0, "setprop", "debug.sf.boot_animation", state.boot_animation);
+  /* SurfaceFlinger only starts it when the UI ends, so the panel would stay
+   * black until Android is up. It ends by itself then. */
+  RUN(NULL, 0, "setprop", "service.bootanim.exit", "0");
+  RUN(NULL, 0, "setprop", "ctl.start", "bootanim");
+  start_ui();
+  write_to("/sys/power/wake_unlock", WAKELOCK);
+  if (state.watcher_pipe >= 0) {
+    if (write(state.watcher_pipe, "D", 1) != 1)
+      perror("watcher");
+    close(state.watcher_pipe);
+  }
+  memset(&state, 0, sizeof(state));
+  printf("Android's UI is starting\n");
+}

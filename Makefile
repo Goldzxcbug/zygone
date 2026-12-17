@@ -26,8 +26,13 @@ AR_host := ar
 AR_static64 := $(patsubst %gcc,%ar,$(MUSL_CC))
 AR_android64 := $(NDK_BIN)/llvm-ar
 AR_android32 := $(NDK_BIN)/llvm-ar
-FLAGS_android64 := -fPIC
-FLAGS_android32 := -fPIC
+PIC_android64 := -fPIC
+PIC_android32 := -fPIC
+FLAGS_android64 = $(PIC_android64)
+FLAGS_android32 = $(PIC_android32)
+# What payload.c packs in
+FLAGS_static64 = -DZG_JAR='"$(OUT)/zygone.jar"' -DZG_LIB64='"$(OUT)/android64/libzygone.so"' \
+	-DZG_LIB32='"$(OUT)/android32/libzygone.so"'
 
 WAYLAND := external/wayland
 WAYLAND_VERSION := $(shell sed -n "s/^\tversion: '\(.*\)',/\1/p" $(WAYLAND)/meson.build)
@@ -44,9 +49,10 @@ CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-
 	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c
 
 .PHONY: all help check check-asan clean format
-all: host
+all: zygone
 
 help:
+	@echo "make          build output/zygone, the one file for the phone"
 	@echo "make host     build the tests for this machine"
 	@echo "make check    build and run the tests"
 	@echo "make check-asan   the same with the sanitizers"
@@ -86,7 +92,7 @@ $(OUT)/$(1)/libffi.a: $(OUT)/libffi-src/configure
 	rm -rf $(OUT)/$(1)/ffi && mkdir -p $(OUT)/$(1)/ffi
 	cd $(OUT)/$(1)/ffi && $(CURDIR)/$(OUT)/libffi-src/configure $$(if $(TRIPLET_$(1)),--host=$(TRIPLET_$(1))) \
 		--disable-shared --enable-static --disable-docs --disable-multi-os-directory \
-		CC="$(CC_$(1))" AR="$(AR_$(1))" CFLAGS="-O2 $(FLAGS_$(1))" >configure.log 2>&1 || \
+		CC="$(CC_$(1))" AR="$(AR_$(1))" CFLAGS="-O2 $(PIC_$(1))" >configure.log 2>&1 || \
 		{ tail -20 configure.log; false; }
 	$(MAKE) -C $(OUT)/$(1)/ffi -j$(NPROC) libffi.la >$(OUT)/$(1)/ffi/make.log 2>&1 || \
 		{ tail -20 $(OUT)/$(1)/ffi/make.log; false; }
@@ -110,6 +116,39 @@ $(foreach p,$(PLATFORMS),$(eval $(call platform,$(p))))
 
 ext = $(patsubst %.c,$(OUT)/$(1)/ext/%.o,$(2))
 our = $(patsubst %.c,$(OUT)/$(1)/our/%.o,$(2))
+
+# The phone's side: the layer and the server, which app_process loads
+
+BUILD_TOOLS := $(lastword $(sort $(wildcard $(ANDROID_HOME)/build-tools/*)))
+ANDROID_JAR := $(ANDROID_HOME)/platforms/android-36/android.jar
+
+$(OUT)/zygone.jar: $(wildcard java/zygone/*.java)
+	rm -rf $(OUT)/classes && mkdir -p $(OUT)/classes
+	javac -source 8 -target 8 -Xlint:-options -cp $(ANDROID_JAR) -d $(OUT)/classes $^
+	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $@ $(OUT)/classes/zygone/*.class
+
+define android_lib
+$(OUT)/$(1)/libzygone.so: $(call our,$(1),$(SERVER_SRCS) src/server/android.c) $(call ext,$(1),$(SERVER_LIB))
+	$(CC_$(1)) $(CFLAGS) -shared $$^ $(OUT)/$(1)/libffi.a -landroid -llog -lm -Wl,--no-undefined -o $$@
+	$(NDK_BIN)/llvm-strip $$@
+endef
+$(foreach p,android64 android32,$(eval $(call android_lib,$(p))))
+
+.PHONY: android
+android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
+
+# The zygone program, with the phone's side packed into it
+
+ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
+	src/android/screen.c src/android/takeover.c src/input/touch.c src/session/session.c src/clawd/clawd.c
+
+$(call our,static64,src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
+$(OUT)/zygone: $(call our,static64,$(ZYGONE_SRCS)) $(call ext,static64,$(CLIENT_LIB))
+	$(CC_static64) $(CFLAGS) -static $^ $(OUT)/static64/libffi.a -lm -o $@
+	$(patsubst %gcc,%strip,$(CC_static64)) $@
+
+.PHONY: zygone
+zygone: $(OUT)/zygone
 
 # Tests, on this machine
 

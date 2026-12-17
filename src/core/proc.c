@@ -1,0 +1,126 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "zygone.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+void close_from(int first) {
+  DIR *dir = opendir("/proc/self/fd");
+  const struct dirent *entry;
+  for (int fd = first; !dir && fd < 1024; fd++) /* a bare chroot has no /proc */
+    close(fd);
+  while (dir && (entry = readdir(dir))) {
+    const int fd = atoi(entry->d_name);
+    if (fd >= first && fd != dirfd(dir))
+      close(fd);
+  }
+  if (dir)
+    closedir(dir);
+}
+
+int run(char *out, size_t size, const char *const argv[]) {
+  int pipe_fds[2];
+  if (pipe2(pipe_fds, O_CLOEXEC) < 0)
+    return -1;
+  const pid_t pid = fork();
+  if (pid == 0) {
+    const int null = open("/dev/null", O_RDWR);
+    dup2(null, STDIN_FILENO);
+    dup2(null, STDERR_FILENO);
+    dup2(out ? pipe_fds[1] : null, STDOUT_FILENO);
+    close_from(3);
+    execvp(argv[0], (char *const *)argv);
+    _exit(127);
+  }
+  close(pipe_fds[1]);
+  size_t used = 0;
+  char rest[512];
+  for (;;) {
+    /* Reads to the end even when out is full, or the program would block. */
+    const bool fits = out && used + 1 < size;
+    const ssize_t n = read(pipe_fds[0], fits ? out + used : rest,
+                           fits ? size - used - 1 : sizeof(rest));
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n <= 0)
+      break;
+    if (fits)
+      used += (size_t)n;
+  }
+  close(pipe_fds[0]);
+  if (out && size > 0) {
+    while (used > 0 && out[used - 1] == '\n')
+      used--;
+    out[used] = '\0';
+  }
+  int status;
+  if (pid < 0)
+    return -1;
+  while (waitpid(pid, &status, 0) < 0)
+    if (errno != EINTR)
+      return -1;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+bool send_fd(int socket, const void *data, size_t size, int fd) {
+  struct iovec iov = {(void *)data, size};
+  union {
+    char bytes[CMSG_SPACE(sizeof(int))];
+    struct cmsghdr align;
+  } control = {{0}};
+  struct msghdr message = {.msg_iov = &iov, .msg_iovlen = 1};
+  if (fd >= 0) {
+    message.msg_control = &control;
+    message.msg_controllen = sizeof(control);
+    struct cmsghdr *header = CMSG_FIRSTHDR(&message);
+    header->cmsg_level = SOL_SOCKET;
+    header->cmsg_type = SCM_RIGHTS;
+    header->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(header), &fd, sizeof(fd));
+  }
+  return sendmsg(socket, &message, MSG_NOSIGNAL) == (ssize_t)size;
+}
+
+int receive_fd(int socket) {
+  char byte;
+  struct iovec iov = {&byte, 1};
+  union {
+    char bytes[CMSG_SPACE(sizeof(int))];
+    struct cmsghdr align;
+  } control;
+  struct msghdr message = {.msg_iov = &iov,
+                           .msg_iovlen = 1,
+                           .msg_control = &control,
+                           .msg_controllen = sizeof(control)};
+  if (recvmsg(socket, &message, MSG_CMSG_CLOEXEC) != 1)
+    return -1;
+  const struct cmsghdr *header = CMSG_FIRSTHDR(&message);
+  if (!header || header->cmsg_level != SOL_SOCKET ||
+      header->cmsg_type != SCM_RIGHTS)
+    return -1;
+  int fd;
+  memcpy(&fd, CMSG_DATA(header), sizeof(fd));
+  return fd;
+}
+
+bool write_file(const char *path, const void *data, size_t size, mode_t mode) {
+  unlink(path);
+  const int fd =
+      open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode);
+  const bool ok = fd >= 0 && write(fd, data, size) == (ssize_t)size &&
+                  fchmod(fd, mode) == 0;
+  if (!ok)
+    perror(path);
+  if (fd >= 0)
+    close(fd);
+  return ok;
+}

@@ -1,0 +1,165 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "zygone.h"
+
+#include "guest_files.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define DROIDSPACES "/data/local/Droidspaces/bin/droidspaces"
+
+static pid_t container_pid(const char *name) {
+  char out[64];
+  if (RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") != 0 ||
+      atoi(out) <= 0) {
+    fprintf(stderr, "the container '%s' is not running\n", name);
+    return -1;
+  }
+  return atoi(out);
+}
+
+static bool same_file(int a, int b) {
+  struct stat sa, sb;
+  return fstat(a, &sa) == 0 && fstat(b, &sb) == 0 && sa.st_ino == sb.st_ino &&
+         sa.st_dev == sb.st_dev;
+}
+
+static int open_in(int dir, const char *path, int flags) {
+  return openat(dir, path, flags | O_CLOEXEC);
+}
+
+/* Becomes root of the container that init pid runs. In an unprivileged
+ * container that is an ordinary user of the phone, and the phone's own root
+ * does not exist there at all. */
+static bool enter_container(pid_t pid) {
+  char path[32], label[256];
+  snprintf(path, sizeof(path), "/proc/%d", (int)pid);
+  const int proc = open(path, O_PATH | O_DIRECTORY | O_CLOEXEC);
+  const int user = open_in(proc, "ns/user", O_RDONLY),
+            mount = open_in(proc, "ns/mnt", O_RDONLY);
+  const int root = open_in(proc, "root", O_PATH | O_DIRECTORY);
+  const int own_user = open("/proc/self/ns/user", O_RDONLY | O_CLOEXEC);
+  if (user < 0 || mount < 0 || root < 0 || own_user < 0) {
+    perror("open the container");
+    return false;
+  }
+  /* SELinux decides by label who may connect to a socket, so ours gets the
+   * container's own. */
+  const int from = open_in(proc, "attr/current", O_RDONLY);
+  const int to =
+      open("/proc/thread-self/attr/sockcreate", O_WRONLY | O_CLOEXEC);
+  const ssize_t size = from >= 0 ? read(from, label, sizeof(label)) : -1;
+  if (to < 0 || size <= 0 || write(to, label, (size_t)size) != size)
+    perror("warning: could not label the socket like the container");
+
+  if (!same_file(user, own_user) && setns(user, CLONE_NEWUSER) < 0) {
+    perror("enter the container's users");
+    return false;
+  }
+  if (setns(mount, CLONE_NEWNS) < 0 || fchdir(root) < 0 || chroot(".") < 0 ||
+      chdir("/") < 0) {
+    perror("enter the container's files");
+    return false;
+  }
+  return true;
+}
+
+pid_t target_fork(const struct target *target, int (*work)(void *data),
+                  void *data, int keep_fd) {
+  const pid_t container =
+      target->container ? container_pid(target->container) : 0;
+  if (container < 0)
+    return -1;
+  const pid_t pid = fork();
+  if (pid != 0)
+    return pid;
+
+  if (container > 0 ? !enter_container(container)
+                    : chroot(target->root) < 0 || chdir("/") < 0) {
+    if (target->root)
+      perror(target->root);
+    _exit(1);
+  }
+  if (setgroups(0, NULL) < 0 || setresgid(0, 0, 0) < 0 ||
+      setresuid(0, 0, 0) < 0) {
+    perror("become the container's root");
+    _exit(1);
+  }
+  if (keep_fd >= 0)
+    keep_fd = dup2(keep_fd, 3);
+  close_from(keep_fd >= 0 ? 4 : 3);
+  umask(022);
+  const int status = work(data);
+  fflush(NULL);
+  _exit(status);
+}
+
+static int wait_for(pid_t pid) {
+  int status;
+  while (pid > 0 && waitpid(pid, &status, 0) < 0)
+    if (errno != EINTR)
+      return -1;
+  return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static int make_socket(void *data) {
+  (void)data;
+  static const char env[] =
+      "# Written by zygone. Use it with: . " GUEST_ENV "\n"
+      "export WAYLAND_DISPLAY=" GUEST_SOCKET "\n";
+  const struct sockaddr_un address = {.sun_family = AF_UNIX,
+                                      .sun_path = GUEST_SOCKET};
+  mkdir("/run", 0755); /* a bare chroot may not have it */
+  if (mkdir(GUEST_DIR, 0755) < 0 && errno != EEXIST) {
+    perror(GUEST_DIR);
+    return 1;
+  }
+  unlink(GUEST_SOCKET);
+  const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  /* Any user of the guest may use the screen, like the one person in front of
+   * it. */
+  if (fd < 0 ||
+      bind(fd, (const struct sockaddr *)&address, sizeof(address)) < 0 ||
+      chmod(GUEST_SOCKET, 0666) < 0 || listen(fd, 16) < 0) {
+    perror(GUEST_SOCKET);
+    return 1;
+  }
+  if (!write_file(GUEST_ENV, env, sizeof(env) - 1, 0644))
+    return 1;
+  return send_fd(3, "S", 1, fd) ? 0 : 1;
+}
+
+int target_listen(const struct target *target) {
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) < 0)
+    return -1;
+  const pid_t pid = target_fork(target, make_socket, NULL, pair[1]);
+  close(pair[1]);
+  const int fd = pid > 0 ? receive_fd(pair[0]) : -1;
+  close(pair[0]);
+  wait_for(pid);
+  return fd;
+}
+
+static int remove_files(void *data) {
+  (void)data;
+  unlink(GUEST_SOCKET);
+  unlink(GUEST_ENV);
+  rmdir(GUEST_DIR);
+  return 0;
+}
+
+void target_clean(const struct target *target) {
+  wait_for(target_fork(target, remove_files, NULL, -1));
+}
