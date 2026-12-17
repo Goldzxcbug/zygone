@@ -17,6 +17,9 @@
 #define WAKELOCK "zygone"
 #define MAX_DOGS 4
 #define MAX_LINKS 128
+/* Samsung only. Not 0 while the phone is locked: the kernel then ignores a
+ * mouse that is plugged in. Android sets it again when it starts. */
+#define USB_LOCK "/sys/class/usb_notify/usb_control/usb_sl"
 
 static struct {
   bool zygote, secondary; /* which ones ran. Phones have one or two. */
@@ -277,6 +280,8 @@ int take_over(const char *container) {
   for (int i = 0; i < 30 && RUN(NULL, 0, "pidof", "netd") == 0; i++)
     usleep(100000);
   empty_network();
+  if (access(USB_LOCK, F_OK) == 0)
+    write_to(USB_LOCK, "0");
   takeover_tick();
   printf("Android's UI is stopped, and the network is empty\n");
   return backlight > 255 ? 255 : backlight;
