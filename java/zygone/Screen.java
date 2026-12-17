@@ -14,7 +14,7 @@ import android.view.SurfaceControl;
  * zygone starts this with app_process. It needs no Activity and no system_server, and SurfaceFlinger
  * drops the layer when the process ends.
  *
- * usage: Screen LIB LISTEN_FD CONTROL_FD WIDTH HEIGHT HZ WIDTH_MM HEIGHT_MM EMPTY_MS
+ * usage: Screen LIB LISTEN_FD CONTROL_FD WIDTH HEIGHT HZ WIDTH_MM HEIGHT_MM EMPTY_MS TOP
  */
 public final class Screen {
     private static SurfaceControl layer;
@@ -28,12 +28,12 @@ public final class Screen {
         // No buffer yet and not visible: Android stays on the panel until show().
         layer = new SurfaceControl.Builder().setName("zygone").setBufferSize(n[3], n[4])
                 .setFormat(PixelFormat.RGBA_8888).setOpaque(true).build();
-        boolean served = serve(new Surface(layer), n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8]);
+        boolean served = serve(new Surface(layer), n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]);
         System.exit(served ? 0 : 1);
     }
 
     private static native boolean serve(Surface surface, int listenFd, int controlFd, int width, int height,
-                                        int hz, int widthMm, int heightMm, int emptyMs);
+                                        int hz, int widthMm, int heightMm, int emptyMs, int top);
 
     /**
      * Called by serve() when the panel is ours. backlight is 0 to 255, or -1 when Android's UI still
@@ -51,6 +51,15 @@ public final class Screen {
         }
         String way = Backlight.set(backlight);
         System.err.println(way == null ? "no way to set the backlight" : "backlight " + backlight + ", " + way);
+    }
+
+    /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
+    private static void power(int backlight) throws Exception {
+        if (backlight < 0)
+            Backlight.set(0);
+        Backlight.power(backlight >= 0);
+        if (backlight >= 0)
+            Backlight.set(backlight); // the panel loses it when it goes off
     }
 
     /** Android gets no touches while the guest is shown, and would turn the panel off. */

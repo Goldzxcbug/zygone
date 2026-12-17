@@ -20,23 +20,31 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show;
+  jmethodID show, power;
 };
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   struct screen *screen = (struct screen *)panel;
+  const int top = panel->top;
   ANativeWindow_Buffer buffer;
-  ARect dirty = {damage->x1, damage->y1, damage->x2, damage->y2};
+  ARect dirty = {damage->x1, damage->y1 + top, damage->x2, damage->y2 + top};
   /* Waits for a free buffer, so this also keeps us at the panel's pace. */
   const int error = ANativeWindow_lock(screen->window, &buffer, &dirty);
-  if (error || buffer.width != panel->width || buffer.height != panel->height) {
+  if (error || buffer.width != panel->width ||
+      buffer.height != panel->height + top) {
     LOGE("cannot draw: error %d, buffer %dx%d", error, buffer.width,
          buffer.height);
     return NULL;
   }
-  *damage = (struct rect){dirty.left, dirty.top, dirty.right, dirty.bottom};
+  uint32_t *pixels = buffer.bits;
+  for (int y = dirty.top; y < top; y++) /* next to the camera it stays black */
+    for (int x = 0; x < buffer.width; x++)
+      pixels[(size_t)y * (size_t)buffer.stride + (size_t)x] = 0xff000000u;
+  *damage =
+      (struct rect){dirty.left, dirty.top > top ? dirty.top - top : 0,
+                    dirty.right, dirty.bottom > top ? dirty.bottom - top : 0};
   *stride = buffer.stride;
-  return buffer.bits;
+  return pixels + (size_t)top * (size_t)buffer.stride;
 }
 
 static void post(struct panel *panel) {
@@ -50,55 +58,84 @@ static void picture(void *data) {
     server_stop(screen->server);
 }
 
-static void control(int fd, void *data) {
+/* Calls one of Screen's static methods. Without it nobody could see the panel,
+ * so a failure ends the visit. */
+static void call(struct screen *screen, jmethodID method, jint value) {
+  (*screen->env)
+      ->CallStaticVoidMethod(screen->env, screen->java, method, value);
+  if ((*screen->env)->ExceptionCheck(screen->env)) {
+    (*screen->env)->ExceptionDescribe(screen->env);
+    (*screen->env)->ExceptionClear(screen->env);
+    server_stop(screen->server);
+  }
+}
+
+static void control(int control_fd, void *data) {
   struct screen *screen = data;
-  struct control_show show;
-  struct iovec iov = {&show, sizeof(show)};
+  struct control_message message;
+  struct iovec iov = {&message, sizeof(message)};
   union {
     char bytes[CMSG_SPACE(sizeof(int))];
     struct cmsghdr align;
   } ancillary;
-  struct msghdr message = {.msg_iov = &iov,
-                           .msg_iovlen = 1,
-                           .msg_control = &ancillary,
-                           .msg_controllen = sizeof(ancillary)};
-  if (recvmsg(fd, &message, MSG_CMSG_CLOEXEC) != (ssize_t)sizeof(show)) {
+  struct msghdr header = {.msg_iov = &iov,
+                          .msg_iovlen = 1,
+                          .msg_control = &ancillary,
+                          .msg_controllen = sizeof(ancillary)};
+  if (recvmsg(control_fd, &header, MSG_CMSG_CLOEXEC) !=
+      (ssize_t)sizeof(message)) {
     server_stop(screen->server); /* zygone is gone */
     return;
   }
-  const struct cmsghdr *header = CMSG_FIRSTHDR(&message);
-  if (header && header->cmsg_level == SOL_SOCKET &&
-      header->cmsg_type == SCM_RIGHTS) {
-    int touch;
-    memcpy(&touch, CMSG_DATA(header), sizeof(touch));
-    if (!server_add_touch(screen->server, touch, show.touch_max_x,
-                          show.touch_max_y))
-      close(touch);
+  int fd = -1;
+  const struct cmsghdr *extra = CMSG_FIRSTHDR(&header);
+  if (extra && extra->cmsg_level == SOL_SOCKET &&
+      extra->cmsg_type == SCM_RIGHTS)
+    memcpy(&fd, CMSG_DATA(extra), sizeof(fd));
+  switch (message.type) {
+  case CONTROL_SHOW:
+    if (fd >= 0 && !server_add_touch(screen->server, fd, message.touch_max_x,
+                                     message.touch_max_y))
+      close(fd);
+    call(screen, screen->show, message.backlight);
+    server_show(screen->server);
+    break;
+  case CONTROL_DEVICE:
+    if (fd >= 0)
+      server_add_device(screen->server, fd, message.keyboard, message.mouse);
+    break;
+  case CONTROL_SLEEP:
+    server_sleep(screen->server);
+    call(screen, screen->power, -1);
+    break;
+  case CONTROL_WAKE:
+    call(screen, screen->power, message.backlight);
+    server_show(screen->server);
+    break;
   }
-  (*screen->env)
-      ->CallStaticVoidMethod(screen->env, screen->java, screen->show,
-                             show.backlight);
-  if ((*screen->env)->ExceptionCheck(screen->env)) {
-    (*screen->env)->ExceptionDescribe(screen->env);
-    server_stop(screen->server);
-    return;
-  }
-  server_show(screen->server);
 }
 
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
-    jint empty_ms) {
+    jint empty_ms, jint top) {
   struct screen screen = {
-      .panel = {width, height, hz, width_mm, height_mm, lock, post},
+      .panel = {.width = width,
+                .height = height - top,
+                .hz = hz,
+                .top = top,
+                .width_mm = width_mm,
+                .height_mm = height_mm * (height - top) / height,
+                .lock = lock,
+                .post = post},
       .window = ANativeWindow_fromSurface(env, surface),
       .control_fd = control_fd,
       .env = env,
       .java = java,
       .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
+      .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
   };
-  if (!screen.window || !screen.show ||
+  if (!screen.window || !screen.show || !screen.power ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;

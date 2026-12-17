@@ -47,7 +47,7 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[8][12];
+  char numbers[9][12];
   /* Out of the way first: one of these may be 3 or 4 itself. */
   const int listen_copy = fcntl(listen_fd, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10);
@@ -61,8 +61,9 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
                         screen->hz,
                         screen->width_mm,
                         screen->height_mm,
-                        empty_ms};
-  for (int i = 0; i < 8; i++)
+                        empty_ms,
+                        screen->top};
+  for (int i = 0; i < 9; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   sigset_t none;
   sigemptyset(&none);
@@ -80,7 +81,7 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
   }
   execl("/system/bin/app_process", "app_process", "/", "zygone.Screen",
         PAYLOAD_LIB, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4],
-        numbers[5], numbers[6], numbers[7], (char *)NULL);
+        numbers[5], numbers[6], numbers[7], numbers[8], (char *)NULL);
   perror("app_process");
   _exit(127);
 }
@@ -104,6 +105,24 @@ struct booted {
 
 enum end { END_GUEST, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
 
+static void power(int screen_fd, bool on, int backlight) {
+  const struct control_message message = {
+      .type = on ? CONTROL_WAKE : CONTROL_SLEEP, .backlight = backlight};
+  send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
+static void send_devices(int screen_fd, struct input *input) {
+  int fd;
+  bool keyboard, mouse;
+  while (input_new_device(input, &fd, &keyboard, &mouse)) {
+    const struct control_message message = {
+        .type = CONTROL_DEVICE, .keyboard = keyboard, .mouse = mouse};
+    send_fd(screen_fd, &message, sizeof(message), fd);
+    printf("%s%s%s\n", keyboard ? "keyboard" : "",
+           keyboard && mouse ? " and " : "", mouse ? "mouse" : "");
+  }
+}
+
 /* One visit of a guest, from its first connection until the panel is Android's
  * again. booted is NULL, or the panel already is the guest's. */
 static enum end visit(const struct session *session, int listen_fd,
@@ -123,25 +142,40 @@ static enum end visit(const struct session *session, int listen_fd,
     close(pair[0]);
     return END_FAILED;
   }
-  struct input input = {.touch = -1};
+  struct input input = {.touch = -1, .watch = -1};
+  bool asleep = false;
+  int backlight = -1;
   bool ours = booted != NULL;
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
-    struct pollfd fds[2 + MAX_KEYS] = {{.fd = pair[0], .events = POLLIN},
-                                       {.fd = signal_fd, .events = POLLIN}};
+    struct pollfd fds[3 + MAX_KEYS] = {{.fd = pair[0], .events = POLLIN},
+                                       {.fd = signal_fd, .events = POLLIN},
+                                       {.fd = input.watch, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
-      fds[2 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
-    if (poll(fds, (nfds_t)(2 + input.key_count), 2000) < 0 && errno != EINTR)
+      fds[3 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
+    if (poll(fds, (nfds_t)(3 + input.key_count), 2000) < 0 && errno != EINTR)
       break;
     if (ours)
       takeover_tick();
     for (int i = 0; i < input.key_count; i++) {
-      if (fds[2 + i].revents && input_volume_down(input.keys[i])) {
+      if (!fds[3 + i].revents)
+        continue;
+      const struct pressed pressed = input_pressed(input.keys[i]);
+      if (pressed.volume_down) {
         printf("Volume Down\n");
         end = END_VOLUME_DOWN;
         done = true;
       }
+      /* With its UI up, Android does this itself. */
+      if (pressed.power && ours) {
+        asleep = !asleep;
+        power(pair[0], !asleep, backlight);
+      }
+    }
+    if (fds[2].revents) {
+      usleep(200000); /* a new node gets its name first, and then its owner */
+      send_devices(pair[0], &input);
     }
     struct signalfd_siginfo info;
     if (fds[1].revents &&
@@ -157,7 +191,8 @@ static enum end visit(const struct session *session, int listen_fd,
       done = true; /* the last window is gone, or the screen process is */
       continue;
     }
-    struct control_show show = {.backlight = booted ? booted->backlight : -1};
+    struct control_message show = {
+        .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     if (session->takeover && !ours && takeover_allowed()) {
       ours = true;
       show.backlight = take_over(NULL);
@@ -171,8 +206,15 @@ static enum end visit(const struct session *session, int listen_fd,
     }
     printf("showing the guest, %dx%d at %d Hz\n", screen.width, screen.height,
            screen.hz);
+    backlight = show.backlight;
     if (!send_fd(pair[0], &show, sizeof(show), input.touch))
       done = true;
+    if (input.watch >= 0)
+      send_devices(pair[0], &input);
+  }
+  if (asleep) {
+    power(pair[0], true, backlight); /* or the way back would not be seen */
+    usleep(500000);
   }
   input_close(&input);
   end_child(pid);

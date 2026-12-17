@@ -24,6 +24,13 @@ final class Backlight {
         return way;
     }
 
+    /** Turns the panel itself on or off. */
+    static void power(boolean on) throws ReflectiveOperationException {
+        Class<?> control = Class.forName("android.view.SurfaceControl");
+        control.getMethod("setDisplayPowerMode", IBinder.class, int.class)
+                .invoke(null, builtInDisplay(control), on ? 2 : 0); // POWER_MODE_NORMAL, POWER_MODE_OFF
+    }
+
     private static boolean surfaceFlinger(int level) {
         try {
             Class<?> control = Class.forName("android.view.SurfaceControl");
@@ -36,7 +43,15 @@ final class Backlight {
         }
     }
 
+    private static IBinder display;
+
     private static IBinder builtInDisplay(Class<?> control) throws ReflectiveOperationException {
+        if (display == null)
+            display = findDisplay(control); // a process can load the library behind it only once
+        return display;
+    }
+
+    private static IBinder findDisplay(Class<?> control) throws ReflectiveOperationException {
         Class<?> owner = control;
         try {
             // Android 14 moved these calls to services.jar.

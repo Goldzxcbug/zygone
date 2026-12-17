@@ -71,7 +71,7 @@ These are choke points. Bypassing one is a bug.
 
 - `take_over()` and `give_back()` in `src/android/takeover.c` are the only code that stops or starts
   Android's UI. The watcher process there must outlive everything else.
-- `input_open()` in `src/input/touch.c` is the only place that takes the touchscreen. It refuses when there
+- `input_open()` in `src/input/input.c` is the only place that takes the touchscreen. It refuses when there
   is no Volume Down key to get it back with.
 - The guest is not trusted. Its messages are read only by the server, which runs as the system user, never
   as root. Every loop or recursion over what a client sent has a limit (`MAX_DEPTH`). A new request a

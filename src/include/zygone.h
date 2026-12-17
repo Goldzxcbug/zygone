@@ -49,6 +49,7 @@ void container_stop(const char *name);
 /* android/screen.c */
 struct screen_info {
   int width, height, hz, width_mm, height_mm;
+  int top; /* lines that the camera sits in */
 };
 bool screen_read(struct screen_info *screen);
 
@@ -61,16 +62,28 @@ int take_over(const char *container);
 void give_back(void);
 void takeover_tick(void); /* call every couple of seconds in between */
 
-/* input/touch.c */
+/* input/input.c */
 #define MAX_KEYS 8
+#define MAX_DEVICES 16
 struct input {
   int touch, max_x, max_y;       /* touch is grabbed, -1 for none */
-  int keys[MAX_KEYS], key_count; /* devices with a Volume Down key */
+  int keys[MAX_KEYS], key_count; /* the phone's own buttons */
+  struct {
+    char path[32];
+    int fd;
+  } devices[MAX_DEVICES];  /* keyboards and mice, grabbed */
+  int device_count, watch; /* watch is readable when one comes or goes */
 };
 bool input_open(struct input *input, bool grab);
 void input_close(struct input *input);
-bool input_volume_down(
-    int key_fd); /* reads what is there, true if it was pressed */
+/* Finds one keyboard or mouse that is new, and forgets those that are gone.
+ * False when there is none. Call it again until then. */
+bool input_new_device(struct input *input, int *fd, bool *keyboard,
+                      bool *mouse);
+struct pressed {
+  bool volume_down, power;
+};
+struct pressed input_pressed(int key_fd); /* reads what is there */
 
 /* session/session.c */
 struct session {

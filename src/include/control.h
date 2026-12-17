@@ -9,13 +9,22 @@
  * SOCK_SEQPACKET pair: either side ending ends the other.
  *
  * The screen sends one CONTROL_PICTURE when a guest has something to show.
- * zygone answers with a struct control_show once the panel is ours, and the
- * touchscreen's descriptor with it, if any. */
+ * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
+ * after that. */
 #define CONTROL_PICTURE 'P'
 
-struct control_show {
-  int32_t backlight; /* 0 to 255, or -1 to leave it alone */
-  int32_t touch_max_x, touch_max_y;
+enum control_type {
+  CONTROL_SHOW,   /* with the touchscreen's descriptor, if any */
+  CONTROL_DEVICE, /* with the descriptor of a keyboard or a mouse */
+  CONTROL_SLEEP,  /* the panel goes off */
+  CONTROL_WAKE,
+};
+
+struct control_message {
+  int32_t type;
+  int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
+  int32_t touch_max_x, touch_max_y; /* SHOW */
+  int32_t keyboard, mouse;          /* DEVICE: which of them it is */
 };
 
 #endif

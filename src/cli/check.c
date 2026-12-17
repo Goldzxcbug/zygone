@@ -46,7 +46,7 @@ int check(void) {
   }
   if (input_open(&input, false)) {
     snprintf(text, sizeof(text),
-             "up to %d,%d, with %d Volume Down key device(s)", input.max_x,
+             "up to %d,%d, with %d button device(s)", input.max_x,
              input.max_y, input.key_count);
     line(true, "touch", text);
     input_close(&input);

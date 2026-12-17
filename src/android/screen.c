@@ -33,6 +33,12 @@ bool screen_read(struct screen_info *screen) {
           ? atoll(period)
           : 0;
   screen->hz = ns > 0 ? (int)((1000000000LL + ns / 2) / ns) : 60;
+  if (RUN(out, sizeof(out), "sh", "-c",
+          "dumpsys display | grep -m 1 -o 'DisplayCutout{insets=Rect([0-9]*, "
+          "[0-9]*'") == 0)
+    sscanf(out, "DisplayCutout{insets=Rect(%*d, %d", &screen->top);
+  if (screen->top < 0 || screen->top > screen->height / 4)
+    screen->top = 0;
   if (RUN(out, sizeof(out), "wm", "density") == 0)
     density = atoi(last_number(out));
   if (density < 1)
