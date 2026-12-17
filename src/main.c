@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
       {NULL, 0, NULL, 0},
   };
   struct session session = {0};
+  setvbuf(stdout, NULL, _IOLBF, 0); /* so a log keeps the order of events */
   int option;
   while ((option = getopt_long(argc, argv, "n:r:tfh", options, NULL)) != -1) {
     switch (option) {

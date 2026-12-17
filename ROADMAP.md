@@ -17,7 +17,7 @@ it on the panel**.
 - [x] `check`, `clawd`, `start`, `stop`, `status`
 - [x] The socket inside unprivileged containers, SELinux enforcing
 - [x] The panel stays on while a guest is shown
-- [ ] `--takeover` on a phone, and the way back
+- [x] `--takeover` on the A16 and the A01, and the way back
 - [x] `start` with a guest that connects later, and the panel going back when it leaves
 - [ ] Volume Down, on a phone
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10

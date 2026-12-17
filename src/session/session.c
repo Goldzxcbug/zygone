@@ -273,7 +273,6 @@ int session_start(const struct session *session) {
     dup2(null, STDIN_FILENO);
     dup2(log, STDOUT_FILENO);
     dup2(log, STDERR_FILENO);
-    setvbuf(stdout, NULL, _IOLBF, 0);
   }
   char pid[16];
   const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());

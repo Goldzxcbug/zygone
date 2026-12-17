@@ -13,10 +13,27 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | `zygone check` | ok | ok | | |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
-| Clawd, `--takeover` | | | never: live router | |
+| Clawd, `--takeover` | seen | seen | never: live router | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
+| OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 
-The prototype before this repository went further on the A16: XFCE with touch and Android's UI stopped, seen.
+## The guest's GPU is the guest's business
+
+Zygone takes plain pixels and does not care who made them. On the A16, 17 December 2026, in an unprivileged
+Debian 13 container with no GPU device inside, under XFCE and a stock Xwayland, `glmark2 -s 900x900`:
+
+| Scene | VirGL, on the phone's Mali | llvmpipe, on the CPU |
+|---|---|---|
+| build | 86 fps | 94 fps |
+| refract | 44 fps | 8 fps |
+| terrain | 21 fps | 3 fps |
+
+VirGL's server ran on the Android side and Droidspaces put its socket into the container. Nothing in Zygone was
+different between the two.
+
+## Before this repository
+
+The prototype went further on the A16: XFCE with touch and Android's UI stopped, seen.
 It also showed Clawd on the S10. See [research](research/README.md).
 
 Not tested anywhere: Android 10 and 11, phones held sideways, the older HIDL lights service, and any phone
