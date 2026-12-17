@@ -9,7 +9,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <grp.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -26,8 +25,6 @@
 #define LOCK ZG_DIR "/lock"
 #define LOG ZG_DIR "/log"
 #define MOUSE ZG_DIR "/mouse" /* its speed in percent */
-#define AID_SYSTEM 1000
-#define AID_GRAPHICS 1003
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -62,7 +59,6 @@ static pid_t start_screen(const struct screen_info *screen,
   dup2(listen_copy, 3);
   dup2(control_copy, 4);
   dup2(speaker_copy, 5);
-  close_from(6);
   const int values[] = {3,
                         4,
                         screen->width,
@@ -75,37 +71,12 @@ static pid_t start_screen(const struct screen_info *screen,
                         5};
   for (int i = 0; i < 10; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
-  sigset_t none;
-  sigemptyset(&none);
-  sigprocmask(SIG_SETMASK, &none, NULL);
-  setenv("CLASSPATH", PAYLOAD_JAR, 1);
-  /* It reads messages from a guest we may not trust, so it is not root.
-   * SurfaceFlinger accepts the system user without asking system_server, which
-   * may be gone. */
-  const gid_t groups[] = {AID_GRAPHICS};
-  if (setgroups(1, groups) < 0 ||
-      setresgid(AID_SYSTEM, AID_SYSTEM, AID_SYSTEM) < 0 ||
-      setresuid(AID_SYSTEM, AID_SYSTEM, AID_SYSTEM) < 0) {
-    perror("become the system user");
-    _exit(1);
-  }
-  execl("/system/bin/app_process", "app_process", "/", "zygone.Screen",
-        PAYLOAD_LIB, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4],
-        numbers[5], numbers[6], numbers[7], numbers[8], numbers[9],
-        (char *)NULL);
-  perror("app_process");
-  _exit(127);
-}
-
-static void end_child(pid_t pid) {
-  kill(pid, SIGTERM);
-  for (int i = 0; i < 20; i++) {
-    if (waitpid(pid, NULL, WNOHANG) != 0)
-      return;
-    usleep(100000);
-  }
-  kill(pid, SIGKILL);
-  waitpid(pid, NULL, 0);
+  /* It reads messages from a guest we may not trust, so it is not root. */
+  exec_java(6, (const char *const[]){"zygone.Screen", PAYLOAD_LIB, numbers[0],
+                                     numbers[1], numbers[2], numbers[3],
+                                     numbers[4], numbers[5], numbers[6],
+                                     numbers[7], numbers[8], numbers[9], NULL});
+  return -1;
 }
 
 /* What has to be known before Android's UI is gone. */

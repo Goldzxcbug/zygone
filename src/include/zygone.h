@@ -23,6 +23,12 @@ int receive_fd(int socket);
 bool write_file(const char *path, const void *data, size_t size, mode_t mode);
 void close_from(int first);
 
+void end_child(pid_t pid); /* asks, and after 2 seconds no longer does */
+/* In a child: becomes the system user, with only the first fds open, and runs a
+ * class of our jar. SurfaceFlinger and servicemanager accept that user without
+ * asking system_server, which may be gone. Does not return. */
+void exec_java(int fds, const char *const argv[]);
+
 /* core/payload.c */
 bool payload_unpack(void);
 extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB;

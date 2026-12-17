@@ -20,6 +20,7 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 | `zygone` | root | makes the socket, waits, takes over, grabs the touchscreen, watches Volume Down |
 | `zygone.Screen` in `app_process` | system (1000) | the layer, the Wayland server, the backlight |
 | the watcher | root | only exists during `--takeover`. Stops the container, empties the network and brings Android back if `zygone` dies |
+| the stand-in | system | only exists during `--takeover`. Answers for services that went with Android, so that nobody waits for them |
 
 `zygone` and the screen process share a socket pair (`src/include/control.h`). When one ends, the other does.
 

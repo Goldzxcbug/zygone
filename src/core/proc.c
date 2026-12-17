@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +74,41 @@ int run(char *out, size_t size, const char *const argv[]) {
     if (errno != EINTR)
       return -1;
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+void end_child(pid_t pid) {
+  kill(pid, SIGTERM);
+  for (int i = 0; i < 20; i++) {
+    if (waitpid(pid, NULL, WNOHANG) != 0)
+      return;
+    usleep(100000);
+  }
+  kill(pid, SIGKILL);
+  waitpid(pid, NULL, 0);
+}
+
+#define AID_SYSTEM 1000
+#define AID_GRAPHICS 1003
+
+void exec_java(int fds, const char *const argv[]) {
+  const char *all[16] = {"app_process", "/"};
+  for (int i = 0; i < 13 && argv[i]; i++)
+    all[2 + i] = argv[i];
+  close_from(fds);
+  sigset_t none;
+  sigemptyset(&none);
+  sigprocmask(SIG_SETMASK, &none, NULL);
+  setenv("CLASSPATH", PAYLOAD_JAR, 1);
+  const gid_t groups[] = {AID_GRAPHICS};
+  if (setgroups(1, groups) < 0 ||
+      setresgid(AID_SYSTEM, AID_SYSTEM, AID_SYSTEM) < 0 ||
+      setresuid(AID_SYSTEM, AID_SYSTEM, AID_SYSTEM) < 0) {
+    perror("become the system user");
+    _exit(1);
+  }
+  execv("/system/bin/app_process", (char *const *)all);
+  perror("app_process");
+  _exit(127);
 }
 
 bool send_fd(int socket, const void *data, size_t size, int fd) {

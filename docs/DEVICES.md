@@ -10,8 +10,8 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | Kernel display driver | DRM | framebuffer | framebuffer | |
 | Composer service | AIDL composer3 | HIDL 2.1 | HIDL 2.2 | |
 | Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | |
-| `zygone check` | ok | ok | | |
-| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | | |
+| `zygone check` | ok | ok | ok | |
+| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | pixels, 54.5 fps | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
 | Clawd, `--takeover` | seen | seen | not yet | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |

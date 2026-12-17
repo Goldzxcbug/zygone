@@ -154,8 +154,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   if (!screen.server)
     return JNI_FALSE;
   server_watch(screen.server, control_fd, control, &screen);
-  JavaVM *vm;
-  if ((*env)->GetJavaVM(env, &vm) != JNI_OK || !speaker_start(vm, speaker_fd))
+  if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);
   server_destroy(screen.server);

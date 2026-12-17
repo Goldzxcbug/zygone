@@ -41,16 +41,8 @@ static AAudioStream *open_stream(void) {
   return stream;
 }
 
-static JavaVM *java;
-
 static void *play(void *data) {
   const int fd = (int)(intptr_t)data;
-  /* While audioserver opens a stream it asks the service "permission", and
-   * binder hands that to the thread that waits for audioserver: this one. With
-   * Android's UI gone the answer is Permission.java. */
-  JNIEnv *env;
-  if ((*java)->AttachCurrentThread(java, &env, NULL) != JNI_OK)
-    return NULL;
   char bytes[RATE / 100 * FRAME];
   size_t used = 0;
   AAudioStream *stream = NULL;
@@ -87,13 +79,11 @@ static void *play(void *data) {
   if (stream)
     AAudioStream_close(stream);
   close(fd);
-  (*java)->DetachCurrentThread(java);
   return NULL;
 }
 
-bool speaker_start(JavaVM *vm, int pipe_fd) {
+bool speaker_start(int pipe_fd) {
   pthread_t thread;
-  java = vm;
   fcntl(pipe_fd, F_SETPIPE_SZ, PIPE_BYTES);
   if (pthread_create(&thread, NULL, play, (void *)(intptr_t)pipe_fd) != 0)
     return false;

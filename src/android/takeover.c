@@ -26,6 +26,8 @@ static struct {
   char boot_animation[16];
   char dogs[MAX_DOGS][64]; /* watchdogs that system_server fed */
   int dog_count, watcher_pipe;
+  pid_t stand_in;
+  int stand_in_pipe; /* it ends when this closes */
   const char *container;
   char links[MAX_LINKS][16]; /* network interfaces that were there before */
   int link_count;
@@ -220,6 +222,24 @@ static void start_watcher(void) {
   state.watcher_pipe = fds[1];
 }
 
+/* See StandIn.java. Started before Android's UI stops, because Java takes a
+ * moment, and it waits for a byte to begin. */
+static void start_stand_in(void) {
+  int fds[2];
+  signal(SIGPIPE, SIG_IGN); /* it may be gone when we write to it */
+  state.stand_in = -1;
+  state.stand_in_pipe = -1;
+  if (pipe2(fds, O_CLOEXEC) < 0)
+    return;
+  state.stand_in = fork();
+  if (state.stand_in == 0) {
+    dup2(fds[0], STDIN_FILENO);
+    exec_java(3, (const char *const[]){"zygone.StandIn", NULL});
+  }
+  close(fds[0]);
+  state.stand_in_pipe = fds[1];
+}
+
 static void find_dogs(const char *server_pid) {
   char path[64], target[64];
   snprintf(path, sizeof(path), "/proc/%d/fd", atoi(server_pid));
@@ -245,6 +265,9 @@ void takeover_tick(void) {
 
 int take_over(const char *container) {
   char out[64];
+  /* Android puts the touchscreen to sleep with the screen, and nobody would
+   * wake it later. */
+  RUN(NULL, 0, "input", "keyevent", "KEYCODE_WAKEUP");
   const int backlight = RUN(out, sizeof(out), "settings", "get", "system",
                             "screen_brightness") == 0 &&
                                 out[0] >= '0' && out[0] <= '9'
@@ -260,7 +283,8 @@ int take_over(const char *container) {
   state.container = container;
   each_link(remember_link);
 
-  start_watcher();
+  start_watcher(); /* first: it must not hold the pipe of the other one */
+  start_stand_in();
   write_to("/sys/power/wake_lock",
            WAKELOCK); /* system_server was what kept the phone awake */
   /* SurfaceFlinger takes the end of the UI for a reboot, and would play this
@@ -271,6 +295,8 @@ int take_over(const char *container) {
   RUN(NULL, 0, "setprop", "ctl.stop", "zygote");
   for (int i = 0; i < 50 && RUN(NULL, 0, "pidof", "system_server") == 0; i++)
     usleep(100000);
+  if (write(state.stand_in_pipe, "G", 1) != 1)
+    perror("the stand-in for Android's services");
   /* SurfaceFlinger now turns the panel off and on. Only after that does a
    * backlight level stay. */
   sleep(1);
@@ -289,6 +315,9 @@ int take_over(const char *container) {
 
 void give_back(void) {
   takeover_tick();
+  close(state.stand_in_pipe);
+  if (state.stand_in > 0)
+    end_child(state.stand_in);
   bring_back();
   if (state.watcher_pipe >= 0) {
     if (write(state.watcher_pipe, "D", 1) != 1)
