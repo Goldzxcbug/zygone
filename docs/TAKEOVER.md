@@ -9,7 +9,7 @@ Every open app closes. There are no calls, notifications or mobile data until An
 
 | Going in | Coming out |
 |---|---|
-| 1. The container stops, if it runs | 1. The desktop ends, or Volume Down |
+| 1. The container stops, if it runs | 1. The desktop ends, or Volume Down is held for 5 seconds |
 | 2. Android's UI and `netd` stop | 2. The container stops |
 | 3. Android's firewall and routing rules are emptied | 3. What it left in the network is emptied |
 | 4. The container boots | 4. `netd` and Android start, and make their rules again |
@@ -54,7 +54,6 @@ set-default-sink phone
 .endif
 ```
 
-PulseAudio does not start by itself for root. The phone's media volume from before is the loudest it gets: at 0
-there is no sound.
+PulseAudio does not start by itself for root. The volume keys change how loud the phone is, like in Android.
 
 A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture.

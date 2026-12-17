@@ -63,6 +63,30 @@ public final class Screen {
             Backlight.set(backlight); // the panel loses it when it goes off
     }
 
+    private static final int STREAM_MUSIC = 3;
+    /** AudioSystem.DEVICE_OUT_: the speaker, a headset, headphones, and a headset on USB. */
+    private static final int[] OUTPUTS = {0x2, 0x4, 0x8, 0x4000000};
+
+    /**
+     * Called by serve() for the volume keys, while Android's UI is gone: one step louder or quieter.
+     * AudioService did this, and it was in system_server. audioserver refuses a step past either end.
+     */
+    private static void volume(int step) {
+        try {
+            Class<?> audio = Class.forName("android.media.AudioSystem");
+            java.lang.reflect.Method get = audio.getMethod("getStreamVolumeIndex", int.class, int.class);
+            java.lang.reflect.Method set = audio.getMethod("setStreamVolumeIndexAS", int.class, int.class, int.class);
+            for (int output : OUTPUTS) {
+                int index = (Integer) get.invoke(null, STREAM_MUSIC, output) + step;
+                if (index >= 0)
+                    set.invoke(null, STREAM_MUSIC, index, output);
+            }
+            System.err.println("volume " + get.invoke(null, STREAM_MUSIC, OUTPUTS[0]));
+        } catch (ReflectiveOperationException e) {
+            System.err.println("the volume keys do not work here: " + e); // and the rest goes on
+        }
+    }
+
     /** Android gets no touches while the guest is shown, and would turn the panel off. */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {

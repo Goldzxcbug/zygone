@@ -21,7 +21,7 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show, power;
+  jmethodID show, power, volume;
 };
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
@@ -108,6 +108,9 @@ static void control(int control_fd, void *data) {
   case CONTROL_MOUSE:
     server_mouse_speed(screen->server, message.speed);
     break;
+  case CONTROL_VOLUME:
+    call(screen, screen->volume, message.louder);
+    break;
   case CONTROL_SLEEP:
     server_sleep(screen->server);
     call(screen, screen->power, -1);
@@ -138,8 +141,9 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .java = java,
       .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
+      .volume = (*env)->GetStaticMethodID(env, java, "volume", "(I)V"),
   };
-  if (!screen.window || !screen.show || !screen.power ||
+  if (!screen.window || !screen.show || !screen.power || !screen.volume ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;

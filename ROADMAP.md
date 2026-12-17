@@ -43,7 +43,7 @@ it on the panel**.
 - [ ] USB keyboard, the same way. Tested on the laptop only.
 - [x] The desktop starts below the camera notch, on the A16
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
-- [ ] The volume keys, and a phone that was at volume 0
+- [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
 - [ ] Guest crashes, reconnects, logging out and in again
 - [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
       the guest's program and the container, and after pulling the cable

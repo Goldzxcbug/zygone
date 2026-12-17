@@ -61,7 +61,8 @@ bool input_open(struct input *input, bool grab) {
       input->max_x = x.maximum;
       input->max_y = y.maximum;
     } else if (input->key_count < MAX_KEYS && !direct && !is_keyboard(&a) &&
-               (has_bit(a.key, KEY_VOLUMEDOWN) || has_bit(a.key, KEY_POWER))) {
+               (has_bit(a.key, KEY_VOLUMEDOWN) ||
+                has_bit(a.key, KEY_VOLUMEUP) || has_bit(a.key, KEY_POWER))) {
       volume_down |= has_bit(a.key, KEY_VOLUMEDOWN);
       input->keys[input->key_count++] = fd;
     } else {
@@ -143,10 +144,14 @@ struct pressed input_pressed(int key_fd) {
   struct input_event events[16];
   const ssize_t size = read(key_fd, events, sizeof(events));
   for (size_t i = 0; size > 0 && i < (size_t)size / sizeof(events[0]); i++) {
-    if (events[i].type != EV_KEY || events[i].value != 1)
+    if (events[i].type != EV_KEY)
       continue;
-    pressed.volume_down |= events[i].code == KEY_VOLUMEDOWN;
-    pressed.power |= events[i].code == KEY_POWER;
+    const bool press = events[i].value == 1;
+    pressed.volume_up |= press && events[i].code == KEY_VOLUMEUP;
+    pressed.volume_down |= press && events[i].code == KEY_VOLUMEDOWN;
+    pressed.volume_down_released |=
+        events[i].value == 0 && events[i].code == KEY_VOLUMEDOWN;
+    pressed.power |= press && events[i].code == KEY_POWER;
   }
   return pressed;
 }

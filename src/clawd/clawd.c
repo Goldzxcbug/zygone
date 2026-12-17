@@ -92,7 +92,7 @@ static void draw_splash(const struct clawd *c, uint32_t *pixels, int floor_y,
       write_line(c, pixels, floor_y + 2 * unit, size, DIM, "waiting for");
   write_line(c, pixels, y + unit, 2 * size, BRIGHT, c->waiting_for);
   write_line(c, pixels, c->height - 4 * unit, size, DIM,
-             "Volume Down: Android");
+             "Hold Volume Down: Android");
 }
 
 static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {

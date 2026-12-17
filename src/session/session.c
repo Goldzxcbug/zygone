@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define LOCK ZG_DIR "/lock"
@@ -37,6 +38,10 @@
  * restart. */
 #define EMPTY_MS 2000
 #define EMPTY_BOOTED_MS 10000
+
+/* How long Volume Down is held to leave a takeover. A short press there is for
+ * the volume. */
+#define HOLD_MS 5000
 
 /* How long a container has from its start to its first window. */
 #define BOOT_SECONDS 90
@@ -111,6 +116,18 @@ struct booted {
 
 enum end { END_GUEST, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
 
+static long long now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+static void volume(int screen_fd, int louder) {
+  const struct control_message message = {.type = CONTROL_VOLUME,
+                                          .louder = louder};
+  send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
 static void power(int screen_fd, bool on, int backlight) {
   const struct control_message message = {
       .type = on ? CONTROL_WAKE : CONTROL_SLEEP, .backlight = backlight};
@@ -161,6 +178,7 @@ static enum end visit(const struct session *session,
   }
   struct input input = {.touch = -1, .watch = -1};
   bool asleep = false;
+  long long held_since = 0; /* Volume Down, 0 when it is up */
   int backlight = -1;
   bool ours = booted != NULL;
   enum end end = END_GUEST;
@@ -171,7 +189,11 @@ static enum end visit(const struct session *session,
                                        {.fd = input.watch, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
       fds[3 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
-    if (poll(fds, (nfds_t)(3 + input.key_count), 2000) < 0 && errno != EINTR)
+    const long long left = held_since + HOLD_MS - now_ms();
+    const int wait = !held_since || left > 2000 ? 2000
+                     : left > 0                 ? (int)left
+                                                : 0;
+    if (poll(fds, (nfds_t)(3 + input.key_count), wait) < 0 && errno != EINTR)
       break;
     if (ours)
       takeover_tick();
@@ -179,16 +201,26 @@ static enum end visit(const struct session *session,
       if (!fds[3 + i].revents)
         continue;
       const struct pressed pressed = input_pressed(input.keys[i]);
-      if (pressed.volume_down) {
-        printf("Volume Down\n");
-        end = END_VOLUME_DOWN;
-        done = true;
+      if (pressed.volume_down)
+        held_since = now_ms();
+      if (pressed.volume_down_released && held_since && ours &&
+          now_ms() - held_since < HOLD_MS) {
+        held_since = 0;
+        volume(pair[0], -1);
       }
-      /* With its UI up, Android does this itself. */
+      /* With its UI up, Android does these itself. */
+      if (pressed.volume_up && ours)
+        volume(pair[0], 1);
       if (pressed.power && ours) {
         asleep = !asleep;
         power(pair[0], !asleep, backlight);
       }
+    }
+    /* Without a takeover nothing is lost by leaving, so one press does it. */
+    if (held_since && (!ours || now_ms() - held_since >= HOLD_MS)) {
+      printf("Volume Down\n");
+      end = END_VOLUME_DOWN;
+      done = true;
     }
     if (fds[2].revents) {
       usleep(200000); /* a new node gets its name first, and then its owner */

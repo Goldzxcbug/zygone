@@ -85,7 +85,7 @@ void input_close(struct input *input);
 bool input_new_device(struct input *input, int *fd, bool *keyboard,
                       bool *mouse);
 struct pressed {
-  bool volume_down, power;
+  bool volume_up, volume_down, volume_down_released, power;
 };
 struct pressed input_pressed(int key_fd); /* reads what is there */
 
