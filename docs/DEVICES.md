@@ -14,7 +14,7 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
 | Clawd, `--takeover` | | | never: live router | |
-| A desktop | | | | |
+| XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
 
 The prototype before this repository went further on the A16: XFCE with touch and Android's UI stopped, seen.
 It also showed Clawd on the S10. See [research](research/README.md).

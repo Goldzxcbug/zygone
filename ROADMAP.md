@@ -18,13 +18,15 @@ it on the panel**.
 - [x] The socket inside unprivileged containers, SELinux enforcing
 - [x] The panel stays on while a guest is shown
 - [ ] `--takeover` on a phone, and the way back
-- [ ] `start` with a guest that connects later, and Volume Down
+- [x] `start` with a guest that connects later, and the panel going back when it leaves
+- [ ] Volume Down, on a phone
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 
 ## 2. Real desktops, unpatched
 
-- [ ] XFCE through the guest's own Xwayland
+- [ ] XFCE through the guest's own Xwayland. It shows on the A16. Touch and real use are next.
+- [ ] `wp_viewporter`, which Xwayland asks for before it accepts `-fullscreen`
 - [ ] Plasma, drawn on the CPU
 - [ ] Whatever stock clients turn out to need: a pointer, a clipboard, a scale
 - [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,

@@ -5,8 +5,8 @@ container or chroot. Run any desktop there, and it appears on the phone's own sc
 patched packages in the guest, and no display driver code.
 
 > [!WARNING]
-> Early work. So far it has shown its test client, Clawd, from containers on two phones. No desktop has run
-> on it yet. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
+> Early work. It has shown its test client, Clawd, from containers on two phones, and XFCE through a stock
+> Xwayland on one. `--takeover` has not been tested yet. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
 
 ```
 zygone check                  # can this phone do it? changes nothing
