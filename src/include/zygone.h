@@ -41,6 +41,10 @@ pid_t target_fork(const struct target *target, int (*work)(void *data),
  * socket, or -1. */
 int target_listen(const struct target *target);
 void target_clean(const struct target *target);
+/* For a takeover, where the container has to boot after Android is gone. */
+bool container_prepare(const char *name); /* it exists, and is stopped now */
+bool container_start(const char *name);
+void container_stop(const char *name);
 
 /* android/screen.c */
 struct screen_info {
@@ -49,9 +53,11 @@ struct screen_info {
 bool screen_read(struct screen_info *screen);
 
 /* android/takeover.c */
-/* Stops Android's UI, and returns the backlight level it had, or -1. */
 bool takeover_allowed(void); /* false, and says why, when it is not safe */
-int take_over(void);
+/* Stops Android's UI, empties the phone's network of Android's rules, and
+ * returns the backlight level it had. The way back, ours or the watcher's,
+ * first stops container, if not NULL. */
+int take_over(const char *container);
 void give_back(void);
 void takeover_tick(void); /* call every couple of seconds in between */
 

@@ -88,7 +88,8 @@ static void control(int fd, void *data) {
 
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
-    jint width, jint height, jint hz, jint width_mm, jint height_mm) {
+    jint width, jint height, jint hz, jint width_mm, jint height_mm,
+    jint empty_ms) {
   struct screen screen = {
       .panel = {width, height, hz, width_mm, height_mm, lock, post},
       .window = ANativeWindow_fromSurface(env, surface),
@@ -101,9 +102,10 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
-  screen.server = server_create(
-      listen_fd, &screen.panel,
-      &(struct server_events){.picture = picture, .data = &screen});
+  screen.server = server_create(listen_fd, &screen.panel,
+                                &(struct server_events){.picture = picture,
+                                                        .data = &screen,
+                                                        .empty_ms = empty_ms});
   if (!screen.server)
     return JNI_FALSE;
   server_watch(screen.server, control_fd, control, &screen);

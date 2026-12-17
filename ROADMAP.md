@@ -21,7 +21,8 @@ it on the panel**.
 - [x] `start` with a guest that connects later, and the panel going back when it leaves
 - [x] Volume Down, on the A16
 - [x] The way back without a crash of `system_server`, and without RescueParty counting it. Traced on the A16; the A01 is next.
-- [ ] Wi-Fi for the guest during `--takeover`. The guest runs it, with host networking. Proven by hand on the A16 with `wpa_supplicant`. NetworkManager, and who clears Android's leftovers, are next.
+- [x] Wi-Fi for the guest during `--takeover`: the container boots into an empty network and runs NetworkManager
+- [ ] The way back after that, the 90 seconds without a desktop, and `zygone` killed in the middle
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 

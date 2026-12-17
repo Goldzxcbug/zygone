@@ -12,6 +12,9 @@ struct server_events {
    */
   void (*picture)(void *data);
   void *data;
+  /* How long the panel stays ours with no window. Desktops restart parts of
+   * themselves. */
+  int empty_ms;
 };
 
 /* Serves the listening socket until the last picture is gone, then returns.

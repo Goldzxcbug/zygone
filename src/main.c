@@ -20,6 +20,8 @@ static void usage(FILE *to) {
       "  zygone check                    can this phone do it? changes "
       "nothing\n"
       "  zygone start -n NAME            for a running Droidspaces container\n"
+      "  zygone start -t -n NAME         Android stops, NAME boots, and back "
+      "after it\n"
       "  zygone start --root DIR         for a chroot or any other root "
       "folder\n"
       "  zygone clawd [-n NAME] [SECS]   shows Clawd, from inside NAME if "

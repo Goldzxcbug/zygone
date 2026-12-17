@@ -25,6 +25,13 @@ check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
 check "the server ends after the last window" ended
 
 server
+"$BIN/clawd" "$T/socket" 60 "Debian 13" >"$T/splash" 2>&1 & SPLASH=$!
+sleep 1; cp "$T/image" "${SPLASH_IMAGE:-/dev/null}"
+check "a window comes after the splash" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "the splash leaves by itself" timeout 1 tail --pid=$SPLASH -f /dev/null
+check "the server ends after both" ended
+
+server
 check "hostile clients" timeout 60 "$BIN/hostile" "$T/socket"
 check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1
 check "the server ends cleanly" ended

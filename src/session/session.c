@@ -31,14 +31,23 @@
  * right back. */
 #define REST_SECONDS 5
 
+/* How long the panel stays with the guest after its last window. A container
+ * that booted for us is stopped after that, so its desktop gets time to
+ * restart. */
+#define EMPTY_MS 2000
+#define EMPTY_BOOTED_MS 10000
+
+/* How long a container has from its start to its first window. */
+#define BOOT_SECONDS 90
+
 static sigset_t blocked;
 
 static pid_t start_screen(const struct screen_info *screen, int listen_fd,
-                          int control_fd) {
+                          int control_fd, int empty_ms) {
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[7][12];
+  char numbers[8][12];
   /* Out of the way first: one of these may be 3 or 4 itself. */
   const int listen_copy = fcntl(listen_fd, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10);
@@ -51,8 +60,9 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
                         screen->height,
                         screen->hz,
                         screen->width_mm,
-                        screen->height_mm};
-  for (int i = 0; i < 7; i++)
+                        screen->height_mm,
+                        empty_ms};
+  for (int i = 0; i < 8; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   sigset_t none;
   sigemptyset(&none);
@@ -70,7 +80,7 @@ static pid_t start_screen(const struct screen_info *screen, int listen_fd,
   }
   execl("/system/bin/app_process", "app_process", "/", "zygone.Screen",
         PAYLOAD_LIB, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4],
-        numbers[5], numbers[6], (char *)NULL);
+        numbers[5], numbers[6], numbers[7], (char *)NULL);
   perror("app_process");
   _exit(127);
 }
@@ -86,25 +96,35 @@ static void end_child(pid_t pid) {
   waitpid(pid, NULL, 0);
 }
 
+/* What has to be known before Android's UI is gone. */
+struct booted {
+  struct screen_info screen;
+  int backlight;
+};
+
 enum end { END_GUEST, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
 
 /* One visit of a guest, from its first connection until the panel is Android's
- * again. */
+ * again. booted is NULL, or the panel already is the guest's. */
 static enum end visit(const struct session *session, int listen_fd,
-                      int signal_fd) {
+                      int signal_fd, const struct booted *booted) {
   struct screen_info screen;
   int pair[2];
-  if (!screen_read(&screen) ||
-      socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
+  if (booted)
+    screen = booted->screen;
+  else if (!screen_read(&screen))
     return END_FAILED;
-  const pid_t pid = start_screen(&screen, listen_fd, pair[1]);
+  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
+    return END_FAILED;
+  const pid_t pid = start_screen(&screen, listen_fd, pair[1],
+                                 booted ? EMPTY_BOOTED_MS : EMPTY_MS);
   close(pair[1]);
   if (pid < 0) {
     close(pair[0]);
     return END_FAILED;
   }
   struct input input = {.touch = -1};
-  bool ours = false;
+  bool ours = booted != NULL;
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
@@ -137,10 +157,10 @@ static enum end visit(const struct session *session, int listen_fd,
       done = true; /* the last window is gone, or the screen process is */
       continue;
     }
-    struct control_show show = {.backlight = -1};
+    struct control_show show = {.backlight = booted ? booted->backlight : -1};
     if (session->takeover && !ours && takeover_allowed()) {
       ours = true;
-      show.backlight = take_over();
+      show.backlight = take_over(NULL);
     }
     if (input_open(&input, true)) {
       show.touch_max_x = input.max_x;
@@ -157,7 +177,7 @@ static enum end visit(const struct session *session, int listen_fd,
   input_close(&input);
   end_child(pid);
   close(pair[0]);
-  if (ours)
+  if (ours && !booted)
     give_back();
   return end;
 }
@@ -174,10 +194,14 @@ static void drain(int listen_fd) {
 }
 
 static int run_clawd(void *data) {
-  return clawd_run(GUEST_SOCKET, *(const int *)data);
+  const struct session *session = data;
+  return session->clawd_seconds
+             ? clawd_run(GUEST_SOCKET, session->clawd_seconds, NULL)
+             : clawd_run(GUEST_SOCKET, BOOT_SECONDS, session->target.container);
 }
 
-static int serve(const struct session *session, int listen_fd) {
+static int serve(const struct session *session, int listen_fd,
+                 const struct booted *booted) {
   sigset_t signals;
   sigemptyset(&signals);
   sigaddset(&signals, SIGTERM);
@@ -187,9 +211,9 @@ static int serve(const struct session *session, int listen_fd) {
   const int signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
   int status = 0;
   pid_t clawd = -1;
-  if (session->clawd_seconds)
-    clawd = target_fork(&session->target, run_clawd,
-                        (void *)&session->clawd_seconds, -1);
+  const bool once = session->clawd_seconds || booted;
+  if (once)
+    clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
 
   for (bool stop = false; !stop;) {
     struct pollfd fds[] = {{.fd = listen_fd, .events = POLLIN},
@@ -200,9 +224,9 @@ static int serve(const struct session *session, int listen_fd) {
       break;
     if (!fds[0].revents)
       continue;
-    const enum end end = visit(session, listen_fd, signal_fd);
+    const enum end end = visit(session, listen_fd, signal_fd, booted);
     fflush(NULL);
-    if (end == END_STOPPED || session->clawd_seconds)
+    if (end == END_STOPPED || once)
       stop = true;
     else if (end != END_GUEST)
       drain(listen_fd);
@@ -238,6 +262,26 @@ static int take_lock(void) {
   return -1;
 }
 
+/* A takeover for a container: Android goes, the container boots into an empty
+ * network, and it stops before Android comes back. */
+static int boot_and_serve(const struct session *session,
+                          const struct screen_info *screen) {
+  const char *const name = session->target.container;
+  const struct booted booted = {.screen = *screen,
+                                .backlight = take_over(name)};
+  int status = 1;
+  const int listen_fd =
+      container_start(name) ? target_listen(&session->target) : -1;
+  /* shortcut: the socket comes a moment after the container's init. A desktop
+   * that starts sooner than that needs the socket mounted in by Droidspaces. */
+  if (listen_fd >= 0) {
+    status = serve(session, listen_fd, &booted);
+    close(listen_fd);
+  }
+  give_back();
+  return status;
+}
+
 static pid_t running_pid(void) {
   char text[16] = "";
   const int fd = open(LOCK, O_RDWR | O_CLOEXEC);
@@ -256,13 +300,23 @@ int session_start(const struct session *session) {
   struct screen_info screen;
   if (!payload_unpack() || !screen_read(&screen))
     return 1;
-  const int listen_fd = target_listen(&session->target);
-  if (listen_fd < 0)
+  const bool boot =
+      session->takeover && session->target.container && !session->clawd_seconds;
+  int listen_fd = -1;
+  if (boot) {
+    if (!takeover_allowed() || !container_prepare(session->target.container))
+      return 1;
+  } else if ((listen_fd = target_listen(&session->target)) < 0) {
     return 1;
+  }
 
   if (!session->foreground) {
-    printf("waiting for a guest. In it, run:  . " GUEST_ENV
-           "\nthen start a Wayland desktop, or Xwayland.\n");
+    if (boot)
+      printf("Android's UI stops now, and then '%s' starts.\n",
+             session->target.container);
+    else
+      printf("waiting for a guest. In it, run:  . " GUEST_ENV
+             "\nthen start a Wayland desktop, or Xwayland.\n");
     fflush(stdout);
     if (daemon(0, 1) < 0) {
       perror("daemon");
@@ -279,9 +333,14 @@ int session_start(const struct session *session) {
   if (ftruncate(lock, 0) < 0 || pwrite(lock, pid, (size_t)size, 0) != size)
     perror(LOCK);
 
-  const int status = serve(session, listen_fd);
-  close(listen_fd);
-  target_clean(&session->target);
+  int status;
+  if (boot) {
+    status = boot_and_serve(session, &screen);
+  } else {
+    status = serve(session, listen_fd, NULL);
+    close(listen_fd);
+    target_clean(&session->target);
+  }
   unlink(PAYLOAD_JAR);
   unlink(PAYLOAD_LIB);
   return status;
@@ -297,14 +356,15 @@ int session_stop(void) {
     perror("stop");
     return 1;
   }
-  for (int i = 0; i < 150; i++) {
+  /* A container that has to stop first takes up to 40. */
+  for (int i = 0; i < 600; i++) {
     if (!running_pid()) {
       printf("stopped\n");
       return 0;
     }
     usleep(100000);
   }
-  fprintf(stderr, "pid %d did not stop within 15 seconds\n", (int)pid);
+  fprintf(stderr, "pid %d did not stop within 60 seconds\n", (int)pid);
   return 1;
 }
 

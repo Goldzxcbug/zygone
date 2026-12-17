@@ -83,6 +83,7 @@ struct xdg_surface {
   struct surface *surface;             /* NULL once the client destroyed it */
   struct wl_resource *resource, *role; /* role: the xdg_toplevel or xdg_popup */
   bool is_popup, configured, mapped, grabbed;
+  bool active;                /* windows only: nothing is above it */
   struct xdg_surface *parent; /* popups only */
   struct wl_listener parent_destroyed;
   struct wl_list link;

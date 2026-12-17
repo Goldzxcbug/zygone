@@ -17,7 +17,8 @@ zygone start -n "Debian 13"   # puts the socket into a Droidspaces container and
 In the guest, `. /run/zygone/env` and start a Wayland desktop, or Xwayland for an X11 one. The phone switches
 over with the first picture. Volume Down brings Android back.
 
-With `--takeover`, Android's UI is stopped meanwhile, which closes every open app.
+With `--takeover`, Android stops, the container boots with the phone's network to itself, and Android comes back
+after it. It closes every open app. See [docs/TAKEOVER.md](docs/TAKEOVER.md).
 
 ## Build
 
@@ -32,6 +33,7 @@ make check    # tests, on your own machine
 | Page | What it is |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why not some other way |
+| [docs/TAKEOVER.md](docs/TAKEOVER.md) | the phone as a Linux computer, without Android |
 | [docs/DEVICES.md](docs/DEVICES.md) | what ran on which phone |
 | [docs/research/](docs/research/README.md) | the tests and sources behind the design |
 | [TOOLCHAINS.md](TOOLCHAINS.md) | what it is built with |

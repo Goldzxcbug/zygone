@@ -73,8 +73,9 @@ int main(int argc, char **argv) {
     perror(argv[1]);
     return 1;
   }
-  server =
-      server_create(fd, &panel, &(struct server_events){.picture = picture});
+  server = server_create(
+      fd, &panel,
+      &(struct server_events){.picture = picture, .empty_ms = 2000});
   if (!server)
     return 1;
   if (argc == 7) {

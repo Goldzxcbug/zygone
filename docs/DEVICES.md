@@ -16,6 +16,7 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | Clawd, `--takeover` | seen | seen | never: live router | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
 | XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | never: live router | |
+| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | never: live router | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 
 ## The guest's GPU is the guest's business

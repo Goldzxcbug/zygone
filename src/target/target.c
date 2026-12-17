@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #define DROIDSPACES "/data/local/Droidspaces/bin/droidspaces"
+#define CONTAINERS "/data/local/Droidspaces/Containers"
 
 static pid_t container_pid(const char *name) {
   char out[64];
@@ -162,4 +163,48 @@ static int remove_files(void *data) {
 
 void target_clean(const struct target *target) {
   wait_for(target_fork(target, remove_files, NULL, -1));
+}
+
+bool container_prepare(const char *name) {
+  char path[256], line[256], out[64];
+  const int size =
+      snprintf(path, sizeof(path), CONTAINERS "/%s/container.config", name);
+  if (size < 0 || size >= (int)sizeof(path) || strchr(name, '/')) {
+    fprintf(stderr, "'%s' is not a container's name\n", name);
+    return false;
+  }
+  for (char *c = path + sizeof(CONTAINERS); *c && *c != '/'; c++)
+    if (*c == ' ')
+      *c = '-'; /* as Droidspaces names its folders */
+  FILE *config = fopen(path, "re");
+  if (!config) {
+    perror(path);
+    return false;
+  }
+  bool host = false;
+  while (fgets(line, sizeof(line), config))
+    host |= !strcmp(line, "net_mode=host\n");
+  fclose(config);
+  if (!host)
+    fprintf(stderr,
+            "warning: '%s' has no host networking. Nothing joins a "
+            "network for it while Android is gone.\n",
+            name);
+  if (RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") == 0 &&
+      atoi(out) > 0)
+    container_stop(name);
+  return true;
+}
+
+/* With a limit: Android is gone by then, and must not wait for ever. */
+bool container_start(const char *name) {
+  if (RUN(NULL, 0, "timeout", "40", DROIDSPACES, "-n", name, "start") == 0)
+    return true;
+  fprintf(stderr, "the container '%s' did not start\n", name);
+  return false;
+}
+
+void container_stop(const char *name) {
+  if (RUN(NULL, 0, "timeout", "40", DROIDSPACES, "-n", name, "stop") != 0)
+    fprintf(stderr, "the container '%s' did not stop\n", name);
 }

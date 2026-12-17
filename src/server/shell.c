@@ -21,6 +21,20 @@ static void destroy_resource(struct wl_client *client,
   wl_resource_destroy(resource);
 }
 
+static void toplevel_configure(struct xdg_surface *xdg);
+
+/* Tells a window when another one covers it, and when that one is gone. */
+static void activate_top(struct server *server) {
+  struct xdg_surface *xdg;
+  wl_list_for_each(xdg, &server->toplevels, link) {
+    const bool top = xdg->link.next == &server->toplevels;
+    if (xdg->active != top && xdg->role) {
+      xdg->active = top;
+      toplevel_configure(xdg);
+    }
+  }
+}
+
 static void set_mapped(struct xdg_surface *xdg, bool mapped) {
   if (xdg->mapped == mapped)
     return;
@@ -38,6 +52,7 @@ static void set_mapped(struct xdg_surface *xdg, bool mapped) {
                      link) if (popup->parent == xdg && popup->role)
         xdg_popup_send_popup_done(popup->role);
   }
+  activate_top(server);
   server_mapped_changed(server);
 }
 
@@ -158,7 +173,7 @@ static void toplevel_configure(struct xdg_surface *xdg) {
   wl_array_init(&states);
   const uint32_t all[] = {XDG_TOPLEVEL_STATE_FULLSCREEN,
                           XDG_TOPLEVEL_STATE_ACTIVATED};
-  for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+  for (int i = 0; i < (xdg->active ? 2 : 1); i++) {
     uint32_t *state = wl_array_add(&states, sizeof(*state));
     if (state)
       *state = all[i];
@@ -293,7 +308,8 @@ static struct wl_resource *give_role(struct wl_client *client,
 
 static void xdg_get_toplevel(struct wl_client *client,
                              struct wl_resource *resource, uint32_t id) {
-  give_role(client, resource, id, &xdg_toplevel_interface, &toplevel_impl);
+  if (give_role(client, resource, id, &xdg_toplevel_interface, &toplevel_impl))
+    ((struct xdg_surface *)wl_resource_get_user_data(resource))->active = true;
 }
 
 static void parent_gone(struct wl_listener *listener, void *data) {

@@ -16,12 +16,16 @@
 
 #define WAKELOCK "zygone"
 #define MAX_DOGS 4
+#define MAX_LINKS 128
 
 static struct {
   bool zygote, secondary; /* which ones ran. Phones have one or two. */
   char boot_animation[16];
   char dogs[MAX_DOGS][64]; /* watchdogs that system_server fed */
   int dog_count, watcher_pipe;
+  const char *container;
+  char links[MAX_LINKS][16]; /* network interfaces that were there before */
+  int link_count;
 } state;
 
 static void write_to(const char *path, const char *text) {
@@ -78,6 +82,86 @@ static void start_ui(void) {
     RUN(NULL, 0, "setprop", "ctl.start", "zygote_secondary");
 }
 
+/* Calls use() for every network interface. */
+static void each_link(void (*use)(const char *name)) {
+  DIR *dir = opendir("/sys/class/net");
+  const struct dirent *entry;
+  while (dir && (entry = readdir(dir)))
+    if (entry->d_name[0] != '.')
+      use(entry->d_name);
+  if (dir)
+    closedir(dir);
+}
+
+static void remember_link(const char *name) {
+  if (state.link_count < MAX_LINKS)
+    snprintf(state.links[state.link_count], sizeof(state.links[0]), "%s", name);
+  state.link_count++;
+}
+
+/* Docker leaves its bridge behind. Those of Droidspaces belong to other
+ * containers. */
+static void remove_new_link(const char *name) {
+  if (state.link_count > MAX_LINKS || !strncmp(name, "ds-", 3))
+    return;
+  for (int i = 0; i < state.link_count; i++)
+    if (!strcmp(state.links[i], name))
+      return;
+  RUN(NULL, 0, "ip", "link", "del", name);
+}
+
+/* Android's rules stay in the kernel without netd. They block routes that a
+ * guest adds, and some name a BPF file that a container does not have, which
+ * fails every change to their table. netd makes them all again when it starts.
+ *
+ * shortcut: not nftables, Android has no tool for it. Needed once a guest with
+ * host networking leaves nft rules behind. */
+static void empty_network(void) {
+  static const char *const tools[] = {"iptables", "ip6tables"};
+  static const char *const tables[] = {"filter", "nat", "mangle", "raw"};
+  static const char *const chains[] = {"INPUT", "OUTPUT", "FORWARD"};
+  static const char *const families[] = {"-4", "-6"};
+  char wifi[32];
+  int failed = 0;
+  for (int i = 0; i < 2; i++) {
+    for (int t = 0; t < 4; t++) {
+      failed += RUN(NULL, 0, tools[i], "-w", "-t", tables[t], "-F") != 0;
+      failed += RUN(NULL, 0, tools[i], "-w", "-t", tables[t], "-X") != 0;
+    }
+    for (int c = 0; c < 3; c++)
+      failed += RUN(NULL, 0, tools[i], "-w", "-P", chains[c], "ACCEPT") != 0;
+    const char *const family = families[i];
+    failed += RUN(NULL, 0, "ip", family, "rule", "flush") != 0;
+    failed += RUN(NULL, 0, "ip", family, "rule", "add", "pref", "32766",
+                  "lookup", "main") != 0;
+    failed += RUN(NULL, 0, "ip", family, "rule", "add", "pref", "32767",
+                  "lookup", "default") != 0;
+  }
+  /* Down also drops its routes. */
+  if (RUN(wifi, sizeof(wifi), "getprop", "wifi.interface") != 0 || !wifi[0])
+    strcpy(wifi, "wlan0");
+  RUN(NULL, 0, "ip", "link", "set", wifi, "down");
+  RUN(NULL, 0, "ip", "-4", "addr", "flush", "dev", wifi);
+  if (failed)
+    fprintf(stderr, "warning: %d steps of emptying the network failed\n",
+            failed);
+}
+
+static void bring_back(void) {
+  RUN(NULL, 0, "setprop", "debug.sf.boot_animation", state.boot_animation);
+  /* SurfaceFlinger only starts it when the UI ends, so the panel would stay
+   * black until Android is up. It ends by itself then. */
+  RUN(NULL, 0, "setprop", "service.bootanim.exit", "0");
+  RUN(NULL, 0, "setprop", "ctl.start", "bootanim");
+  /* The guest's own network programs must be gone before netd is back. */
+  if (state.container)
+    container_stop(state.container);
+  each_link(remove_new_link);
+  empty_network();
+  start_ui();
+  write_to("/sys/power/wake_unlock", WAKELOCK);
+}
+
 /* A process of its own that outlives us. It reads a pipe whose other end only
  * we have. */
 static void start_watcher(void) {
@@ -101,10 +185,8 @@ static void start_watcher(void) {
     ssize_t n;
     while ((n = read(3, &byte, 1)) < 0 && errno == EINTR) {
     }
-    if (n == 0) { /* we died without giving back */
-      start_ui();
-      write_to("/sys/power/wake_unlock", WAKELOCK);
-    }
+    if (n == 0) /* we died without giving back */
+      bring_back();
     _exit(0);
   }
   close(fds[0]);
@@ -136,7 +218,7 @@ void takeover_tick(void) {
     write_to(state.dogs[i], "V");
 }
 
-int take_over(void) {
+int take_over(const char *container) {
   char out[64];
   const int backlight = RUN(out, sizeof(out), "settings", "get", "system",
                             "screen_brightness") == 0 &&
@@ -150,6 +232,8 @@ int take_over(void) {
     state.boot_animation[0] = '\0';
   state.zygote = running("zygote");
   state.secondary = running("zygote_secondary");
+  state.container = container;
+  each_link(remember_link);
 
   start_watcher();
   write_to("/sys/power/wake_lock",
@@ -167,20 +251,18 @@ int take_over(void) {
   sleep(1);
   RUN(NULL, 0, "setprop", "ctl.stop",
       "bootanim"); /* versions that do not know the property */
+  RUN(NULL, 0, "setprop", "ctl.stop", "netd");
+  for (int i = 0; i < 30 && RUN(NULL, 0, "pidof", "netd") == 0; i++)
+    usleep(100000);
+  empty_network();
   takeover_tick();
-  printf("Android's UI is stopped\n");
+  printf("Android's UI is stopped, and the network is empty\n");
   return backlight > 255 ? 255 : backlight;
 }
 
 void give_back(void) {
   takeover_tick();
-  RUN(NULL, 0, "setprop", "debug.sf.boot_animation", state.boot_animation);
-  /* SurfaceFlinger only starts it when the UI ends, so the panel would stay
-   * black until Android is up. It ends by itself then. */
-  RUN(NULL, 0, "setprop", "service.bootanim.exit", "0");
-  RUN(NULL, 0, "setprop", "ctl.start", "bootanim");
-  start_ui();
-  write_to("/sys/power/wake_unlock", WAKELOCK);
+  bring_back();
   if (state.watcher_pipe >= 0) {
     if (write(state.watcher_pipe, "D", 1) != 1)
       perror("watcher");

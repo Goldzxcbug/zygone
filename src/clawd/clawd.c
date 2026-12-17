@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "clawd.h"
 
+#include "font.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +29,8 @@ static const char *const legs_mid_step = "...#.#.....#.#...";
 #define BACKGROUND 0x1e1e1eu
 #define BODY 0xd77757u
 #define EYE 0x000000u
+#define BRIGHT 0xe8e6e3u
+#define DIM 0x8c8a87u
 
 struct clawd {
   struct wl_compositor *compositor;
@@ -39,8 +43,9 @@ struct clawd {
     bool busy;
   } buffers[3];
   int width, height, frames;
-  long long start_ms;
-  bool failed;
+  long long start_ms, length_ms;
+  const char *waiting_for;
+  bool failed, covered;
 };
 
 static long long now_ms(void) {
@@ -49,10 +54,56 @@ static long long now_ms(void) {
   return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 
+static void fill(const struct clawd *c, uint32_t *pixels, int x, int y,
+                 int width, int height, uint32_t colour) {
+  for (int row = y < 0 ? 0 : y; row < y + height && row < c->height; row++)
+    for (int col = x; col < x + width && col < c->width; col++)
+      pixels[(size_t)row * (size_t)c->width + (size_t)col] = colour;
+}
+
+/* One line of capitals at the left margin, dots of size, or smaller if it would
+ * not fit. Returns its bottom. */
+static int write_line(const struct clawd *c, uint32_t *pixels, int y, int size,
+                      uint32_t colour, const char *text) {
+  const int margin = c->width / 27, length = (int)strnlen(text, 64);
+  const int most = (c->width - 2 * margin) / (6 * (length ? length : 1));
+  if (size > most)
+    size = most;
+  for (int i = 0; i < length; i++) {
+    char letter = text[i];
+    if (letter >= 'a' && letter <= 'z')
+      letter -= 'a' - 'A';
+    if (letter < ' ' || letter > '_')
+      letter = '?';
+    for (int dot = 0; dot < 5 * 7; dot++)
+      if (font[letter - ' '][dot / 7] >> dot % 7 & 1)
+        fill(c, pixels, margin + (i * 6 + dot / 7) * size, y + dot % 7 * size,
+             size, size, colour);
+  }
+  return y + 7 * size;
+}
+
+static void draw_splash(const struct clawd *c, uint32_t *pixels, int floor_y,
+                        int floor_width) {
+  const int unit = c->width / 27, size = c->width / 180;
+  fill(c, pixels, 0, floor_y, floor_width, unit / 4, BRIGHT);
+  write_line(c, pixels, 3 * unit, size, DIM, "Zygone");
+  const int y =
+      write_line(c, pixels, floor_y + 2 * unit, size, DIM, "waiting for");
+  write_line(c, pixels, y + unit, 2 * size, BRIGHT, c->waiting_for);
+  write_line(c, pixels, c->height - 4 * unit, size, DIM,
+             "Volume Down: Android");
+}
+
 static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {
   const int width = c->width, height = c->height;
   const int cell_w = width / 27, cell_h = cell_w * 12 / 5;
-  const int range = width - COLS * cell_w;
+  const int floor_width =
+      c->waiting_for && ms < c->length_ms
+          ? (int)(width * (c->length_ms - ms) / c->length_ms)
+          : width;
+  const int range =
+      floor_width > COLS * cell_w ? floor_width - COLS * cell_w : 0;
 
   /* walk: there and back in 8 s; hop: 0.5 s each, one leg swap per hop; blink:
    * 150 ms every 3 s */
@@ -81,6 +132,8 @@ static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {
       if (cells[x / cell_w] != '.')
         line[left + x] = cells[x / cell_w] == 'o' && !blink ? EYE : BODY;
   }
+  if (c->waiting_for)
+    draw_splash(c, pixels, (height + ROWS * cell_h) / 2, floor_width);
 }
 
 static void buffer_release(void *data, struct wl_buffer *buffer) {
@@ -152,8 +205,11 @@ static void show_frame(struct clawd *c) {
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
                                int width, int height, struct wl_array *states) {
   (void)toplevel;
-  (void)states;
   struct clawd *c = data;
+  const uint32_t *state;
+  c->covered = true;
+  wl_array_for_each(state, states) if (*state == XDG_TOPLEVEL_STATE_ACTIVATED)
+      c->covered = false;
   if (!c->buffers[0].buffer && width > 0 && height > 0) {
     c->width = width;
     c->height = height;
@@ -214,8 +270,8 @@ static void global_remove(void *data, struct wl_registry *registry,
 static const struct wl_registry_listener registry_listener = {
     .global = global, .global_remove = global_remove};
 
-int clawd_run(const char *socket, int seconds) {
-  struct clawd c = {0};
+int clawd_run(const char *socket, int seconds, const char *waiting_for) {
+  struct clawd c = {.length_ms = seconds * 1000LL, .waiting_for = waiting_for};
   struct wl_display *display = wl_display_connect(socket);
   if (!display) {
     perror(socket);
@@ -236,7 +292,8 @@ int clawd_run(const char *socket, int seconds) {
   xdg_toplevel_set_title(toplevel, "Clawd");
   wl_surface_commit(c.surface);
 
-  while (!c.failed && (!c.start_ms || now_ms() - c.start_ms < seconds * 1000LL))
+  while (!c.failed && !(c.waiting_for && c.covered) &&
+         (!c.start_ms || now_ms() - c.start_ms < c.length_ms))
     if (wl_display_dispatch(display) < 0) {
       fprintf(stderr, "the screen went away\n");
       return 1;

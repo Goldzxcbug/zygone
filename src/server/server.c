@@ -5,10 +5,6 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* How long the panel stays ours with nothing to show. Desktops restart parts of
- * themselves. */
-#define EMPTY_MS 2000
-
 int64_t now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -88,8 +84,9 @@ static int empty(void *data) {
 
 void server_mapped_changed(struct server *server) {
   const bool visible = !wl_list_empty(&server->toplevels);
-  wl_event_source_timer_update(server->empty_timer,
-                               visible || !server->asked ? 0 : EMPTY_MS);
+  wl_event_source_timer_update(
+      server->empty_timer,
+      visible || !server->asked ? 0 : server->events.empty_ms);
   if (visible && !server->asked) {
     server->asked = true;
     server->events.picture(server->events.data);
