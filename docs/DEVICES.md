@@ -13,12 +13,26 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | `zygone check` | ok | ok | ok | |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | pixels, 54.5 fps | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
-| Clawd, `--takeover` | seen | seen | not yet | |
+| Clawd, `--takeover` | seen | seen | seen | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | |
-| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | not yet | |
-| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | not yet | |
-| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels | |
+| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | |
+| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | |
+| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
+
+## Half an hour
+
+Galaxy A16, 18 December 2026, `--takeover`, XFCE with a YouTube live stream in Firefox, measured every 30 seconds
+for 31 minutes:
+
+| | |
+|---|---|
+| Sound | there in every measurement after the stream began |
+| Zygone's screen process | 139 to 141 MB |
+| The container's programs | 1053 MB after 5 minutes, 1262 MB at the end |
+| Processor | 45 to 47 C, 56 C while it started |
+| Battery | 59 to 54 percent, not charging |
+| Crashes | none |
 
 ## The guest's GPU is the guest's business
 
