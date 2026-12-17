@@ -23,7 +23,9 @@ it on the panel**.
 - [x] The way back without a crash of `system_server`, and without RescueParty counting it. Traced on the A16; the A01 is next.
 - [x] Wi-Fi for the guest during `--takeover`: the container boots into an empty network and runs NetworkManager
 - [x] The way back when the container stops under a running desktop
-- [ ] The way back after logging out, the 90 seconds without a desktop, and `zygone` killed in the middle
+- [x] The way back when nobody asks for it, on the A16: `zygone` killed, the screen process killed, and 90 seconds
+      without a desktop
+- [ ] The way back after logging out, and after the cable is pulled
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 
