@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <linux/input.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 struct finger {
@@ -310,8 +311,20 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y) {
   }
   *device =
       (struct touch_device){.server = server, .max_x = max_x, .max_y = max_y};
+  /* The kernel only tells what changes, and a finger can come down where the
+   * last one was. */
+  struct {
+    uint32_t code;
+    int values[MAX_FINGERS];
+  } x = {.code = ABS_MT_POSITION_X}, y = {.code = ABS_MT_POSITION_Y};
+  struct input_absinfo slot = {0};
+  ioctl(fd, EVIOCGMTSLOTS(sizeof(x)), &x);
+  ioctl(fd, EVIOCGMTSLOTS(sizeof(y)), &y);
+  ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &slot);
+  device->slot = slot.value;
   for (int i = 0; i < MAX_FINGERS; i++)
-    device->fingers[i].id = -1;
+    device->fingers[i] =
+        (struct finger){.id = -1, .x = x.values[i], .y = y.values[i]};
   device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
                                         touch_ready, device);
   if (!device->source) {
