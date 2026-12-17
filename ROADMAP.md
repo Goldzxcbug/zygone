@@ -25,7 +25,8 @@ it on the panel**.
 - [x] The way back when the container stops under a running desktop
 - [x] The way back when nobody asks for it, on the A16: `zygone` killed, the screen process killed, and 90 seconds
       without a desktop
-- [ ] The way back after logging out, and after the cable is pulled
+- [x] The way back after logging out of XFCE
+- [ ] The way back after the cable is pulled
 - [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
       with Android running
 
@@ -42,7 +43,7 @@ it on the panel**.
 
 - [x] The power key turns the panel off and on during `--takeover`
 - [x] USB mouse, plugged in while the desktop runs
-- [ ] USB keyboard, the same way. Tested on the laptop only.
+- [x] USB keyboard, the same way: a Galaxy S10 that acted as one
 - [x] The desktop starts below the camera notch, on the A16
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
 - [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
