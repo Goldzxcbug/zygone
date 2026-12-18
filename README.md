@@ -21,8 +21,9 @@ with touch. Volume Down brings Android back.
 
 1. Have a rooted phone with Android 10 or newer, and a Linux guest on it with a desktop installed: a
    Droidspaces container or a chroot.
-2. Put `zygone` on the phone, from the [releases page](https://github.com/ravindu644/zygone/releases) or
-   built with `make`, and ask it as root:
+2. Put `zygone` on the phone: `zygone-aarch64` from the
+   [releases page](https://github.com/ravindu644/zygone/releases), or `output/zygone` built with `make`.
+   Then ask it as root:
 
    ```
    zygone check     # can this phone do it? changes nothing

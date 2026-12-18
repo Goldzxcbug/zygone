@@ -17,16 +17,23 @@ needs is on [Desktops](DESKTOPS.md), and every command is in the [command line r
 
 Zygone is one file, `zygone`. It installs no app, no module and no service.
 
-1. **Get the file.** Download `zygone` from the [releases page](https://github.com/ravindu644/zygone/releases),
-   or build it yourself:
+1. **Get the file.** Download `zygone-aarch64` from the
+   [releases page](https://github.com/ravindu644/zygone/releases) and name it `zygone`. It is for a phone
+   with a 64-bit kernel, also when its Android is 32-bit. Only a phone whose kernel is 32-bit ARM takes
+   `zygone-armhf`, which was built and has not run on a phone yet. `SHA256SUMS` on the same page has the
+   checksum of each file.
+
+   Or build it yourself:
 
    ```
    git clone --recurse-submodules https://github.com/ravindu644/zygone
    cd zygone
-   make          # output/zygone
+   make          # output/zygone, for a 64-bit kernel
+   make armhf    # output/zygone-armhf, for a 32-bit one
    ```
 
-   What the build needs is in [TOOLCHAINS.md](../TOOLCHAINS.md).
+   What the build needs, and the script that installs it on Debian 13, is in
+   [TOOLCHAINS.md](../TOOLCHAINS.md).
 
 2. **Copy it to the phone,** and open a root shell there:
 
