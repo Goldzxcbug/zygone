@@ -51,6 +51,14 @@ int main(int argc, char **argv) {
   };
   struct session session = {0};
   setvbuf(stdout, NULL, _IOLBF, 0); /* so a log keeps the order of events */
+  /* We run programs by name, as root. Not with what the caller's shell had. */
+  setenv("PATH",
+         "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:"
+         "/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:"
+         "/vendor/xbin",
+         1);
+  unsetenv("LD_PRELOAD");
+  unsetenv("LD_LIBRARY_PATH");
   int option;
   while ((option = getopt_long(argc, argv, "n:r:tfh", options, NULL)) != -1) {
     switch (option) {
