@@ -41,11 +41,14 @@ take the panel right back.
 ## The server
 
 `src/server/`, about 3,800 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
-`xdg_wm_base` 3, `wl_seat` 7 with touch, one `wl_output` 4, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
+`xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
+`touchpad.c`), one `wl_output` 4, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
+- The mouse's cursor is shown at its own scale, not the window's: a desktop that scales itself draws it for that
+  scale already.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
   gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
   small layer of its own.

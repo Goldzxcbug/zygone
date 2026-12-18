@@ -41,6 +41,27 @@ A desktop cannot set its speed: it only hears where the pointer is, and Zygone d
 zygone mouse 60        # percent, at once, and from now on
 ```
 
+## The touchscreen as a touchpad
+
+A desktop made for a mouse has buttons too small for a finger. On the phone, as root:
+
+```
+zygone touchpad on     # or off. At once, and from now on
+```
+
+Or tap the screen with three fingers, which goes to plain touch and back for this visit. An on-screen keyboard
+wants plain touch.
+
+| Fingers | What they do |
+|---|---|
+| One, moving | the mouse, at the speed above |
+| One, tap | left click |
+| Two, tap | right click |
+| Two, moving | scroll: what is under them goes with them |
+| A tap, and a touch right after it | holds the left button until it lifts, to drag or select. Lifted at once: a double click |
+
+`zygone mouse` on a running visit also tells it the kept touchpad setting again, so it can undo a three-finger tap.
+
 ## Sound
 
 `/run/zygone/speaker` is a pipe. What is written into it comes out of the phone: 48000 Hz, stereo, signed 16 bit,
@@ -55,5 +76,8 @@ set-default-sink phone
 ```
 
 PulseAudio does not start by itself for root. The volume keys change how loud the phone is, like in Android.
+
+Plasma's volume applet says "No output or input devices found" with this: a pipe is a virtual device to it, and it
+hides those. "Show virtual devices" in the applet's menu brings the phone back. Sound plays either way.
 
 A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture.
