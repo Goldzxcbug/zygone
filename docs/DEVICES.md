@@ -69,6 +69,11 @@ Galaxy A16, 19 December 2026, the same drag on Plasma 6.3.6 drawn by PanVK and Z
 With `--takeover`, Plasma Mobile's home screen dragged in a circle under Zygone's floor: 88.9 fps, 99 percent one
 refresh apart. The floor read the old value again within a second of the finger lifting, and after the visit ended.
 
+Galaxy M14, 19 December 2026, Android's UI on, Plasma Mobile's home screen dragged in a circle for 6 seconds:
+89.8 fps, every frame one refresh apart. Zygone's floor held `min_clock_mhz` at 1,114 the whole time and wrote back
+the 465 that was there 0.6 s after the finger lifted. Its power HAL has no `INTERACTION` boost, so there the floor is
+all of it.
+
 A table here before said 17.5 and 69 to 78 fps. Those were measured wrongly, see `findings.md`.
 
 ## Copied pictures
