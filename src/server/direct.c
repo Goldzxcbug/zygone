@@ -4,6 +4,7 @@
  * memory. That works for a desktop, whose one window hides all else. */
 #include "internal.h"
 
+#include <poll.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -29,6 +30,32 @@ static void *adopted(struct server *server, struct dmabuf *dmabuf) {
         dmabuf->height, dmabuf->stride);
   }
   return dmabuf->picture;
+}
+
+static int drawn(int fd, uint32_t mask, void *data) {
+  (void)fd;
+  (void)mask;
+  struct dmabuf *dmabuf = data;
+  wl_event_source_remove(dmabuf->drawing);
+  dmabuf->drawing = NULL;
+  server_damage_all(dmabuf->server);
+  return 0;
+}
+
+/* A GPU that puts its fence on the dma-buf (implicit sync) may still be
+ * drawing it: shown now, it would be half drawn. The dma-buf polls readable
+ * once the fence signals, at once where there is none. The panel keeps the
+ * last picture until then, and nobody waits. */
+static bool is_drawn(struct server *server, struct dmabuf *dmabuf) {
+  struct pollfd done = {.fd = dmabuf->fd, .events = POLLIN};
+  if (dmabuf->drawing)
+    return false;
+  if (poll(&done, 1, 0) != 0)
+    return true; /* drawn, or a dma-buf that cannot tell */
+  dmabuf->server = server;
+  dmabuf->drawing = wl_event_loop_add_fd(server->loop, dmabuf->fd,
+                                         WL_EVENT_READABLE, drawn, dmabuf);
+  return !dmabuf->drawing;
 }
 
 /* The panel still reads the last picture until it says otherwise. */
@@ -100,6 +127,10 @@ bool direct_show(struct server *server) {
     return false;
 
   if (buffer != server->front) {
+    if (!is_drawn(server, buffer->dmabuf)) {
+      show_cursor(server, placed + windows, count - windows);
+      return true;
+    }
     if (server->leaving_count == MAX_LEAVING) {
       server->waiting = true; /* the panel is behind, released() goes on */
       show_cursor(server, placed + windows, count - windows);

@@ -97,6 +97,9 @@ struct dmabuf {
   bool asked;    /* if the panel takes it */
   void *picture; /* what it made of it */
   struct panel *panel;
+  /* Until the GPU that drew it has signalled its fence on the dma-buf. */
+  struct wl_event_source *drawing;
+  struct server *server;
 };
 
 /* A client's pixels, from attach until the surface shows something else. */

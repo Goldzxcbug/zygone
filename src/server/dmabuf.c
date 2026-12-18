@@ -49,6 +49,8 @@ void dmabuf_unref(struct dmabuf *dmabuf) {
     return;
   if (dmabuf->picture)
     dmabuf->panel->forget(dmabuf->panel, dmabuf->picture);
+  if (dmabuf->drawing)
+    wl_event_source_remove(dmabuf->drawing);
   munmap(dmabuf->map, dmabuf->size);
   close(dmabuf->fd);
   free(dmabuf);
