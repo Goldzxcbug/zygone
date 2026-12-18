@@ -311,7 +311,15 @@ static int serve(const struct session *session, const struct guest_fds *guest,
   for (bool stop = false; !stop;) {
     struct pollfd fds[] = {{.fd = guest->listen, .events = POLLIN},
                            {.fd = signal_fd, .events = POLLIN}};
-    if (poll(fds, 2, -1) < 0 && errno != EINTR)
+    /* A guest that was booted shows Clawd at once. If not even he connects,
+     * nothing will, and nobody could press Volume Down either. */
+    const int ready = poll(fds, 2, booted ? EMPTY_BOOTED_MS : -1);
+    if (ready == 0) {
+      fprintf(stderr, "nothing in the guest connected\n");
+      status = 1;
+      break;
+    }
+    if (ready < 0 && errno != EINTR)
       break;
     struct signalfd_siginfo info;
     if (fds[1].revents &&
