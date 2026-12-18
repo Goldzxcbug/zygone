@@ -12,6 +12,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
 #include <android/hardware_buffer.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -82,6 +83,10 @@ static EGLDisplay display;
 static PFNEGLCREATESYNCKHRPROC create_sync;
 static PFNEGLDESTROYSYNCKHRPROC destroy_sync;
 static PFNEGLDUPNATIVEFENCEFDANDROIDPROC dup_fence;
+static PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer;
+static PFNEGLCREATEIMAGEKHRPROC create_image;
+static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
+static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
 
 static bool gpu_init(void) {
   const EGLint want[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
@@ -103,6 +108,16 @@ static bool gpu_init(void) {
       (PFNEGLDESTROYSYNCKHRPROC)(void *)eglGetProcAddress("eglDestroySyncKHR");
   dup_fence = (PFNEGLDUPNATIVEFENCEFDANDROIDPROC)(void *)eglGetProcAddress(
       "eglDupNativeFenceFDANDROID");
+  client_buffer =
+      (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)(void *)eglGetProcAddress(
+          "eglGetNativeClientBufferANDROID");
+  create_image =
+      (PFNEGLCREATEIMAGEKHRPROC)(void *)eglGetProcAddress("eglCreateImageKHR");
+  destroy_image = (PFNEGLDESTROYIMAGEKHRPROC)(void *)eglGetProcAddress(
+      "eglDestroyImageKHR");
+  image_texture =
+      (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)(void *)eglGetProcAddress(
+          "glEGLImageTargetTexture2DOES");
   return eglMakeCurrent(display, surface, surface, context) && create_sync &&
          destroy_sync && dup_fence;
 }
@@ -136,6 +151,30 @@ static void wait_fence(int fence) {
 static void forget(struct panel *panel, void *picture) {
   (void)panel;
   AHardwareBuffer_release(picture);
+}
+
+/* SurfaceFlinger makes a texture of every buffer it gets, as Skia's
+ * make_gl_backend_texture() does here, and ends itself when that fails
+ * (GaneshBackendTexture.cpp in Android 15). Android's UI would restart with it.
+ * So the guest's memory goes there only if this driver takes it the same way.
+ */
+static bool textures(AHardwareBuffer *picture) {
+  const EGLint preserved[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+  while (glGetError() != GL_NO_ERROR)
+    ;
+  const EGLImageKHR image =
+      create_image(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
+                   client_buffer(picture), preserved);
+  if (image == EGL_NO_IMAGE_KHR)
+    return false;
+  GLuint texture = 0;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+  image_texture(GL_TEXTURE_EXTERNAL_OES, image);
+  const bool made = texture && glGetError() == GL_NO_ERROR;
+  glDeleteTextures(1, &texture);
+  destroy_image(display, image);
+  return made;
 }
 
 /* Android checks that the memory is as large as it expects, and GPU drivers
@@ -177,6 +216,10 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     }
   }
   AHardwareBuffer_release(shell);
+  if (picture && !textures(picture)) {
+    AHardwareBuffer_release(picture);
+    picture = NULL;
+  }
   if (!picture)
     LOGE("this phone does not show the guest's memory, so it gets copied");
   return picture;
@@ -462,7 +505,9 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
                                            "AHardwareBuffer_createFromHandle");
   }
   int ends[2];
-  if (!get_handle || !from_handle || pipe2(ends, O_CLOEXEC | O_NONBLOCK) < 0)
+  if (!get_handle || !from_handle || !client_buffer || !create_image ||
+      !destroy_image || !image_texture ||
+      pipe2(ends, O_CLOEXEC | O_NONBLOCK) < 0)
     return;
   picture_layer = ASurfaceControl_createFromWindow(window, "zygone picture");
   cursor_layer = ASurfaceControl_createFromWindow(window, "zygone cursor");
