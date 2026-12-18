@@ -21,6 +21,7 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
 | Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz |
 | Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand |
+| Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU, Android's UI on | | | | used by hand |
 
 ## Half an hour
 
@@ -113,6 +114,12 @@ it on, the driver flushes a client's whole buffer twice each time the desktop dr
 
 A window dragged by KWin brings no new picture from a client, so the drag numbers above never showed this. Not
 tried with the flush off: video through that bridge.
+
+Phosh there needed two things of the guest's own, 18 December 2026. wlroots drops the size Zygone offers when it
+comes before phoc has switched its output on, and stays at 1280x720, so the size is in phoc's file:
+`[output:WL-1]` with `mode = 1080x2327` and `scale = 2`. And Phosh waited 52 seconds for UPower, which that kernel
+cannot start with `PrivateUsers=yes`: a drop-in with `PrivateUsers=no` for `upower.service`, and Phosh was ready
+in 1.4 seconds.
 
 ## The guest's GPU is the guest's business
 
