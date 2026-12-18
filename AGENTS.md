@@ -18,12 +18,14 @@ we are, [docs/DEVICES.md](docs/DEVICES.md) for what ran on which phone.
 
 ```
 make               # output/zygone, the one file for the phone
+make armhf         # output/zygone-armhf, the same for a 32-bit ARM kernel
 make check         # builds for this machine, runs the server on a fake panel against stock clients
 make check-asan    # the same with ASan and UBSan
 make format        # clang-format over src/ and tests/
 ```
 
-Clone with `--recurse-submodules`. Tool versions are in [TOOLCHAINS.md](TOOLCHAINS.md).
+Clone with `--recurse-submodules`. Tool versions, the setup script for Debian 13 that CI also runs, and how a
+release is made are in [TOOLCHAINS.md](TOOLCHAINS.md).
 
 A single test, by hand:
 
@@ -37,15 +39,15 @@ WAYLAND_DISPLAY=/tmp/w any-wayland-program
 
 A new `.c` file goes into its list in the `Makefile`. There is no wildcard.
 
-## Four builds in one
+## Five builds in one
 
 | Platform | Is | Compiler |
 |---|---|---|
-| `static64` | the `zygone` program, on the phone and forked into the guest | musl, static |
+| `static64`, `static32` | the `zygone` program for a 64-bit and a 32-bit ARM kernel, on the phone and forked into the guest | musl, static |
 | `android64`, `android32` | `libzygone.so`, which `app_process` loads | NDK |
 | `host` | the tests | this machine's |
 
-`src/server/` is built for all but `static64`, so it uses no Android header outside `android.c`, `layer.c`
+`src/server/` is built for all but `static64` and `static32`, so it uses no Android header outside `android.c`, `layer.c`
 and `speaker.c`.
 `payload.c` packs the jar and both libraries into the program. `app_process` decides which library is
 used: the Galaxy A01 runs 32-bit Android on a 64-bit kernel.

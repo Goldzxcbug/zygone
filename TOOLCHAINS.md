@@ -1,19 +1,49 @@
 # Toolchains
 
-What Zygone was built and tested with, read from the machine on 17 December 2026.
+What Zygone was built and tested with. The laptop's versions were read on 17 December 2026, Debian 13's on
+18 December in a container. CI and the releases are built with Debian 13's.
 
-| Tool | Version | For |
-|---|---|---|
-| GCC | 16.2.1 | the tests |
-| aarch64 musl GCC | 9.4.0, `MUSL_CC` to change it | `zygone` |
-| Android NDK | 27.2.12479018, `NDK` to change it | `libzygone.so` |
-| Android build-tools, platform | 36.0.0, android-36 | the jar |
-| JDK | 17.0.19 | the jar |
-| wayland-scanner | 1.26.0 | protocol code |
-| autoconf, automake, libtool | 2.72, 1.18.1, 2.5.4 | libffi's configure |
-| Xwayland | 24.1.15 | one of the tests, skipped without it |
+| Tool | Laptop, Fedora 44 | Debian 13 | For |
+|---|---|---|---|
+| GCC | 16.2.1 | 14.2.0 | the tests |
+| aarch64 musl GCC | 9.4.0, `MUSL_CC` to change it | 14.2.0 with musl 1.2.5 | `zygone` |
+| armhf musl GCC | 9.4.0, `MUSL_CC32` to change it | 14.2.0 with musl 1.2.5 | `zygone-armhf` |
+| Android NDK | 27.2.12479018, `NDK` to change it | the same | `libzygone.so` |
+| Android build-tools, platform | 36.0.0, android-36 | the same | the jar |
+| JDK | 17.0.19 | 21.0.13 | the jar |
+| wayland-scanner | 1.26.0 | 1.23.1 | protocol code |
+| autoconf, automake, libtool | 2.72, 1.18.1, 2.5.4 | 2.72, 1.17, 2.5.4 | libffi's configure |
+| Xwayland | 24.1.15 | 24.1.6 | one of the tests, skipped without it |
+| clang-format | 22.1.8 | 19.1.7 | `make format`. Both leave the tree as it is |
 
-Submodules, pinned:
+## Debian 13
+
+On an amd64 Debian 13, one script installs the whole Debian column, and `make` needs no settings after it:
+
+```
+sudo scripts/setup-debian.sh
+make all-tarball     # output/zygone, output/zygone-armhf, and a tarball of both
+```
+
+The musl compilers there are Debian's cross GCC with Debian's musl, behind an `aarch64-linux-musl-gcc` and
+an `arm-linux-musleabihf-gcc` in `/usr/local/bin`. The SDK and NDK go to `/opt/android-sdk`, or to
+`ANDROID_HOME` when it is set.
+
+Seen on 18 December: the script, `make all-tarball`, `make check`, `make check-asan` and `make format` on a
+fresh clone in a Debian 13 container. That container had the compilers and the JDK from before, and the
+laptop's SDK in `/opt/android-sdk`, so `sdkmanager` had nothing to fetch. A Debian 13 with nothing on it is
+what CI starts from.
+
+## Releases
+
+`make bump NEW=x.y.z` sets `ZG_VERSION` in `src/include/zygone.h`, the only copy of the version. Commit it,
+tag the commit `vx.y.z` and push the tag: `.github/workflows/ci.yml` builds it and publishes
+`zygone-aarch64`, `zygone-armhf`, a tarball of both and `SHA256SUMS`. A tag that does not match `ZG_VERSION`
+fails there.
+
+## Submodules
+
+Pinned:
 
 | Submodule | Version | Licence |
 |---|---|---|

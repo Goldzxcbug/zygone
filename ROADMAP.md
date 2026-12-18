@@ -8,7 +8,9 @@ it on the panel**.
 - [x] Layout, Makefile for four platforms, pinned submodules, licence
 - [x] `AGENTS.md`, architecture, device table, research
 - [x] Tests on a fake panel, with and without sanitizers
-- [ ] Build in a clean Debian 13, with a setup script, and the same in CI
+- [x] A setup script for Debian 13, and the build and the tests after it, in a container that had part of
+      the packages and the laptop's NDK
+- [ ] The same in a clean Debian 13, which is CI: the workflow is written and has not run on GitHub yet
 - [ ] Gate: a fresh clone builds everything with one command, on this laptop and in Debian 13
 
 ## 1. The socket
