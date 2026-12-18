@@ -70,7 +70,7 @@ it on the panel**.
 - [x] Gate: Plasma with stock KWin on the GPU. It names `FD610`, the OpenGL driver for that chip. Turnip is Vulkan.
 - [ ] The same on the Galaxy A16, S10 and A01: which of them take the guest's memory?
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
-- [ ] Memory that SurfaceFlinger cannot use is copied, not handed to it
+- [x] Memory that SurfaceFlinger cannot use is copied, not handed to it
 
 ## 5. Version 1.0
 
