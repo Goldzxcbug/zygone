@@ -445,6 +445,15 @@ void xdg_surface_committed(struct xdg_surface *xdg) {
   }
   const bool was_mapped = xdg->mapped;
   set_mapped(xdg, xdg->surface->current.buffer != NULL);
+  /* A window that comes at another size than it was told is told once more.
+   * wlroots hands the first size to its desktop before it has switched its
+   * output on, and phoc, cage and labwc then stay at 1280x720. */
+  if (!was_mapped && xdg->mapped && !xdg->is_popup) {
+    const struct panel *panel = xdg->server->panel;
+    if (surface_width(xdg->surface) != panel->width / xdg->scale ||
+        surface_height(xdg->surface) != panel->height / xdg->scale)
+      toplevel_configure(xdg);
+  }
   if (was_mapped && !xdg->mapped)
     xdg->configured = false; /* the next commit is a first one again */
 }

@@ -3,13 +3,14 @@
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
  * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four |
- * pad]
+ * pad | small]
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
  * With four it is a desktop on wlroots: it draws when it is told to, into one
  * of four, and has no fifth. With pad the server was started with TOUCHPAD, and
- * the fingers are a laptop's. */
+ * the fingers are a laptop's. With small it comes at a size of its own first,
+ * as a desktop on wlroots does. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -38,7 +39,7 @@ static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_presentation *presentation;
 static int answers, shown_answers;
 static uint32_t told_refresh;
-static int told_width, told_height;
+static int told_width, told_height, told_times;
 static double touch_x, touch_y, mouse_x, mouse_y, wheel;
 static int left_down, left_up, right_down, right_up;
 
@@ -85,6 +86,7 @@ static void size(void *data, struct xdg_toplevel *toplevel, int width,
   (void)data;
   (void)toplevel;
   (void)states;
+  told_times++;
   told_width = width;
   told_height = height;
 }
@@ -388,7 +390,8 @@ int main(int argc, char **argv) {
   if (argc < 7)
     return 2;
   const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
-             gpu_memory = argc > 7 && !pad,
+             small = argc > 7 && !strcmp(argv[7], "small"),
+             gpu_memory = argc > 7 && !pad && !small,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -418,6 +421,23 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+
+  if (small) {
+    /* wlroots loses the first size and shows its own 1280x720. */
+    told_width = told_height = 0;
+    const int before = told_times;
+    wl_surface_attach(surface, buffer(640, 360, 0, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    expect("a window that comes too small is told the size again", told_width,
+           told_height, width, height);
+    expect("once", told_times - before, 0, 1, 0);
+    wl_surface_attach(surface, buffer(width, height, 0, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    expect("and not again when it has that size", told_times - before, 0, 1, 0);
+    return failed;
+  }
 
   wl_surface_set_buffer_scale(surface, SCALE);
   bool is_back[2] = {false, true};
