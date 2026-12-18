@@ -377,11 +377,36 @@ static void joined_popups(struct wl_display *display) {
   fail("800 nested popups were accepted, joined from short chains");
 }
 
+/* A window that says it is as far away as a number goes, and a popup on it
+ * with the largest of everything. The sums must still fit. */
+static void far(struct wl_display *display) {
+  struct wl_surface *surface;
+  struct xdg_surface *xdg = window(display, &surface);
+  const int fd = memfd_create("far", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  xdg_surface_set_window_geometry(xdg, -2147483647 - 1, -2147483647 - 1, 1, 1);
+  wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  wl_display_roundtrip(display);
+  struct xdg_positioner *p = xdg_wm_base_create_positioner(base);
+  xdg_positioner_set_size(p, 1 << 20, 1 << 20);
+  xdg_positioner_set_anchor_rect(p, -(1 << 20), -(1 << 20), 0, 0);
+  xdg_positioner_set_anchor(p, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+  xdg_positioner_set_gravity(p, XDG_POSITIONER_GRAVITY_TOP_LEFT);
+  xdg_positioner_set_offset(p, -(1 << 20), -(1 << 20));
+  xdg_surface_get_popup(xdg_wm_base_get_xdg_surface(
+                            base, wl_compositor_create_surface(compositor)),
+                        xdg, p);
+  if (wl_display_roundtrip(display) < 0)
+    fail("a far away popup ended the client");
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      narrow, roles,    joined, joined_popups, shrink,        numbers, nested,
-      popups, cursors,  posing, asking,        tall,          wide,    shifted,
-      huge,   negative, planes, formats,       nothing_added, pulled};
+      far,     narrow, roles,    joined, joined_popups, shrink,        numbers,
+      nested,  popups, cursors,  posing, asking,        tall,          wide,
+      shifted, huge,   negative, planes, formats,       nothing_added, pulled};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {

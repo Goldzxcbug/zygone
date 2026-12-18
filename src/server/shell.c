@@ -409,7 +409,10 @@ static void xdg_geometry(struct wl_client *client, struct wl_resource *resource,
                            "geometry %dx%d", width, height);
     return;
   }
-  xdg->geometry = (struct rect){x, y, x + width, y + height};
+  /* As far away as anything real, so that sums with it fit in an int. */
+  xdg->geometry = (struct rect){to_panel(x, 1), to_panel(y, 1),
+                                to_panel(x, 1) + to_panel(width, 1),
+                                to_panel(y, 1) + to_panel(height, 1)};
   server_damage_all(xdg->server);
 }
 

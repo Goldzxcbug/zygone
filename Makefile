@@ -177,7 +177,7 @@ check: host
 
 # The same with ASan and UBSan. Slower, and it finds what merely looks fine.
 check-asan:
-	$(MAKE) check OUT=$(OUT)/asan CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+	$(MAKE) check OUT=$(OUT)/asan CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
 format:
 	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -v wayland_config)
