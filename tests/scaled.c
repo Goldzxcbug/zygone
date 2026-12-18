@@ -2,11 +2,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
- * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct]
+ * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four]
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
- */
+ * With four it is a desktop on wlroots: it draws when it is told to, into one
+ * of four, and has no fifth. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -280,6 +281,15 @@ static void is_free(void *data, struct wl_buffer *which) {
 }
 static const struct wl_buffer_listener buffer_listener = {is_free};
 
+static bool told_to_draw;
+static void draw_now(void *data, struct wl_callback *callback, uint32_t time) {
+  (void)data;
+  (void)time;
+  wl_callback_destroy(callback);
+  told_to_draw = true;
+}
+static const struct wl_callback_listener frame_listener = {draw_now};
+
 /* A nested KWin draws nothing more until it has one of these two. */
 static void sync_output(void *data, struct wp_presentation_feedback *feedback,
                         struct wl_output *output) {
@@ -328,7 +338,8 @@ int main(int argc, char **argv) {
   if (argc < 7)
     return 2;
   const bool gpu_memory = argc > 7,
-             direct = gpu_memory && !strcmp(argv[7], "direct");
+             direct = gpu_memory && !strcmp(argv[7], "direct"),
+             four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
   struct wl_display *display = wl_display_connect(argv[1]);
   if (!display)
@@ -369,7 +380,7 @@ int main(int argc, char **argv) {
   struct wl_subsurface *sub =
       wl_subcompositor_get_subsurface(subcompositor, child, surface);
   wl_subsurface_set_position(sub, 100, 100);
-  if (!direct)
+  if (!direct && !four)
     wl_surface_attach(child, buffer(10, 10, 0xff123456, false), 0, 0);
   wl_surface_commit(child);
   wl_surface_commit(surface);
@@ -422,6 +433,47 @@ int main(int argc, char **argv) {
     settle(display);
     expect("released while it is shown, and the other one", is_back[shown],
            is_back[other], 0, 1);
+  }
+
+  if (four) {
+    struct wl_buffer *own[4];
+    uint32_t *lines[4];
+    bool back[4] = {true, true, true, true};
+    for (int i = 0; i < 4; i++) {
+      own[i] = buffer(width, height, 0, true);
+      lines[i] = last_pixels;
+      wl_buffer_add_listener(own[i], &buffer_listener, &back[i]);
+    }
+    for (turn = 1; turn <= 60; turn++) {
+      int next = 0;
+      while (next < 4 && !back[next])
+        next++;
+      if (next == 4) {
+        fprintf(stderr,
+                "picture %d: told to draw, and all four buffers are still "
+                "with the server\n",
+                turn);
+        return 1;
+      }
+      back[next] = false;
+      for (int x = 0; x < width; x++) /* a line is enough to be caught */
+        lines[next][x] = pattern(x, 0);
+      wl_surface_attach(surface, own[next], 0, 0);
+      wl_surface_damage(surface, 0, 0, width, height);
+      wl_callback_add_listener(wl_surface_frame(surface), &frame_listener,
+                               NULL);
+      wl_surface_commit(surface);
+      told_to_draw = false;
+      for (int i = 0; i < 2000 && !told_to_draw; i++) {
+        wl_display_roundtrip(display);
+        usleep(1000);
+      }
+      if (!told_to_draw) {
+        fprintf(stderr, "picture %d: never told to draw the next\n", turn);
+        return 1;
+      }
+    }
+    return failed;
   }
 
   const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;

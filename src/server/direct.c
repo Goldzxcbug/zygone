@@ -102,6 +102,7 @@ bool direct_show(struct server *server) {
   if (buffer != server->front) {
     if (server->leaving_count == MAX_LEAVING) {
       server->waiting = true; /* the panel is behind, released() goes on */
+      show_cursor(server, placed + windows, count - windows);
       return true;
     }
     if (!panel->show(panel, picture, buffer->fence, top->x, top->y,

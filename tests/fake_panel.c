@@ -13,8 +13,8 @@
  * and never if it is 0.
  *
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
- * It reads each one until 8 ms after the next is there, and complains when
- * somebody draws into it before that. */
+ * It reads each one until 8 ms after the next is there, or RELEASE_MS, and
+ * complains when somebody draws into it before that. */
 #include "../src/server/ring.h"
 #include "../src/server/server.h"
 
@@ -76,7 +76,8 @@ static uint32_t sum(const struct shown *shown) {
 
 static void *give_back(void *data) {
   struct shown *shown = data;
-  usleep(8000);
+  const char *late = getenv("RELEASE_MS");
+  usleep(late ? (useconds_t)atoi(late) * 1000 : 8000);
   if (shown->pixels && sum(shown) != shown->sum) {
     puts("FAILED: drawn into while it was on the screen");
     exit(1);

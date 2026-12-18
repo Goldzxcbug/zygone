@@ -12,7 +12,11 @@
 #define KEYS 256     /* above are buttons */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
-#define MAX_LEAVING 4 /* pictures that the panel may be late to give back */
+/* Pictures that the panel has not given back yet. With the one it shows that
+ * is three of a client's, and a client that has four, as wlroots and Mesa do,
+ * keeps one to draw into. One less halves a 90 Hz panel: Android has three on
+ * their way at that pace. */
+#define MAX_LEAVING 2
 
 struct surface;
 

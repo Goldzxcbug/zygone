@@ -69,6 +69,9 @@ if [ -w /dev/udmabuf ]; then
     check "dma-bufs without a copy, and never drawn into on screen" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
     check "the server ends after those" ended
     check "they really were not copied" grep -q "without a copy 2[0-9]" "$T/log"
+    DIRECT=1 RELEASE_MS=100 server
+    check "four buffers, and a panel that gives them back late" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H four
+    check "the server ends after them" ended
     DIRECT=1 server
     check "something on top: back to copying" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
     check "the server ends after that" ended
