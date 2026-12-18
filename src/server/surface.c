@@ -686,11 +686,13 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
   if (windows)
     *windows = (int)(placed_array.size / sizeof(struct placed));
   const struct pointer *pointer = &server->pointer;
-  if (pointer->visible && pointer->cursor)
-    place(pointer->cursor,
-          (int)pointer->x - to_panel(pointer->hot_x, pointer->focus_scale),
-          (int)pointer->y - to_panel(pointer->hot_y, pointer->focus_scale),
-          pointer->focus_scale);
+  /* At its own scale, not the window's: one of its pixels for one of the
+   * panel's. A nested KWin or wlroots draws it for its own scale already. */
+  if (pointer->visible && pointer->cursor) {
+    const int scale = pointer->cursor->current.scale;
+    place(pointer->cursor, (int)pointer->x - to_panel(pointer->hot_x, scale),
+          (int)pointer->y - to_panel(pointer->hot_y, scale), scale);
+  }
   *count = (int)(placed_array.size / sizeof(struct placed));
   return placed_array.data;
 }

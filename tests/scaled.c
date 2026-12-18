@@ -626,6 +626,27 @@ int main(int argc, char **argv) {
   settle(display);
   expect("mouse", mouse_x, mouse_y, (width / 2 + 150) / 2.0,
          (height / 2 + 75) / 2.0);
+  /* The mouse's cursor is shown as it was drawn, whatever the window's scale:
+   * a nested KWin or wlroots draws it for its own scale already. */
+  if (!direct) {
+    const uint32_t colour = 0xff654321;
+    struct wl_surface *cursor = wl_compositor_create_surface(compositor);
+    wl_surface_attach(cursor, buffer(10, 10, colour, false), 0, 0);
+    wl_surface_commit(cursor);
+    wl_pointer_set_cursor(wl_seat_get_pointer(seat), 0, cursor, 0, 0);
+    settle(display);
+    const int at_x = width / 2 + 150, at_y = height / 2 + 75;
+    uint32_t got[2];
+    for (int i = 0; i < 2; i++) {
+      const uint8_t *p =
+          panel + ((size_t)(at_y + 5 + 10 * i) * (size_t)(width + PAD) +
+                   (size_t)(at_x + 5 + 10 * i)) *
+                      4;
+      got[i] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
+    }
+    expect("a cursor of 10 pixels is 10 on the panel", got[0] == colour,
+           got[1] == colour, 1, 0);
+  }
   /* A commit that changes nothing still wants to hear. */
   const int before = answers;
   shown_answers = 0;

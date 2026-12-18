@@ -17,7 +17,7 @@ static void damage_cursor(struct server *server) {
   const struct pointer *pointer = &server->pointer;
   if (!pointer->visible || !pointer->cursor)
     return;
-  const int scale = pointer->focus_scale;
+  const int scale = pointer->cursor->current.scale;
   const int x = (int)pointer->x - to_panel(pointer->hot_x, scale),
             y = (int)pointer->y - to_panel(pointer->hot_y, scale);
   server_damage(
@@ -82,10 +82,6 @@ static void set_focus(struct server *server, const struct placed *placed) {
   const int x = placed ? placed->x : 0, y = placed ? placed->y : 0;
   const int scale = placed ? placed->scale : 1;
   struct wl_resource *p;
-  if (scale != pointer->focus_scale) {
-    server->cursor_changed = true; /* its size */
-    server_damage_all(server);
-  }
   if (surface != pointer->focus) {
     const struct wl_client *before =
         pointer->focus ? wl_resource_get_client(pointer->focus->resource)
