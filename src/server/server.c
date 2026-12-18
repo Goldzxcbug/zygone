@@ -4,6 +4,10 @@
 
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
+
+/* No refresh for this long after asking for one: the panel stopped counting. */
+#define LATE_MS 100
 
 int64_t now_ms(void) {
   struct timespec ts;
@@ -36,13 +40,14 @@ static void send_callbacks(struct server *server) {
   wl_display_flush_clients(server->display);
 }
 
-static int frame(void *data) {
-  struct server *server = data;
+static void frame(struct server *server) {
   struct panel *panel = server->panel;
   server->frame_pending = false;
   if (!server->shown)
-    return 0;
-  server->last_frame_ms = now_ms();
+    return;
+  server->sent = true;
+  panel->vsync(panel); /* refresh() takes it from there */
+  wl_event_source_timer_update(server->late_timer, LATE_MS);
 
   /* With no window left, the last picture stays until one comes or the panel
    * goes back. */
@@ -52,7 +57,7 @@ static int frame(void *data) {
     if (direct_show(server)) {
       if (server->waiting) {
         server->wants_time = true; /* still */
-        return 0;
+        return;
       }
       server->damage = (struct rect){0};
     } else {
@@ -63,7 +68,7 @@ static int frame(void *data) {
       uint32_t *pixels = panel->lock(panel, &damage, &stride);
       if (!pixels) {
         server_stop(server);
-        return 0;
+        return;
       }
       server->damage = (struct rect){0};
       /* Not after it, so the client draws while we copy. It has to leave this
@@ -76,18 +81,49 @@ static int frame(void *data) {
     }
   }
   send_callbacks(server);
+}
+
+/* One frame for each refresh of the panel's, and no more: a client that draws
+ * when it is told to then runs at the panel's own pace, whatever that is.
+ * Counting milliseconds instead gave 11 for a refresh of 11.1. The first frame
+ * of a refresh goes out as it comes: holding it for the next refresh halves a
+ * client that needs a little longer than one. */
+static void refreshed(struct server *server) {
+  server->sent = false;
+  if (server->frame_pending)
+    frame(server);
+}
+
+static int refresh(int fd, uint32_t mask, void *data) {
+  (void)mask;
+  struct server *server = data;
+  char came[64];
+  if (read(fd, came, sizeof(came)) <= 0)
+    return 0;
+  wl_event_source_timer_update(server->late_timer, 0);
+  refreshed(server);
   return 0;
+}
+
+/* The panel's clock stopped. Slow pictures are better than none. */
+static int late(void *data) {
+  refreshed(data);
+  return 0;
+}
+
+/* After what is being read now, so commits that come together share a frame. */
+static void soon(void *data) {
+  struct server *server = data;
+  if (server->frame_pending && !server->sent)
+    frame(server);
 }
 
 void server_schedule_frame(struct server *server) {
   if (!server->shown || server->frame_pending)
     return;
   server->frame_pending = true;
-  /* At least 1 ms away: a timer of 0 would disarm, and commits that arrive
-   * together share a frame. */
-  const int64_t wait =
-      server->last_frame_ms + 1000 / server->panel->hz - now_ms();
-  wl_event_source_timer_update(server->frame_timer, wait > 1 ? (int)wait : 1);
+  if (!server->sent)
+    wl_event_loop_add_idle(server->loop, soon, server);
 }
 
 void server_damage(struct server *server, struct rect area) {
@@ -169,9 +205,11 @@ struct server *server_create(int listen_fd, struct panel *panel,
     return NULL;
   }
   server->loop = wl_display_get_event_loop(server->display);
-  server->frame_timer = wl_event_loop_add_timer(server->loop, frame, server);
+  server->vsync_source = wl_event_loop_add_fd(
+      server->loop, panel->vsync_fd, WL_EVENT_READABLE, refresh, server);
+  server->late_timer = wl_event_loop_add_timer(server->loop, late, server);
   server->empty_timer = wl_event_loop_add_timer(server->loop, empty, server);
-  if (!server->frame_timer || !server->empty_timer ||
+  if (!server->vsync_source || !server->late_timer || !server->empty_timer ||
       wl_display_init_shm(server->display) < 0 ||
       wl_display_add_socket_fd(server->display, listen_fd) < 0) {
     wl_display_destroy(server->display);
@@ -199,7 +237,8 @@ void server_destroy(struct server *server) {
   seat_finish(server);
   direct_finish(server);
   dmabuf_finish(server);
-  wl_event_source_remove(server->frame_timer);
+  wl_event_source_remove(server->vsync_source);
+  wl_event_source_remove(server->late_timer);
   wl_event_source_remove(server->empty_timer);
   wl_display_destroy(server->display);
   free(server);

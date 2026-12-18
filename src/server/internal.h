@@ -49,8 +49,8 @@ struct server {
   bool asked, shown; /* asked for the panel, and got it */
   struct rect damage;
   bool frame_pending;
-  int64_t last_frame_ms;
-  struct wl_event_source *frame_timer, *empty_timer;
+  bool sent; /* a frame went out in this refresh of the panel's */
+  struct wl_event_source *vsync_source, *late_timer, *empty_timer;
 
   struct wl_list seats;   /* wl_seat resources */
   uint32_t capabilities;  /* of the seat, they come with the devices */

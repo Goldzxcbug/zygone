@@ -93,6 +93,9 @@ These are choke points. Bypassing one is a bug.
 - Read the screen's size before the UI stops. `wm` and `settings` need `system_server`.
 - Setting `debug.sf.boot_animation` to 0 also hides the animation on the way back, so `give_back()`
   starts it.
+- `dumpsys SurfaceFlinger --latency` keeps 127 frames: at 90 Hz read it more than once a second.
+- A frame rate needs a client started the way its desktop starts it. See the first 18 December line in
+  `findings.md`.
 
 ## Commits
 

@@ -18,11 +18,23 @@ check() { # NAME COMMAND...
     if "$@" >"$T/out" 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; sed 's/^/      /' "$T/out" "$T/log"; FAILED=1; fi
 }
 ended() { timeout 5 tail --pid=$SERVER -f /dev/null && wait $SERVER; }
+frames() { # LEAST MOST: how many the panel got in all
+    local n; n=$(sed -n 's/^frames \([0-9]*\),.*/\1/p' "$T/log"); echo "frames: ${n:-none}"
+    [ "${n:-0}" -ge "$1" ] && [ "${n:-0}" -le "$2" ]
+}
 
 server
 check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
 check "the server ends after the last window" ended
+
+# Clawd draws as fast as it is told to. The panel says 90 Hz here, and its clock says otherwise.
+VSYNC_MS=50 server
+check "Clawd on a panel with a slow clock" timeout 10 "$BIN/clawd" "$T/socket" 2
+ended; check "it got the clock's pace, not its own" frames 30 50
+VSYNC_MS=0 server
+check "Clawd on a panel whose clock stopped" timeout 10 "$BIN/clawd" "$T/socket" 2
+ended; check "pictures still came, slowly" frames 10 30
 
 server
 "$BIN/clawd" "$T/socket" 60 "Debian 13" >"$T/splash" 2>&1 & SPLASH=$!

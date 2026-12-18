@@ -7,8 +7,14 @@
 #include "server.h"
 #include "speaker.h"
 
+#include <android/choreographer.h>
 #include <android/log.h>
+#include <android/looper.h>
 #include <android/native_window_jni.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -133,6 +139,51 @@ static void control(int control_fd, void *data) {
   }
 }
 
+/* Android tells a thread that has a looper when a refresh starts, and ours
+ * has none: it waits for clients. So one thread only listens for that. */
+static AChoreographer *choreographer;
+static int vsync_write;
+
+static void refreshed(int64_t time, void *data) {
+  (void)time;
+  (void)data;
+  const char one = 1;
+  /* A full pipe means the server has more of them waiting than it can use. */
+  if (write(vsync_write, &one, 1) != 1 && errno != EAGAIN)
+    LOGE("a refresh went unseen: %s", strerror(errno));
+}
+
+static void *listen_for_vsync(void *ready) {
+  ALooper_prepare(0);
+  choreographer = AChoreographer_getInstance();
+  sem_post(ready);
+  while (choreographer)
+    ALooper_pollOnce(-1, NULL, NULL, NULL);
+  return NULL;
+}
+
+/* Called from the server's thread: Android passes it on to the other one. */
+static void vsync(struct panel *panel) {
+  (void)panel;
+  AChoreographer_postFrameCallback64(choreographer, refreshed, NULL);
+}
+
+static bool vsync_init(struct panel *panel) {
+  int ends[2];
+  sem_t ready;
+  pthread_t thread;
+  if (pipe2(ends, O_CLOEXEC | O_NONBLOCK) < 0 || sem_init(&ready, 0, 0) < 0)
+    return false;
+  panel->vsync_fd = ends[0];
+  vsync_write = ends[1];
+  if (pthread_create(&thread, NULL, listen_for_vsync, &ready) != 0)
+    return false;
+  pthread_detach(thread);
+  sem_wait(&ready);
+  sem_destroy(&ready);
+  return choreographer != NULL;
+}
+
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
@@ -147,7 +198,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                 .height_mm = height_mm * (height - top) / height,
                 .gpu = stat("/dev/dri/renderD128", &gpu) == 0 ? gpu.st_rdev : 0,
                 .lock = lock,
-                .post = post},
+                .post = post,
+                .vsync = vsync},
       .window = ANativeWindow_fromSurface(env, surface),
       .control_fd = control_fd,
       .env = env,
@@ -160,6 +212,10 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
+  if (!vsync_init(&screen.panel)) {
+    LOGE("Android does not say when the panel refreshes");
+    return JNI_FALSE;
+  }
   if (screen.panel.gpu)
     layer_init(&screen.panel, screen.window);
   screen.server = server_create(listen_fd, &screen.panel,

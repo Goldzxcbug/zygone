@@ -9,6 +9,9 @@
  * do. TOUCH_FIFO takes struct input_event, with axes as large as the panel.
  * Prints "picture" when a client first has one, and "frames N" at the end.
  *
+ * VSYNC_MS makes its clock tick that many milliseconds apart, whatever HZ says,
+ * and never if it is 0.
+ *
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
  * It reads each one until 8 ms after the next is there, and complains when
  * somebody draws into it before that. */
@@ -22,6 +25,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/sysmacros.h>
+#include <sys/timerfd.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -119,6 +123,23 @@ static void picture(void *data) {
   server_show(server);
 }
 
+/* A refresh every 1 / HZ seconds, counted from when the clock began. */
+static void vsync(struct panel *panel) {
+  const char *slow = getenv("VSYNC_MS");
+  const int64_t period =
+      slow ? atoi(slow) * INT64_C(1000000) : 1000000000 / panel->hz;
+  if (!period)
+    return;
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  const int64_t next =
+      ((int64_t)now.tv_sec * 1000000000 + now.tv_nsec) / period * period +
+      period;
+  const struct itimerspec at = {
+      .it_value = {next / 1000000000, next % 1000000000}};
+  timerfd_settime(panel->vsync_fd, TFD_TIMER_ABSTIME, &at, NULL);
+}
+
 int main(int argc, char **argv) {
   if (argc < 6 || argc > 8) {
     fprintf(stderr,
@@ -127,15 +148,18 @@ int main(int argc, char **argv) {
             argv[0]);
     return 2;
   }
-  struct panel panel = {.width = atoi(argv[2]),
-                        .height = atoi(argv[3]),
-                        .hz = atoi(argv[4]),
-                        .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
-                        .width_mm = 70,
-                        .height_mm = 150,
-                        .gpu = makedev(226, 128),
-                        .lock = lock,
-                        .post = post};
+  struct panel panel = {
+      .width = atoi(argv[2]),
+      .height = atoi(argv[3]),
+      .hz = atoi(argv[4]),
+      .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
+      .width_mm = 70,
+      .height_mm = 150,
+      .gpu = makedev(226, 128),
+      .lock = lock,
+      .post = post,
+      .vsync = vsync,
+      .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
   int ends[2];
   if (getenv("DIRECT") && pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0) {
     panel.adopt = adopt;

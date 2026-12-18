@@ -23,6 +23,10 @@ struct panel {
    * panel is gone. */
   uint32_t *(*lock)(struct panel *panel, struct rect *damage, int *stride);
   void (*post)(struct panel *panel);
+  /* Asks for the panel's next refresh: vsync_fd is readable when it starts.
+   * Asking twice before one comes is fine. */
+  void (*vsync)(struct panel *panel);
+  int vsync_fd;
 
   /* The rest is for GPU pictures, and NULL where the panel cannot do it. */
   /* A fence for what the GPU was given so far, by anyone. Not exact: a busy GPU

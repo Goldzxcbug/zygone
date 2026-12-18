@@ -53,9 +53,13 @@ take the panel right back.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
   which root borrows with `pidfd_getfd()`.
 - Everything else is drawn by the CPU into Android's buffer, always the whole panel: Android would copy the rest from
-  the picture before, and for that it cleans the
-  CPU's cache for both: 28 ms against 6 on the Galaxy M14. The panel gives the pace, because taking its next buffer waits.
+  the picture before, and for that it cleans the CPU's cache for both: 28 ms against 6 on the Galaxy M14.
 - A client hears that it may draw its next picture before this one is copied, so both work at the same time.
+- The panel gives the pace. One frame goes out for each of its refreshes, and with it the answers that let a client
+  draw the next (`server.c`). Android says when a refresh starts (`AChoreographer`, on a thread of its own in
+  `android.c`). The first frame of a refresh goes out as it comes: held for the next refresh, a client that needs a
+  little more than one refresh would get every second one. If the clock says nothing for 100 ms, frames go on
+  without it.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,

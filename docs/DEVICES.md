@@ -19,7 +19,7 @@ Filled in from real runs only. "Seen" means on the panel by a person, "pixels" m
 | Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
-| Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 69 to 78 fps |
+| Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz |
 | Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand |
 
 ## Half an hour
@@ -38,13 +38,27 @@ for 31 minutes:
 
 ## Dragging a window
 
-Galaxy M14, 18 December 2026, Android's UI on, one finger up and down for 4 seconds, frames as SurfaceFlinger counted
-them:
+Galaxy M14, 18 December 2026, Android's UI on, stock Plasma 6.3.6 at scale 2, drawn by the GPU and shown without a
+copy. A finger drags a Dolphin window round in a circle for 6 seconds, twice, with KWin's window snapping off.
+Frames as SurfaceFlinger showed them:
 
-| | Everything copied, as before | Now |
+| Panel | Frames a second | One refresh apart |
 |---|---|---|
-| Plasma at scale 2, drawn by the GPU | 17.5 fps | 69 to 78 fps, without a copy |
-| XFCE, drawn by the CPU | 19 to 24.5 fps | 50 to 57 fps, copied |
+| 60 Hz | 59.0 and 59.9 | 99 and 100 percent |
+| 90 Hz | 77 to 85 | 84 to 95 percent |
+| 90 Hz, the GPU's lowest clock raised by hand from 320 to 1,115 MHz | 81 to 89 | 89 to 99 percent |
+
+The 90 Hz rows are five sessions of one afternoon. The high ends are from the first, the low ends from after two
+takeovers and after the Power HAL had been set by hand. Two runs of one session differ by up to 5.
+
+At 90 Hz the GPU sets the pace. KWin waits for the GPU to finish a picture before it starts the next, and the phone
+keeps the GPU at its lowest clock at about 60 percent load. From KWin starting a picture to its light: 23 ms, in one
+run.
+
+A table here before said 17.5 and 69 to 78 fps. Those were measured wrongly, see `findings.md`.
+
+Clawd, which sends plain pixels that are copied, gets 42 fps on this phone at 90 Hz: of each 22 ms, 16 go to the
+kernel cleaning the CPU's cache for Android's buffer.
 
 The guest needs a Mesa with the kgsl driver ([mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container)) and
 two variables for its desktop:
