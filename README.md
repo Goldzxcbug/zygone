@@ -7,14 +7,14 @@ Linux container or chroot on the phone. Start any desktop there, and it appears 
 with touch. Volume Down brings Android back.
 
 - **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma, Plasma Mobile and Phosh ran so far, from a
-  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. A chroot works too.
+  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container.
 - **One file, no app.** The picture goes to the screen through Android's own display service, so Zygone has
-  no display driver code and installs nothing.
+  no display driver code and installs no app.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a laptop's touchpad for desktops made for a
   mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone.
 - **The phone as a Linux computer.** With `--takeover` Android stops, the container boots with the phone's
   network to itself, and Android comes back after it.
-- **A way back, always.** `zygone check` changes nothing, Volume Down ends a visit, and a watcher brings
+- **A way back.** `zygone check` changes nothing, Volume Down ends a visit, and a watcher brings
   Android back if `zygone` dies during a takeover.
 
 ## Get started

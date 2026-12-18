@@ -37,6 +37,20 @@ Zygone's own tests start a stock one like this, and X11 programs then use displa
 Xwayland :1 -fullscreen -shm
 ```
 
+These are the commands that started each desktop in the Debian 13 container on the Galaxy M14, as root, each
+from a systemd unit with `WAYLAND_DISPLAY=/run/zygone/wayland-0` and `XDG_RUNTIME_DIR=/run/user/0` (a folder
+that the unit makes first, with `mkdir -p -m 700`):
+
+```
+dbus-run-session startplasma-wayland                   # Plasma
+dbus-run-session startplasmamobile                     # Plasma Mobile
+Xwayland :1 -fullscreen -noreset                       # XFCE: first this,
+DISPLAY=:1 startxfce4                                  # then this
+WLR_BACKENDS=wayland dbus-run-session phoc -S -C phoc.ini -E start-phosh    # Phosh
+```
+
+`start-phosh` is a script of two lines there: `squeekboard &` and `exec /usr/libexec/phosh --unlocked`.
+
 ## XFCE, through Xwayland
 
 Ran on the Galaxy A16, S10 and M14, with a stock Xwayland.
@@ -63,14 +77,17 @@ Plasma 6.3.6 with stock KWin, drawn by the GPU, and Plasma Mobile 6.3.6 ran on t
 - **The mouse's speed** is set with `zygone mouse`, not in Plasma's settings. See
   [Touch, mouse and keyboard](INPUT.md#the-mouses-speed).
 - **The volume applet** may say that it found no devices while sound plays. See [Sound](SOUND.md).
-- **An on-screen keyboard wants plain touch,** not touchpad mode.
+- **The on-screen keyboard comes up for a finger, not for the pointer.** With `maliit-keyboard` installed and
+  set as KWin's keyboard (`InputMethod=/usr/share/applications/com.github.maliit.keyboard.desktop` and
+  `VirtualKeyboardEnabled=true` under `[Wayland]` in `kwinrc`), it opened when a text field was tapped by
+  plain touch, and not when the same field was clicked in touchpad mode. Tap with three fingers first.
 
 ## Phosh
 
 Phosh 0.46, with phoc on wlroots 0.18.2, ran on the Galaxy M14 on 18 December 2026, drawn by its GPU. It
 needed two things in the guest:
 
-- **The screen's size in phoc's file.** wlroots drops the size Zygone offers when it comes before phoc has
+- **The screen's size in phoc's file,** the one given with `-C`. wlroots drops the size Zygone offers when it comes before phoc has
   switched its output on, and stays at 1280x720. On the M14 the section was `[output:WL-1]` with
   `mode = 1080x2327` and `scale = 2`. Those are that phone's numbers: 2327 lines are what its 2400 leave
   below the camera.
