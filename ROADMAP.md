@@ -67,4 +67,4 @@ it on the panel**.
 
 ## After 1.0
 
-Droidspaces ships the binary and shows a button. Sound. Rotation.
+Droidspaces ships the binary and shows a button. Rotation. Scales that are not whole numbers.

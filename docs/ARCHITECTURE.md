@@ -13,7 +13,7 @@
 The vendor's composer service owns the display device, whether that is DRM or a framebuffer. SurfaceFlinger
 speaks to it in whatever version it has. Zygone stands where an app would, so it needs no code for either.
 
-## Three processes
+## Two processes, and two more during a takeover
 
 | Process | Runs as | Does |
 |---|---|---|
@@ -29,9 +29,10 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 1. `start` enters the guest's namespaces as its root, makes the listening socket there with the guest's own
    SELinux label, and gets it back over a socket pair. It stays a small sleeping process.
 2. Something connects. `zygone` reads the screen's size and starts the screen process with the socket.
-3. The first window with a picture: the server sends `CONTROL_PICTURE`. `zygone` stops Android's UI if asked
+3. The first window with a picture: the server sends `SCREEN_PICTURE`. `zygone` stops Android's UI if asked
    to, grabs the touchscreen, and answers with its descriptor. The layer becomes visible.
-4. The visit ends when no window has been there for 2 seconds, on Volume Down, or on `stop`. The touchscreen
+4. The visit ends when no window has been there for 2 seconds (10 in a container that `--takeover` booted), on
+   Volume Down, or on `stop`. The touchscreen
    and the UI go back first. Then `zygone` waits again.
 
 Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
@@ -39,11 +40,11 @@ take the panel right back.
 
 ## The server
 
-`src/server/`, about 3,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
-`xdg_wm_base` 3, `wl_seat` 7 with touch, and one `wl_output`.
+`src/server/`, about 3,800 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
+`xdg_wm_base` 3, `wl_seat` 7 with touch, one `wl_output` 4, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
 
 - Every window gets the whole panel. A desktop is one window.
-- A window that draws at scale 2 or 3 gets the panel in its own units, and its pixels are the panel's. So a desktop's
+- A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
   gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
@@ -52,7 +53,8 @@ take the panel right back.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
   which root borrows with `pidfd_getfd()`.
 - Everything else is drawn by the CPU into Android's buffer, always the whole panel: Android would copy the rest from
-  the picture before, and that can cost ten times more. The panel gives the pace, because taking its next buffer waits.
+  the picture before, and for that it cleans the
+  CPU's cache for both: 28 ms against 6 on the Galaxy M14. The panel gives the pace, because taking its next buffer waits.
 - A client hears that it may draw its next picture before this one is copied, so both work at the same time.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 

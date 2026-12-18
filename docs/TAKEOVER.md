@@ -15,8 +15,8 @@ Every open app closes. There are no calls, notifications or mobile data until An
 | 4. The container boots | 4. `netd` and Android start, and make their rules again |
 | 5. Clawd waits until its first window | |
 
-The floor under Clawd is the time that is left. A container that shows nothing within 90 seconds is stopped, and
-Android comes back. After the last window closes, a desktop has 10 seconds to show a new one. If `zygone` itself
+The floor under Clawd is the time that is left. Clawd waits 90 seconds for a window. Then the panel is
+empty for 10 more, the container is stopped, and Android comes back: 107 seconds after the start in a test. After the last window closes, a desktop has 10 seconds to show a new one. If `zygone` itself
 dies, its watcher does the whole right column.
 
 ## What the container needs

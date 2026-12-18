@@ -9,4 +9,8 @@
 #define GUEST_SPEAKER GUEST_DIR "/speaker"
 #define GUEST_ENV GUEST_DIR "/env"
 
+/* How much sound waits in the speaker's pipe: 43 ms of it. With the 64 KiB that
+ * a pipe has by itself it would be 341. */
+#define SPEAKER_PIPE_BYTES 8192
+
 #endif

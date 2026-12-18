@@ -2,6 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "speaker.h"
 
+#include "../include/guest_files.h"
+
 #include <aaudio/AAudio.h>
 #include <android/log.h>
 #include <errno.h>
@@ -15,9 +17,8 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
 
 #define RATE 48000
-#define FRAME 4         /* bytes */
-#define PIPE_BYTES 8192 /* 43 ms, and the normal 64 KiB would be 341 */
-#define QUIET_MS 2000   /* then the speaker is let go */
+#define FRAME 4       /* bytes */
+#define QUIET_MS 2000 /* then the speaker is let go */
 #define WRITE_NS 1000000000LL
 
 static AAudioStream *open_stream(void) {
@@ -84,7 +85,9 @@ static void *play(void *data) {
 
 bool speaker_start(int pipe_fd) {
   pthread_t thread;
-  fcntl(pipe_fd, F_SETPIPE_SZ, PIPE_BYTES);
+  /* Made this small already. Once more for a guest that was there before us: it
+   * fails while more than that waits in it. */
+  fcntl(pipe_fd, F_SETPIPE_SZ, SPEAKER_PIPE_BYTES);
   if (pthread_create(&thread, NULL, play, (void *)(intptr_t)pipe_fd) != 0)
     return false;
   pthread_detach(thread);

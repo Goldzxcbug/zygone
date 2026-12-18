@@ -45,7 +45,7 @@ A new `.c` file goes into its list in the `Makefile`. There is no wildcard.
 | `android64`, `android32` | `libzygone.so`, which `app_process` loads | NDK |
 | `host` | the tests | this machine's |
 
-`src/server/` is built for all but `static64`, so it uses no Android header outside `android.c`
+`src/server/` is built for all but `static64`, so it uses no Android header outside `android.c`, `layer.c`
 and `speaker.c`.
 `payload.c` packs the jar and both libraries into the program. `app_process` decides which library is
 used: the Galaxy A01 runs 32-bit Android on a 64-bit kernel.

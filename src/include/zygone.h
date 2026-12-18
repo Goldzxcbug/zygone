@@ -53,6 +53,8 @@ struct guest_fds {
 bool target_listen(const struct target *target, struct guest_fds *fds);
 void target_close(const struct guest_fds *fds);
 void target_clean(const struct target *target);
+/* Is that process one of the guest's? */
+bool target_has(const struct target *target, pid_t pid);
 /* For a takeover, where the container has to boot after Android is gone. */
 bool container_prepare(const char *name); /* it exists, and is stopped now */
 bool container_start(const char *name);

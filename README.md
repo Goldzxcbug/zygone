@@ -5,8 +5,8 @@ container or chroot. Run any desktop there, and it appears on the phone's own sc
 patched packages in the guest, and no display driver code.
 
 > [!WARNING]
-> Early work. It has shown its test client, Clawd, on two phones with and without Android's UI, and XFCE
-> through a stock Xwayland on one. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
+> Early work. Seen on four phones so far: XFCE through a stock Xwayland, stock Plasma and Plasma Mobile, with
+> and without Android's UI. The table of what ran where is in the second link. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
 
 ```
 zygone check                  # can this phone do it? changes nothing

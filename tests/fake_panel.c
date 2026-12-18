@@ -3,7 +3,7 @@
 /* The server on a panel that is a file, so stock clients can test it on any
  * Linux machine.
  *
- * usage: fake-panel SOCKET WIDTH HEIGHT HZ IMAGE [TOUCH_FIFO]
+ * usage: fake-panel SOCKET WIDTH HEIGHT HZ IMAGE [TOUCH_FIFO [DEVICE_FIFO]]
  *
  * IMAGE always holds the last frame, RGBA rows padded by PAD pixels as phones
  * do. TOUCH_FIFO takes struct input_event, with axes as large as the panel.

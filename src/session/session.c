@@ -127,8 +127,12 @@ static void send_devices(int screen_fd, struct input *input) {
   }
 }
 
-static void send_gpu(int screen_fd, int pid) {
+/* The screen process names the pid, and it reads what a guest sends. So only
+ * for a process of the guest: with this file its GPU memory can be read. */
+static void send_gpu(const struct session *session, int screen_fd, int pid) {
   const struct control_message message = {.type = CONTROL_GPU, .pid = pid};
+  if (pid <= 0 || !target_has(&session->target, pid))
+    return;
   const int fd = borrow_device(pid, "/dev/kgsl-3d0");
   if (fd < 0)
     return; /* another GPU, and nothing to do */
@@ -224,7 +228,7 @@ static enum end visit(const struct session *session,
       continue;
     }
     if (message.type == SCREEN_GPU) {
-      send_gpu(pair[0], message.pid);
+      send_gpu(session, pair[0], message.pid);
       continue;
     }
     struct control_message show = {

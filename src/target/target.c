@@ -145,6 +145,10 @@ static int make_socket(void *data) {
       mkfifo(GUEST_SPEAKER, 0666) == 0 && chmod(GUEST_SPEAKER, 0666) == 0
           ? open(GUEST_SPEAKER, O_RDWR | O_NONBLOCK | O_CLOEXEC)
           : -1;
+  /* Now, while it is empty. A pipe cannot be made smaller than what is in it,
+   * and a guest may fill it before anybody plays it. */
+  if (speaker >= 0)
+    fcntl(speaker, F_SETPIPE_SZ, SPEAKER_PIPE_BYTES);
   if (speaker < 0) {
     perror(GUEST_SPEAKER);
     return 1;
@@ -152,6 +156,25 @@ static int make_socket(void *data) {
   if (!write_file(GUEST_ENV, env, sizeof(env) - 1, 0644))
     return 1;
   return send_fd(3, "S", 1, fd) && send_fd(3, "S", 1, speaker) ? 0 : 1;
+}
+
+/* Same file, whatever its name is. */
+static bool same_path(const char *a, const char *b) {
+  struct stat sa, sb;
+  return stat(a, &sa) == 0 && stat(b, &sb) == 0 && sa.st_ino == sb.st_ino &&
+         sa.st_dev == sb.st_dev;
+}
+
+bool target_has(const struct target *target, pid_t pid) {
+  char theirs[40], ours[40];
+  if (!target->container) {
+    snprintf(theirs, sizeof(theirs), "/proc/%d/root", (int)pid);
+    return same_path(theirs, target->root);
+  }
+  const pid_t init = container_pid(target->container);
+  snprintf(theirs, sizeof(theirs), "/proc/%d/ns/pid", (int)pid);
+  snprintf(ours, sizeof(ours), "/proc/%d/ns/pid", (int)init);
+  return init > 0 && same_path(theirs, ours);
 }
 
 bool target_listen(const struct target *target, struct guest_fds *fds) {
