@@ -1,43 +1,74 @@
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](./LICENSE)
+
 # Zygone
 
-**A rooted Android phone's screen as a Wayland socket.** Zygone puts a standard Wayland socket into a Linux
-container or chroot. Run any desktop there, and it appears on the phone's own screen, with touch. No app, no
-patched packages in the guest, and no display driver code.
+Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
+Linux container or chroot on the phone. Start any desktop there, and it appears on the phone's own screen,
+with touch. Volume Down brings Android back.
+
+- **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma, Plasma Mobile and Phosh ran so far, from a
+  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. A chroot works too.
+- **One file, no app.** The picture goes to the screen through Android's own display service, so Zygone has
+  no display driver code and installs nothing.
+- **Touch, mouse, keyboard and sound.** The touchscreen can be a laptop's touchpad for desktops made for a
+  mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone.
+- **The phone as a Linux computer.** With `--takeover` Android stops, the container boots with the phone's
+  network to itself, and Android comes back after it.
+- **A way back, always.** `zygone check` changes nothing, Volume Down ends a visit, and a watcher brings
+  Android back if `zygone` dies during a takeover.
+
+## Get started
+
+1. Have a rooted phone with Android 10 or newer, and a Linux guest on it with a desktop installed: a
+   Droidspaces container or a chroot.
+2. Put `zygone` on the phone, from the [releases page](https://github.com/ravindu644/zygone/releases) or
+   built with `make`, and ask it as root:
+
+   ```
+   zygone check     # can this phone do it? changes nothing
+   zygone clawd     # shows Clawd, the test program, for 15 seconds
+   ```
+
+3. Start it for your guest, and then the desktop inside the guest:
+
+   ```
+   zygone start -n "Debian 13"     # on the phone, as root. Waits for a desktop
+   . /run/zygone/env               # in the guest. Then start a Wayland desktop, or Xwayland
+   ```
+
+Every step, and the build, is in [Getting started](docs/INSTALL.md). To give the phone to Linux alone, read
+[Takeover](docs/TAKEOVER.md).
 
 > [!WARNING]
-> Early work. Seen on four phones so far: XFCE through a stock Xwayland, stock Plasma and Plasma Mobile, with
-> and without Android's UI. The table of what ran where is in the second link. See [ROADMAP.md](ROADMAP.md) and [docs/DEVICES.md](docs/DEVICES.md).
+> Early work, seen on four Samsung phones so far. `--takeover` stops Android: every open app closes, and
+> there are no calls, notifications or mobile data until it is back.
 
-```
-zygone check                  # can this phone do it? changes nothing
-zygone clawd                  # shows Clawd for 15 seconds
-zygone start -n "Debian 13"   # puts the socket into a Droidspaces container and waits
-```
+## Documentation
 
-In the guest, `. /run/zygone/env` and start a Wayland desktop, or Xwayland for an X11 one. The phone switches
-over with the first picture. Volume Down brings Android back. With
-`--takeover` it has to be held for 5 seconds. `zygone touchpad on`, or a tap with three fingers, makes the
-touchscreen a laptop's touchpad for desktops made for a mouse.
+| Page | What it covers |
+|------|----------------|
+| [Getting started](docs/INSTALL.md) | What you need, the install, Clawd, and the first desktop. |
+| [Desktops](docs/DESKTOPS.md) | What a desktop gets, and what XFCE, Plasma, Phosh and the GPU needed in the guest. |
+| [Touch, mouse and keyboard](docs/INPUT.md) | Touchpad mode and its gestures, the mouse's speed, and the phone's keys. |
+| [Sound](docs/SOUND.md) | The pipe to the phone's speaker, and PulseAudio on it. |
+| [Takeover](docs/TAKEOVER.md) | The phone as a Linux computer, without Android, and the way back. |
+| [Command line reference](docs/USAGE.md) | Every command and option, the files, and the exit codes. |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Messages and symptoms, each with its cause and fix. |
+| [Devices](docs/DEVICES.md) | What ran on which phone, and what was measured. |
 
-With `--takeover`, Android stops, the container boots with the phone's network to itself, and Android comes back
-after it. It closes every open app. See [docs/TAKEOVER.md](docs/TAKEOVER.md).
+For developers: [architecture](docs/ARCHITECTURE.md), [roadmap](ROADMAP.md), [findings](findings.md),
+[toolchains](TOOLCHAINS.md), the [research](docs/research/README.md) behind the design, and
+[AGENTS.md](AGENTS.md) for the build, the tests and the rules.
 
-## Build
+## Credits
 
-```
-git clone --recurse-submodules <this repository>
-make          # output/zygone
-make check    # tests, on your own machine
-```
+- [Wayland](https://gitlab.freedesktop.org/wayland/wayland), whose libwayland the server is built on, under
+  the MIT license.
+- [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf
+  and presentation-time protocols, under the MIT license.
+- [libffi](https://github.com/libffi/libffi), which libwayland needs, under the MIT license.
 
-## Documents
+## License
 
-| Page | What it is |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why not some other way |
-| [docs/TAKEOVER.md](docs/TAKEOVER.md) | the phone as a Linux computer, without Android |
-| [docs/DEVICES.md](docs/DEVICES.md) | what ran on which phone |
-| [docs/research/](docs/research/README.md) | the tests and sources behind the design |
-| [TOOLCHAINS.md](TOOLCHAINS.md) | what it is built with |
-
-GPL-3.0-or-later.
+[GNU General Public License v3.0 or later](./LICENSE). Copyright (C) 2026
+[ravindu644](https://github.com/ravindu644).
