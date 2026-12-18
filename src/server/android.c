@@ -216,8 +216,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     LOGE("Android does not say when the panel refreshes");
     return JNI_FALSE;
   }
-  if (screen.panel.gpu)
-    layer_init(&screen.panel, screen.window);
+  layer_init(&screen.panel, screen.window);
   screen.server = server_create(listen_fd, &screen.panel,
                                 &(struct server_events){.picture = picture,
                                                         .gpu_user = gpu_user,

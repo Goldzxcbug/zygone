@@ -57,8 +57,34 @@ run.
 
 A table here before said 17.5 and 69 to 78 fps. Those were measured wrongly, see `findings.md`.
 
-Clawd, which sends plain pixels that are copied, gets 42 fps on this phone at 90 Hz: of each 22 ms, 16 go to the
-kernel cleaning the CPU's cache for Android's buffer.
+## Copied pictures
+
+Clients that send plain pixels, 18 December 2026, 90 Hz. A finger drags a terminal window of XFCE, which runs through
+stock Xwayland, round in a circle for 6 seconds, twice.
+
+Galaxy M14, Android's UI on, a window of 817x485 in a circle of 120 pixels, which keeps it on the screen:
+
+| | Into the window's buffer | Into pictures of our own |
+|---|---|---|
+| Clawd | 36 to 38 fps | 86 fps |
+| XFCE, frames a second | 38.7 and 39.2 | 89.8 and 89.6 |
+| XFCE, one refresh apart | 1 percent | 100 percent |
+| Zygone's thread for one XFCE frame | 25 ms | 6.4 ms |
+
+Of the 22 ms a frame of Clawd took there, 16 went to the kernel cleaning the CPU's cache for the window's buffer.
+With pictures of our own that work is gone from the profile, and what is left is the copy.
+
+Galaxy A16, `--takeover`, a window of 1430x818 in a circle of 590 pixels:
+
+| | Into the window's buffer | Into pictures of our own |
+|---|---|---|
+| Frames a second | 84.1 and 83.6 | 84.5 and 84.4 |
+| One refresh apart | 97 and 96 percent | 97 percent |
+| Zygone's thread for one frame | 4.7 ms | 3.0 ms |
+| Of the panel drawn again each frame | all | 89 percent |
+
+Xwayland needs more than one refresh for about one frame in eleven there, and that is what is missing to 90.
+Clawd on the same phone, Android's UI on: 85 to 88 fps either way.
 
 The guest needs a Mesa with the kgsl driver ([mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container)) and
 two variables for its desktop:

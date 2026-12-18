@@ -52,8 +52,12 @@ take the panel right back.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
   which root borrows with `pidfd_getfd()`.
-- Everything else is drawn by the CPU into Android's buffer, always the whole panel: Android would copy the rest from
-  the picture before, and for that it cleans the CPU's cache for both: 28 ms against 6 on the Galaxy M14.
+- Everything else is drawn by the CPU into one of four pictures of our own, and only where something changed: each
+  remembers what it missed while the others were shown (`ring.c`). They are memory that is "written rarely", which
+  the phones here do not keep in the CPU's cache. The window's own buffer is cached on the Galaxy M14, and Android
+  made it agree with the cache at each lock and each post: 16 of the 22 ms a frame took there.
+- Android shows the newest picture it has when a refresh starts. So a drawn picture is held back until Android took
+  the one before (`layer.c`), as Android's own windows do. Given at once, 47 of 1,075 were never seen.
 - A client hears that it may draw its next picture before this one is copied, so both work at the same time.
 - The panel gives the pace. One frame goes out for each of its refreshes, and with it the answers that let a client
   draw the next (`server.c`). Android says when a refresh starts (`AChoreographer`, on a thread of its own in

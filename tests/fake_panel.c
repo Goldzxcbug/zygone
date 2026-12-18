@@ -15,6 +15,7 @@
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
  * It reads each one until 8 ms after the next is there, and complains when
  * somebody draws into it before that. */
+#include "../src/server/ring.h"
 #include "../src/server/server.h"
 
 #include <fcntl.h>
@@ -31,18 +32,29 @@
 
 #define PAD 16
 
-static uint32_t *pixels;
+static uint32_t *pixels; /* IMAGE: what the panel shows */
+static size_t pixels_size;
 static unsigned long frames;
 static struct server *server;
 
+/* Drawn into one of three pictures, as on a phone, and only what lock() asks
+ * for. A picture is in use until the next one is posted. */
+static struct ring ring;
+static uint32_t *pictures[RING_SIZE];
+static int drawn = -1, posted = -1;
+
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
-  (void)damage;
   *stride = panel->width + PAD;
-  return pixels;
+  drawn = ring_take(&ring, damage);
+  return drawn < 0 ? NULL : pictures[drawn];
 }
 
 static void post(struct panel *panel) {
   (void)panel;
+  memcpy(pixels, pictures[drawn], pixels_size);
+  if (posted >= 0)
+    ring_back(&ring, posted);
+  posted = drawn;
   frames++;
 }
 
@@ -170,6 +182,11 @@ int main(int argc, char **argv) {
     released_write = ends[1];
   }
   const size_t size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
+  pixels_size = size;
+  ring_init(&ring, (struct rect){0, 0, panel.width, panel.height});
+  for (int i = 0; i < RING_SIZE; i++)
+    if (!(pictures[i] = calloc(1, size)))
+      return 1;
   const int image = open(argv[5], O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (image < 0 || ftruncate(image, (off_t)size) < 0 ||
       (pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, image,
