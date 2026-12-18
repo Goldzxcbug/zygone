@@ -41,11 +41,12 @@ static void write_to(const char *path, const char *text) {
     close(fd);
 }
 
-static bool running(const char *service) {
+/* Not "is it running": one that init is just restarting has to come back too,
+ * or the boot animation plays for ever. */
+static bool exists(const char *service) {
   char name[64], value[32];
   snprintf(name, sizeof(name), "init.svc.%s", service);
-  return RUN(value, sizeof(value), "getprop", name) == 0 &&
-         !strcmp(value, "running");
+  return RUN(value, sizeof(value), "getprop", name) == 0 && value[0];
 }
 
 /* RescueParty takes five starts of system_server in ten minutes for a crash
@@ -278,8 +279,8 @@ int take_over(const char *container) {
   if (RUN(state.boot_animation, sizeof(state.boot_animation), "getprop",
           "debug.sf.boot_animation") != 0)
     state.boot_animation[0] = '\0';
-  state.zygote = running("zygote");
-  state.secondary = running("zygote_secondary");
+  state.zygote = exists("zygote");
+  state.secondary = exists("zygote_secondary");
   state.container = container;
   each_link(remember_link);
 
