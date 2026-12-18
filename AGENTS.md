@@ -96,6 +96,8 @@ These are choke points. Bypassing one is a bug.
 - `dumpsys SurfaceFlinger --latency` keeps 127 frames: at 90 Hz read it more than once a second.
 - A frame rate needs a client started the way its desktop starts it. See the first 18 December line in
   `findings.md`.
+- A dragged window measures the desktop, not its clients. Count a client's own frames too. See the last
+  18 December lines in `findings.md`.
 
 ## Commits
 
