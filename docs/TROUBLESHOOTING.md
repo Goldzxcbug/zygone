@@ -63,9 +63,9 @@ Delete `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml` in the guest.
 
 Nothing is wrong. Xwayland 24.1.6 still fills the screen.
 
-**Phosh stays at 1280x720, or takes most of a minute to start.**
+**Phosh takes most of a minute to start.**
 
-Both were seen on the Galaxy M14, and both are fixed in the guest. See [Phosh](DESKTOPS.md#phosh).
+Seen on the Galaxy M14, and fixed in the guest. See [Phosh](DESKTOPS.md#phosh).
 
 **Plasma is squeezed, or touches land in the wrong place.**
 

@@ -85,12 +85,8 @@ Plasma 6.3.6 with stock KWin, drawn by the GPU, and Plasma Mobile 6.3.6 ran on t
 ## Phosh
 
 Phosh 0.46, with phoc on wlroots 0.18.2, ran on the Galaxy M14 on 18 December 2026, drawn by its GPU. It
-needed two things in the guest:
+needed one thing in the guest:
 
-- **The screen's size in phoc's file,** the one given with `-C`. wlroots drops the size Zygone offers when it comes before phoc has
-  switched its output on, and stays at 1280x720. On the M14 the section was `[output:WL-1]` with
-  `mode = 1080x2327` and `scale = 2`. Those are that phone's numbers: 2327 lines are what its 2400 leave
-  below the camera.
 - **UPower without its own users.** Phosh waited 52 seconds for UPower, which the M14's kernel cannot start
   with `PrivateUsers=yes`, because it has no user namespaces. With this drop-in Phosh was ready in 1.4
   seconds:

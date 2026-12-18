@@ -28,15 +28,20 @@ it on the panel**.
 - [x] The way back after logging out of XFCE
 - [ ] The way back after the cable is pulled
 - [x] Stand-ins for the services that others wait for, from the moment that Android stops
-- [ ] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
-      with Android running
+- [x] Gate: Clawd from a container on the A16 and the A01, each with and without Android, and on the S10
+      with Android running. The table is in [docs/DEVICES.md](docs/DEVICES.md).
 
 ## 2. Real desktops, unpatched
 
-- [ ] XFCE through the guest's own Xwayland. It works on the A16, with touch. The A01 is next.
-- [ ] `wp_viewporter`, which Xwayland asks for before it accepts `-fullscreen`
-- [ ] Plasma, drawn on the CPU
-- [ ] Whatever stock clients turn out to need: a pointer, a clipboard, a scale
+- [x] XFCE through the guest's own Xwayland: on the A16 with touch, on the S10 in a takeover, on the M14.
+      Not on the A01 yet.
+- [x] Plasma and Plasma Mobile 6.3.6 with stock KWin, on the M14, drawn by its GPU. Drawn by a CPU: not tried.
+- [x] Phosh 0.46, phoc on wlroots 0.18, on the M14. cage, labwc and sway come up at the panel's size.
+- [x] What stock clients needed so far: a pointer, whole scales, `wp_presentation`, the size told a second
+      time, and no more than three of their buffers out
+- [ ] `wp_viewporter`. Xwayland 24.1.6 asks for it before it accepts `-fullscreen`, and fills the screen
+      without it, with a warning.
+- [ ] A clipboard
 - [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,
       one desktop on the S10, and one from a plain chroot
 
@@ -48,7 +53,11 @@ it on the panel**.
 - [x] The desktop starts below the camera notch, on the A16
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
 - [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
-- [ ] Guest crashes, reconnects, logging out and in again
+- [x] The touchscreen as a touchpad, for desktops made for a mouse
+- [ ] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
+- [ ] Settings on the phone itself: a pipe in the guest, a menu on the screen, a handle to open it
+- [ ] Rotation, by Zygone: the desktop sees a screen that is already turned
+- [ ] Scales that are not whole numbers, by Zygone
 - [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
       the guest's program and the container, and after pulling the cable
 
@@ -59,12 +68,15 @@ it on the panel**.
 - [x] Gate: Plasma with stock KWin on the GPU. It names `FD610`, the OpenGL driver for that chip. Turnip is Vulkan.
 - [ ] The same on the Galaxy A16, S10 and A01: which of them take the guest's memory?
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
+- [ ] Memory that SurfaceFlinger cannot use is copied, not handed to it
 
 ## 5. Version 1.0
 
-- [ ] README, usage and troubleshooting pages, releases from CI
+- [x] README, usage and troubleshooting pages
+- [ ] Releases from CI
 - [ ] Gate: someone follows the README on a phone with nothing prepared
 
 ## After 1.0
 
-Droidspaces ships the binary and shows a button. Rotation. Scales that are not whole numbers.
+Droidspaces ships the binary and shows a button. What KWin 6.5 and newer ask of a host before they start.
+The screen turning by itself, from the phone's sensors.
