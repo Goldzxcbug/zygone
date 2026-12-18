@@ -40,9 +40,9 @@ take the panel right back.
 
 ## The server
 
-`src/server/`, about 3,800 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
+`src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
 `xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
-`touchpad.c`), one `wl_output` 4, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
+`touchpad.c`), one `wl_output` 4, `wp_presentation`, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
@@ -52,6 +52,8 @@ take the panel right back.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
   gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
   small layer of its own.
+- Shown that way, at most three of a client's buffers are out at once: the one on the panel, and two that the panel
+  has not given back yet (`MAX_LEAVING`). A client that has four, as wlroots and Mesa do, keeps one to draw into.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
   which root borrows with `pidfd_getfd()`.
