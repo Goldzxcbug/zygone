@@ -23,7 +23,7 @@ struct finger {
 struct touch_device {
   struct server *server;
   struct wl_event_source *source;
-  int max_x, max_y, slot;
+  int fd, max_x, max_y, slot;
   bool dropped; /* the kernel lost events, ignore the rest of this packet */
   struct finger fingers[MAX_FINGERS];
 };
@@ -134,16 +134,48 @@ static void lift_all(struct touch_device *device) {
   end_packet(device);
 }
 
-static void handle(struct touch_device *device,
-                   const struct input_event *event) {
+/* The kernel only tells what changes: a slot when it is another one than
+ * before, a position when it moved. So whoever missed events has to ask where
+ * things are. Fingers that are down now stay unknown until they are lifted. */
+static void ask_device(struct touch_device *device) {
+  struct {
+    uint32_t code;
+    int values[MAX_FINGERS];
+  } x = {.code = ABS_MT_POSITION_X}, y = {.code = ABS_MT_POSITION_Y};
+  struct input_absinfo slot;
+  if (ioctl(device->fd, EVIOCGABS(ABS_MT_SLOT), &slot) == 0)
+    device->slot = slot.value;
+  const bool has_x = ioctl(device->fd, EVIOCGMTSLOTS(sizeof(x)), &x) >= 0,
+             has_y = ioctl(device->fd, EVIOCGMTSLOTS(sizeof(y)), &y) >= 0;
+  for (int i = 0; i < MAX_FINGERS; i++) {
+    struct finger *finger = &device->fingers[i];
+    finger->id = -1;
+    finger->changed = false;
+    if (has_x)
+      finger->x = x.values[i];
+    if (has_y)
+      finger->y = y.values[i];
+  }
+}
+
+/* send is false while the panel is off. What the touchscreen says then is
+ * still followed, or the first touch after it would be put into the wrong
+ * slot. */
+static void handle(struct touch_device *device, const struct input_event *event,
+                   bool send) {
   if (event->type == EV_SYN && event->code == SYN_DROPPED) {
     device->dropped = true;
     lift_all(device);
     return;
   }
   if (event->type == EV_SYN && event->code == SYN_REPORT) {
-    if (!device->dropped)
+    if (device->dropped)
+      ask_device(device);
+    else if (send)
       end_packet(device);
+    else /* a finger that rests on the dark panel is no touch when it wakes */
+      for (int i = 0; i < MAX_FINGERS; i++)
+        device->fingers[i].changed = false, device->fingers[i].id = -1;
     device->dropped = false;
     return;
   }
@@ -192,8 +224,7 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
     return 0;
   }
   for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    if (device->server->shown)
-      handle(device, &events[i]);
+    handle(device, &events[i], device->server->shown);
   return 0;
 }
 
@@ -309,22 +340,9 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y) {
     free(device);
     return false;
   }
-  *device =
-      (struct touch_device){.server = server, .max_x = max_x, .max_y = max_y};
-  /* The kernel only tells what changes, and a finger can come down where the
-   * last one was. */
-  struct {
-    uint32_t code;
-    int values[MAX_FINGERS];
-  } x = {.code = ABS_MT_POSITION_X}, y = {.code = ABS_MT_POSITION_Y};
-  struct input_absinfo slot = {0};
-  ioctl(fd, EVIOCGMTSLOTS(sizeof(x)), &x);
-  ioctl(fd, EVIOCGMTSLOTS(sizeof(y)), &y);
-  ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &slot);
-  device->slot = slot.value;
-  for (int i = 0; i < MAX_FINGERS; i++)
-    device->fingers[i] =
-        (struct finger){.id = -1, .x = x.values[i], .y = y.values[i]};
+  *device = (struct touch_device){
+      .server = server, .fd = fd, .max_x = max_x, .max_y = max_y};
+  ask_device(device); /* a finger can come down where the last one was */
   device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
                                         touch_ready, device);
   if (!device->source) {
