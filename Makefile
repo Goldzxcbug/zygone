@@ -8,6 +8,7 @@ ANDROID_HOME ?= $(HOME)/Android/Sdk
 NDK ?= $(lastword $(sort $(wildcard $(ANDROID_HOME)/ndk/*)))
 NDK_BIN := $(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
 MUSL_CC ?= $(firstword $(shell command -v aarch64-linux-musl-gcc) $(HOME)/toolchains/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc)
+MUSL_CC32 ?= $(firstword $(shell command -v arm-linux-musleabihf-gcc) $(HOME)/toolchains/arm-linux-musleabihf-cross/bin/arm-linux-musleabihf-gcc)
 # ZG_VERSION in zygone.h is the one place the version lives; `make bump` rewrites it
 VERSION := $(shell sed -n 's/^\#define ZG_VERSION "\(.*\)"/\1/p' src/include/zygone.h)
 
@@ -15,17 +16,21 @@ WARN := -Wall -Wextra -Werror
 CFLAGS ?= -O2 -g
 
 # Where each part runs. host: this machine, for the tests. static64: the zygone program, the same
-# file on the phone and in the guest. android64 and android32: the library app_process loads.
-PLATFORMS := host static64 android64 android32
+# file on the phone and in the guest. static32: the same for a phone whose kernel is 32-bit ARM.
+# android64 and android32: the library app_process loads.
+PLATFORMS := host static64 static32 android64 android32
 CC_host := cc
 CC_static64 := $(MUSL_CC)
+CC_static32 := $(MUSL_CC32)
 CC_android64 := $(NDK_BIN)/aarch64-linux-android30-clang
 CC_android32 := $(NDK_BIN)/armv7a-linux-androideabi30-clang
 TRIPLET_static64 := aarch64-linux-musl
+TRIPLET_static32 := arm-linux-musleabihf
 TRIPLET_android64 := aarch64-linux-android
 TRIPLET_android32 := armv7a-linux-androideabi
 AR_host := ar
 AR_static64 := $(patsubst %gcc,%ar,$(MUSL_CC))
+AR_static32 := $(patsubst %gcc,%ar,$(MUSL_CC32))
 AR_android64 := $(NDK_BIN)/llvm-ar
 AR_android32 := $(NDK_BIN)/llvm-ar
 PIC_android64 := -fPIC
@@ -35,6 +40,8 @@ FLAGS_android32 = $(PIC_android32)
 # What payload.c packs in
 FLAGS_static64 = -DZG_JAR='"$(OUT)/zygone.jar"' -DZG_LIB64='"$(OUT)/android64/libzygone.so"' \
 	-DZG_LIB32='"$(OUT)/android32/libzygone.so"'
+# Both libraries here too: a 64-bit kernel runs this program as well, under a 64-bit Android
+FLAGS_static32 = $(FLAGS_static64)
 
 WAYLAND := external/wayland
 WAYLAND_VERSION := $(shell sed -n "s/^\tversion: '\(.*\)',/\1/p" $(WAYLAND)/meson.build)
@@ -60,6 +67,8 @@ all: zygone
 help:
 	@echo "Zygone v$(VERSION)"
 	@echo "make          build output/zygone, the one file for the phone"
+	@echo "make armhf    build output/zygone-armhf, for a phone with a 32-bit ARM kernel"
+	@echo "make all-tarball   both, as output/zygone-v$(VERSION)-COMMIT.tar.gz"
 	@echo "make host     build the tests for this machine"
 	@echo "make check    build and run the tests"
 	@echo "make check-asan   the same with the sanitizers"
@@ -158,13 +167,26 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
 	src/android/screen.c src/android/takeover.c src/input/input.c src/session/session.c src/clawd/clawd.c
 
-$(call our,static64,src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
-$(OUT)/zygone: $(call our,static64,$(ZYGONE_SRCS)) $(call ext,static64,$(CLIENT_LIB))
-	$(CC_static64) $(CFLAGS) -static $^ $(OUT)/static64/libffi.a -lm -o $@
-	$(patsubst %gcc,%strip,$(CC_static64)) $@
+define zygone
+$(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
+$(2): $(call our,$(1),$(ZYGONE_SRCS)) $(call ext,$(1),$(CLIENT_LIB))
+	$(CC_$(1)) $(CFLAGS) -static $$^ $(OUT)/$(1)/libffi.a -lm -o $$@
+	$(patsubst %gcc,%strip,$(CC_$(1))) $$@
+endef
+$(eval $(call zygone,static64,$(OUT)/zygone))
+$(eval $(call zygone,static32,$(OUT)/zygone-armhf))
 
-.PHONY: zygone
+.PHONY: zygone armhf all-tarball
 zygone: $(OUT)/zygone
+armhf: $(OUT)/zygone-armhf
+
+# One folder per architecture, each with a file named zygone, as Droidspaces releases its own
+TARBALL := zygone-v$(VERSION)
+all-tarball: zygone armhf
+	rm -rf $(OUT)/$(TARBALL) && mkdir -p $(OUT)/$(TARBALL)/aarch64 $(OUT)/$(TARBALL)/armhf
+	cp $(OUT)/zygone $(OUT)/$(TARBALL)/aarch64/zygone
+	cp $(OUT)/zygone-armhf $(OUT)/$(TARBALL)/armhf/zygone
+	tar -czf $(OUT)/$(TARBALL)-$(shell git rev-parse --short HEAD).tar.gz -C $(OUT) $(TARBALL)
 
 # Tests, on this machine
 
