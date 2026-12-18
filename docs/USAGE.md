@@ -72,7 +72,8 @@ Reads only. Each line is `ok`, `FAIL`, or plain information.
 | `app_process` | `/system/bin/app_process` is there. Zygone's screen process runs in it. |
 
 The lines without `ok` or `FAIL` are information: `phone` is the model, `kernel side` is `DRM` or
-`framebuffer`, `backlight` names how the backlight is set, and `Droidspaces` says whether it is installed in
+`framebuffer`, `backlight` names how the backlight is set, `GPU floor` is the node that holds the GPU's clock up while the
+guest is in use (see [Architecture](ARCHITECTURE.md#the-gpus-clock)), and `Droidspaces` says whether it is installed in
 `/data/local/Droidspaces`.
 
 ## start

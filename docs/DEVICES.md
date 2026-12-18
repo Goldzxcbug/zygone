@@ -58,6 +58,17 @@ At 90 Hz the GPU sets the pace. KWin waits for the GPU to finish a picture befor
 keeps the GPU at its lowest clock at about 60 percent load. From KWin starting a picture to its light: 23 ms, in one
 run.
 
+Galaxy A16, 19 December 2026, the same drag on Plasma 6.3.6 drawn by PanVK and Zink, Android's UI on:
+
+| GPU clock | Frames a second | One refresh apart |
+|---|---|---|
+| MediaTek's governor alone, 390 to 570 MHz | 52 and 54 | not measured |
+| fixed at 1,072 MHz by hand | 87 and 85 | not measured |
+| Zygone's floor | 84.5 and 86.2 | 93 and 96 percent |
+
+With `--takeover`, Plasma Mobile's home screen dragged in a circle under Zygone's floor: 88.9 fps, 99 percent one
+refresh apart. The floor read the old value again within a second of the finger lifting, and after the visit ended.
+
 A table here before said 17.5 and 69 to 78 fps. Those were measured wrongly, see `findings.md`.
 
 ## Copied pictures

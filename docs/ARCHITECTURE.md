@@ -74,6 +74,28 @@ take the panel right back.
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,
 `tests/fake_panel.c` is a file.
 
+## The GPU's clock
+
+A phone's GPU governor goes by load. A desktop whose frame takes a little more than one refresh misses it and
+waits for the next, so a slow GPU is only about 60 percent busy, and the governor keeps it slow. Android does not
+leave its own apps to that while someone uses the phone: a touch makes `InputDispatcher` ask the power HAL for
+`setBoost(INTERACTION)` every 100 ms, which many vendors turn into a floor under the GPU's and the CPU's clocks, and
+MediaTek's libgui reports each app frame to its GED governor. Neither reaches a guest. Zygone holds the
+touchscreen, and a guest's frames never pass through libgui.
+
+So the screen process says when the guest is in use, a frame or a touch, at most every 100 ms (`active()` in
+`android.c`). On a touch it sends the same `setBoost(INTERACTION)` (`Power.java`). `zygone`, which is root, puts a
+floor under the GPU's clock in the node the vendor's own boost uses, and writes back what was there 250 ms after the
+guest went still or the visit ended (`floor.c`). `zygone check` names the node.
+
+| SoC | Node | Floor |
+|---|---|---|
+| MediaTek | `/sys/kernel/ged/hal/custom_boost_gpu_freq` | `0`, the fastest step |
+| Qualcomm | `/sys/class/kgsl/kgsl-3d0/min_clock_mhz` | `max_clock_mhz` |
+| Exynos | `/sys/kernel/gpu/gpu_min_clock` | `gpu_max_clock` |
+
+The floor is the top clock. A lower one would cost less power, and has not been measured.
+
 ## Why not
 
 - **Raw DRM or a framebuffer.** Every vendor's driver is different, and Zygone would own the differences.
