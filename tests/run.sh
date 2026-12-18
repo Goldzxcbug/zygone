@@ -23,6 +23,8 @@ frames() { # LEAST MOST: how many the panel got in all
     [ "${n:-0}" -ge "$1" ] && [ "${n:-0}" -le "$2" ]
 }
 
+check "the GPU's clock is held up and given back as it was" "$BIN/floor"
+
 server
 check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H

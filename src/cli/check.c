@@ -64,6 +64,8 @@ int check(void) {
   info("backlight",
        lights ? "lights HAL (AIDL)"
               : "SurfaceFlinger or lights HAL (HIDL), not tested yet");
+  const char *floor = floor_found("");
+  info("GPU floor", floor ? floor : "none known here, only the touch boost");
   info("Droidspaces",
        access("/data/local/Droidspaces/bin/droidspaces", X_OK) == 0
            ? "installed"

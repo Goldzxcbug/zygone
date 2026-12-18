@@ -698,6 +698,8 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
 }
 
 void scene_presented(struct server *server, bool zero_copy) {
+  if (server->events.active)
+    server->events.active(server->events.data, false);
   int count;
   const struct placed *placed = scene(server, &count, NULL);
   for (int i = 0; i < count; i++)

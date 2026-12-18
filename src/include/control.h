@@ -14,8 +14,13 @@
  */
 enum screen_type {
   SCREEN_PICTURE,
-  SCREEN_GPU, /* this guest program draws with the GPU */
+  SCREEN_GPU,    /* this guest program draws with the GPU */
+  SCREEN_ACTIVE, /* a frame or a touch, at most every ACTIVE_MS */
 };
+
+/* InputDispatcher pokes the power HAL no more often for Android's own touches.
+ */
+#define ACTIVE_MS 100
 
 struct screen_message {
   int32_t type;

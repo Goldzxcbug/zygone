@@ -14,6 +14,9 @@ struct server_events {
   /* A client draws with the GPU. Answer with server_add_gpu() if its driver
    * puts no fences on buffers. May be NULL. */
   void (*gpu_user)(void *data, int pid);
+  /* The guest is in use: a frame reached the panel, or a finger touched it.
+   * Often, every frame. May be NULL. */
+  void (*active)(void *data, bool touch);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */

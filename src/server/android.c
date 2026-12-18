@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
@@ -29,7 +30,8 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show, power, volume;
+  jmethodID show, power, volume, touched;
+  long long active_at, touched_at; /* ms */
 };
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
@@ -70,6 +72,33 @@ static void gpu_user(void *data, int pid) {
   const struct screen *screen = data;
   const struct screen_message message = {.type = SCREEN_GPU, .pid = pid};
   send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
+}
+
+static long long now_ms(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
+
+/* zygone holds the GPU's clock up while these come. Android's own boosts never
+ * see the guest. */
+static void active(void *data, bool touch) {
+  struct screen *screen = data;
+  const long long now = now_ms();
+  if (now - screen->active_at >= ACTIVE_MS) {
+    screen->active_at = now;
+    const struct screen_message message = {.type = SCREEN_ACTIVE};
+    send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
+  }
+  if (touch && now - screen->touched_at >= ACTIVE_MS) {
+    screen->touched_at = now;
+    (*screen->env)
+        ->CallStaticVoidMethod(screen->env, screen->java, screen->touched);
+    if ((*screen->env)->ExceptionCheck(screen->env)) { /* Power catches all */
+      (*screen->env)->ExceptionDescribe(screen->env);
+      (*screen->env)->ExceptionClear(screen->env);
+    }
+  }
 }
 
 /* Calls one of Screen's static methods. Without it nobody could see the panel,
@@ -210,8 +239,10 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
       .volume = (*env)->GetStaticMethodID(env, java, "volume", "(I)V"),
+      .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
   };
   if (!screen.window || !screen.show || !screen.power || !screen.volume ||
+      !screen.touched ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
@@ -223,6 +254,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   screen.server = server_create(listen_fd, &screen.panel,
                                 &(struct server_events){.picture = picture,
                                                         .gpu_user = gpu_user,
+                                                        .active = active,
                                                         .data = &screen,
                                                         .empty_ms = empty_ms});
   if (!screen.server)

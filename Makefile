@@ -166,7 +166,7 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 # The zygone program, with the phone's side packed into it
 
 ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
-	src/android/screen.c src/android/takeover.c src/input/input.c src/session/session.c src/clawd/clawd.c
+	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/clawd/clawd.c
 
 define zygone
 $(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
@@ -202,8 +202,11 @@ $(OUT)/host/hostile: $(call our,host,tests/hostile.c) $(call ext,host,$(CLIENT_L
 $(OUT)/host/scaled: $(call our,host,tests/scaled.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
+$(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
+	$(CC_host) $(CFLAGS) $^ -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled floor)
 
 check: host
 	tests/run.sh $(OUT)/host

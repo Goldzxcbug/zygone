@@ -79,6 +79,12 @@ int take_over(const char *container);
 void give_back(void);
 void takeover_tick(void); /* call every couple of seconds in between */
 
+/* android/floor.c: holds the GPU at its top clock while the guest is in use,
+ * as Android's own touch boosts do. root is "" on a phone. */
+const char *floor_found(const char *root); /* its node, NULL if none */
+void floor_hold(const char *root);         /* again every time; cheap */
+void floor_release(const char *root);      /* what was there before */
+
 /* input/input.c */
 #define MAX_KEYS 8
 #define MAX_DEVICES 16

@@ -1,0 +1,95 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* GPU governors judge by load, and a desktop that just misses each refresh
+ * loads a slow GPU about 60 %: enough for them to stay slow. Android does not
+ * wait for them while someone uses the phone. Its touch boosts put a floor
+ * under the clock, and MediaTek's libgui reports each app frame to GED. Neither
+ * reaches a guest's desktop, so zygone puts the floor there itself, in the
+ * node the vendor's own boost uses, and takes it away when the guest is still.
+ */
+#include "zygone.h"
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+/* Only nodes seen working on a phone. top is the value, or the node that has
+ * it. */
+static const struct {
+  const char *node, *top;
+} floors[] = {
+    /* MediaTek GED: an OPP index, 0 is the fastest. The limiter FPSGO uses,
+     * under thermal's. */
+    {"/sys/kernel/ged/hal/custom_boost_gpu_freq", "0"},
+    {"/sys/class/kgsl/kgsl-3d0/min_clock_mhz",
+     "/sys/class/kgsl/kgsl-3d0/max_clock_mhz"}, /* Qualcomm */
+    {"/sys/kernel/gpu/gpu_min_clock",
+     "/sys/kernel/gpu/gpu_max_clock"}, /* Exynos */
+};
+
+static int held = -1; /* in floors[] */
+static char before[32];
+
+static bool get(const char *root, const char *node, char *value, size_t size) {
+  char path[256];
+  snprintf(path, sizeof(path), "%s%s", root, node);
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return false;
+  const ssize_t got = read(fd, value, size - 1);
+  close(fd);
+  if (got <= 0)
+    return false;
+  value[got] = '\0';
+  value[strcspn(value, "\n")] = '\0';
+  return true;
+}
+
+static bool set(const char *root, const char *node, const char *value) {
+  char path[256];
+  snprintf(path, sizeof(path), "%s%s", root, node);
+  const int fd = open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
+  if (fd < 0)
+    return false;
+  const bool done = write(fd, value, strlen(value)) == (ssize_t)strlen(value);
+  close(fd);
+  return done;
+}
+
+const char *floor_found(const char *root) {
+  char value[32];
+  for (size_t i = 0; i < sizeof(floors) / sizeof(floors[0]); i++)
+    if (get(root, floors[i].node, value, sizeof(value)))
+      return floors[i].node;
+  return NULL;
+}
+
+void floor_hold(const char *root) {
+  static bool warned;
+  for (size_t i = 0; held < 0 && i < sizeof(floors) / sizeof(floors[0]); i++)
+    if (get(root, floors[i].node, before, sizeof(before)))
+      held = (int)i;
+  if (held < 0)
+    return;
+  /* Written every time: the vendor's own boosts write the same node.
+   * shortcut: the top clock, a lower floor would save power; tune it once
+   * measured on more phones. */
+  char top[32];
+  const char *value = floors[held].top;
+  if (value[0] == '/')
+    value = get(root, value, top, sizeof(top)) ? top : NULL;
+  if ((!value || !set(root, floors[held].node, value)) && !warned) {
+    warned = true;
+    fprintf(stderr, "could not hold the GPU's clock up in %s\n",
+            floors[held].node);
+  }
+}
+
+void floor_release(const char *root) {
+  if (held < 0)
+    return;
+  set(root, floors[held].node, before);
+  held = -1;
+}

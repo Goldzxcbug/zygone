@@ -40,6 +40,9 @@
 /* How long Volume Down is held to leave a takeover. A short press there is for
  * the volume. */
 #define HOLD_MS 5000
+/* The GPU's floor goes when the screen has said nothing for this long: two of
+ * its messages missed. */
+#define FLOOR_MS (ACTIVE_MS * 5 / 2)
 
 /* How long a container has from its start to its first window. */
 #define BOOT_SECONDS 90
@@ -176,7 +179,8 @@ static enum end visit(const struct session *session,
   }
   struct input input = {.touch = -1, .watch = -1};
   bool asleep = false;
-  long long held_since = 0; /* Volume Down, 0 when it is up */
+  long long held_since = 0;  /* Volume Down, 0 when it is up */
+  long long floor_until = 0; /* the GPU's floor, 0 when it is not held */
   int backlight = -1;
   bool ours = booted != NULL;
   enum end end = END_GUEST;
@@ -187,12 +191,20 @@ static enum end visit(const struct session *session,
                                        {.fd = input.watch, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
       fds[3 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
-    const long long left = held_since + HOLD_MS - now_ms();
-    const int wait = !held_since || left > 2000 ? 2000
-                     : left > 0                 ? (int)left
-                                                : 0;
-    if (poll(fds, (nfds_t)(3 + input.key_count), wait) < 0 && errno != EINTR)
+    const long long now = now_ms();
+    long long wait = 2000;
+    if (held_since && held_since + HOLD_MS - now < wait)
+      wait = held_since + HOLD_MS - now;
+    if (floor_until && floor_until - now < wait)
+      wait = floor_until - now;
+    if (poll(fds, (nfds_t)(3 + input.key_count), wait > 0 ? (int)wait : 0) <
+            0 &&
+        errno != EINTR)
       break;
+    if (floor_until && now_ms() >= floor_until) {
+      floor_release("");
+      floor_until = 0;
+    }
     if (ours)
       takeover_tick();
     if (init > 0 && kill(init, 0) < 0) {
@@ -250,6 +262,11 @@ static enum end visit(const struct session *session,
       send_gpu(session, pair[0], message.pid);
       continue;
     }
+    if (message.type == SCREEN_ACTIVE) {
+      floor_hold("");
+      floor_until = now_ms() + FLOOR_MS;
+      continue;
+    }
     struct control_message show = {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     if (session->takeover && !ours && takeover_allowed()) {
@@ -272,6 +289,7 @@ static enum end visit(const struct session *session,
     if (input.watch >= 0)
       send_devices(pair[0], &input);
   }
+  floor_release("");
   if (asleep) {
     power(pair[0], true, backlight); /* or the way back would not be seen */
     usleep(500000);

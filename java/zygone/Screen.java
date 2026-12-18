@@ -86,6 +86,11 @@ public final class Screen {
         }
     }
 
+    /** Called by serve() at most every 100 ms while a finger is on the guest. */
+    private static void touched() {
+        Power.interaction();
+    }
+
     /** Android gets no touches while the guest is shown, and would turn the panel off. */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {

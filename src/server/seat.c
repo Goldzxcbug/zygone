@@ -91,6 +91,8 @@ static void finger_up(struct server *server, struct finger *finger, int index) {
 
 static void end_packet(struct touch_device *device) {
   struct server *server = device->server;
+  if (server->events.active)
+    server->events.active(server->events.data, true);
   struct wl_resource *touch;
   struct wl_client *clients[MAX_FINGERS] = {0};
   const bool pad = server->pad.on;
