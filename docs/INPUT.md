@@ -1,0 +1,70 @@
+# Touch, mouse and keyboard
+
+How fingers, a mouse, a keyboard and the phone's own keys reach a desktop. All of it works with and without
+`--takeover`. The commands are in the [command line reference](USAGE.md).
+
+A desktop that runs inside Zygone cannot read a mouse or a keyboard itself. It only hears what Zygone tells
+it over the Wayland socket, so the settings on this page are Zygone's, not the desktop's.
+
+## Touch
+
+The touchscreen belongs to the desktop for as long as it is shown, and Android gets no touches. A desktop
+made for fingers, such as Plasma Mobile or Phosh, needs nothing more.
+
+Plain touch has no mouse buttons. A desktop made for a mouse has buttons too small for a finger, and XFCE
+opens no menu for a finger that is held on its desktop. For that there is touchpad mode.
+
+## The touchscreen as a touchpad
+
+On the phone, as root:
+
+```
+zygone touchpad on     # or off. At once, and from now on
+```
+
+Or tap the screen with three fingers. That goes to plain touch and back for this visit, and it is the way
+during a takeover, where there is no Android shell to type in. An on-screen keyboard wants plain touch.
+
+| Fingers | What they do |
+|---|---|
+| One, moving | the mouse, at the speed below |
+| One, tap | left click |
+| Two, tap | right click |
+| Two, moving | scroll: what is under them goes with them |
+| A tap, and a touch right after it | holds the left button until it lifts, to drag or select. Lifted at once: a double click |
+
+A tap is a touch shorter than 200 ms that slides less than 2 mm. "Right after" is within 300 ms.
+
+## The mouse's speed
+
+A desktop cannot set it: it only hears where the pointer is, and Zygone decides that. On the phone, as root:
+
+```
+zygone mouse 60        # percent, at once, and from now on
+```
+
+The number goes from 10 to 1000 and is 150 until you set it. It is the speed of a plugged-in mouse and of
+one finger in touchpad mode.
+
+`zygone mouse` on a running visit also tells it the kept touchpad setting again, so it can undo a
+three-finger tap.
+
+## A USB mouse or keyboard
+
+Plug it in, before or while the desktop runs. Zygone takes it for the desktop until the visit ends. The
+keyboard's layout is always US. A desktop can set its own layout on top of that.
+
+## The phone's own keys
+
+| Key | Android's UI on | During `--takeover` |
+|---|---|---|
+| Volume Down | ends the visit | quieter. Held for 5 seconds: ends the visit, and Android comes back |
+| Volume Up | Android's own volume | louder |
+| Power | Android's own | turns the screen off and on |
+
+Zygone does not take the touchscreen on a phone without a Volume Down key, because there would be no way to
+get it back.
+
+---
+
+Previous: [Desktops](DESKTOPS.md) | Next: [Sound](SOUND.md)

@@ -1,28 +1,43 @@
-# The phone as a Linux computer: `--takeover`
+# Takeover: the phone as a Linux computer
+
+With `--takeover`, Android goes away, the container boots, and its desktop has the screen, the touchscreen
+and the network. Android comes back after it. Read [Getting started](INSTALL.md) first, and get a desktop
+running with Android's UI on before you try this.
 
 ```
 zygone start -t -n "Debian 13"
 ```
 
-Android goes away, the container boots, and its desktop has the screen, the touchscreen and the network.
-Every open app closes. There are no calls, notifications or mobile data until Android is back.
+> [!WARNING]
+> Every open app closes. There are no calls, notifications or mobile data until Android is back.
 
-| Going in | Coming out |
-|---|---|
-| 1. The container stops, if it runs | 1. The desktop ends, or Volume Down is held for 5 seconds |
-| 2. Android's UI and `netd` stop | 2. The container stops |
-| 3. Android's firewall and routing rules are emptied | 3. What it left in the network is emptied |
-| 4. The container boots | 4. `netd` and Android start, and make their rules again |
-| 5. Clawd waits until its first window | |
+## What happens
 
-The floor under Clawd is the time that is left. Clawd waits 90 seconds for a window. Then the panel is
-empty for 10 more, the container is stopped, and Android comes back: 107 seconds after the start in a test. After the last window closes, a desktop has 10 seconds to show a new one. If `zygone` itself
-dies, its watcher does the whole right column.
+Going in:
+
+1. The container stops, if it runs.
+2. Android's UI and `netd`, Android's network service, stop.
+3. Android's firewall and routing rules are emptied.
+4. The container boots.
+5. Clawd waits on the screen until the container's first window.
+
+Coming out:
+
+1. The desktop ends, or Volume Down is held for 5 seconds.
+2. The container stops.
+3. What it left in the network is emptied.
+4. `netd` and Android start, and make their rules again.
+
+Clawd's screen names the container and says "Hold Volume Down: Android". The floor under Clawd is the time
+that is left. Clawd waits 90 seconds for a window. Then the screen is empty for 10 more, the container is
+stopped, and Android comes back: 107 seconds after the start in a test. After the last window closes, a
+desktop has 10 seconds to show a new one.
 
 ## What the container needs
 
-- **Host networking,** and no user namespace. It runs the Wi-Fi itself, for example with NetworkManager. Trust
-  it: its root can change the phone's whole network.
+- **Host networking,** and no user namespace. It runs the Wi-Fi itself, for example with NetworkManager.
+  Trust it: its root can change the phone's whole network. Without host networking `zygone` warns that
+  nothing joins a network while Android is gone.
 - **A desktop that starts at boot,** once `/run/zygone/wayland-0` is there.
 - **Network programs that stay off while Android is up.** NetworkManager and Android would fight over the
   Wi-Fi. This check tells them apart:
@@ -33,51 +48,49 @@ dies, its watcher does the whole right column.
 ExecCondition=/bin/sh -c "! ip rule | grep -q '^32000:.*unreachable'"
 ```
 
-## The mouse
+## Keys, touch and sound
 
-A desktop cannot set its speed: it only hears where the pointer is, and Zygone decides that. On the phone, as root:
+Volume Up is louder, a short press of Volume Down is quieter, and the power key turns the screen off and on.
+There is no Android shell to type in, so a tap with three fingers switches the touchscreen to a touchpad and
+back. See [Touch, mouse and keyboard](INPUT.md) and [Sound](SOUND.md).
+
+## How Android comes back when something breaks
+
+Tried on the Galaxy A16 on 18 December 2026:
+
+- **`zygone` dies.** A watcher process outlives it and does every step of coming out. With `zygone` killed,
+  Android was starting 5 seconds later.
+- **The screen process dies.** `zygone` brings Android back itself. It was starting 4 seconds later.
+- **The container shows no desktop.** Clawd leaves after 90 seconds, as above.
+- **The container stops under a running desktop.** The screen waits 10 seconds, and Android starts.
+- **You log out of the desktop.** Logging out of XFCE ended Xwayland, then the container, and Android came
+  back.
+
+Wi-Fi goes down within two seconds of Android's UI ending. After the return Android joins it again by
+itself, about 25 seconds after it starts, and up to 50 seconds later in one test.
+
+## What keeps Android from taking this for a broken phone
+
+Android has a guard named RescueParty. It counts starts of its main process, five in ten minutes, and answers
+with a reboot. Its last step is a factory reset. A second guard rolls back the phone's system updates when a
+system service has crashed five times.
+
+- Zygone refuses a takeover when RescueParty has already acted on this phone, and says to reboot first.
+- On the way back Zygone sets the count of starts to 0, because this start is not a crash.
+- While Android is gone, a stand-in answers for two of its services, so that nobody waits for them. Without
+  it the sound service crashed, and the Galaxy S10 drew 3 frames in 14 seconds.
+
+Both guards acted on the Galaxy A16 while Zygone was being written, before these steps were there: a reboot
+on 17 December 2026, and a rollback of about 30 Google Play system modules on 18 December 2026.
+
+## A chroot
+
+A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture:
 
 ```
-zygone mouse 60        # percent, at once, and from now on
+zygone start -t --root /data/debian
 ```
 
-## The touchscreen as a touchpad
+---
 
-A desktop made for a mouse has buttons too small for a finger. On the phone, as root:
-
-```
-zygone touchpad on     # or off. At once, and from now on
-```
-
-Or tap the screen with three fingers, which goes to plain touch and back for this visit. An on-screen keyboard
-wants plain touch.
-
-| Fingers | What they do |
-|---|---|
-| One, moving | the mouse, at the speed above |
-| One, tap | left click |
-| Two, tap | right click |
-| Two, moving | scroll: what is under them goes with them |
-| A tap, and a touch right after it | holds the left button until it lifts, to drag or select. Lifted at once: a double click |
-
-`zygone mouse` on a running visit also tells it the kept touchpad setting again, so it can undo a three-finger tap.
-
-## Sound
-
-`/run/zygone/speaker` is a pipe. What is written into it comes out of the phone: 48000 Hz, stereo, signed 16 bit,
-little endian. It is there without `--takeover` too. For PulseAudio:
-
-```
-# /etc/pulse/default.pa.d/zygone.pa
-.ifexists /run/zygone/speaker
-load-module module-pipe-sink file=/run/zygone/speaker sink_name=phone format=s16le rate=48000 channels=2
-set-default-sink phone
-.endif
-```
-
-PulseAudio does not start by itself for root. The volume keys change how loud the phone is, like in Android.
-
-Plasma's volume applet says "No output or input devices found" with this: a pipe is a virtual device to it, and it
-hides those. "Show virtual devices" in the applet's menu brings the phone back. Sound plays either way.
-
-A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture.
+Previous: [Sound](SOUND.md) | Next: [Command line reference](USAGE.md)

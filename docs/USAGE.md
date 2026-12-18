@@ -1,0 +1,191 @@
+# Command line reference
+
+Every command and option of `zygone`. For a first run, read [Getting started](INSTALL.md) instead.
+
+`zygone` is one file. This page writes `zygone` for wherever you put it, for example
+`/data/local/tmp/zygone`. Every command but `help` needs root on the phone.
+
+```
+zygone check                    can this phone do it? changes nothing
+zygone start -n NAME            for a running Droidspaces container
+zygone start -t -n NAME         Android stops, NAME boots, and back after it
+zygone start --root DIR         for a chroot or any other root folder
+zygone clawd [-n NAME] [SECS]   shows Clawd, from inside NAME if given
+zygone mouse PERCENT            its speed, 10 to 1000, 150 at first
+zygone touchpad on|off          the touchscreen moves the mouse. Or tap it
+                                with three fingers
+zygone stop | status | help
+```
+
+| Option | Meaning |
+|---|---|
+| `-n NAME`, `--name NAME` | A Droidspaces container, by its name. |
+| `-r DIR`, `--root DIR` | A chroot, or any folder that is a system's root. Not together with `-n`. |
+| `-t`, `--takeover` | Stop Android's UI while the guest is shown. Open apps close. |
+| `-f`, `--foreground` | Do not go to the background. |
+| `-h`, `--help` | The same as `zygone help`. |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| [`check`](#check) | Tells whether this phone can do it. |
+| [`start`](#start) | Puts the socket into a guest and waits for a desktop. |
+| [`clawd`](#clawd) | Shows Zygone's own test program. |
+| [`mouse`](#mouse) | Sets the mouse's speed. |
+| [`touchpad`](#touchpad) | Makes the touchscreen a touchpad, or a touchscreen again. |
+| [`stop`](#stop) | Ends a running `zygone`. |
+| [`status`](#status) | Tells whether one runs. |
+| `help` | Prints the text above. `zygone` with no command does the same. |
+
+## How it works
+
+- **The guest** is the Linux system that gets the screen: a Droidspaces container (`-n`) or a root folder
+  (`--root`).
+- **The socket** is `/run/zygone/wayland-0` inside the guest. A Wayland program that connects to it is shown
+  on the phone's screen.
+- **A visit** begins with the first picture of a program in the guest. The phone's screen and touchscreen
+  are the guest's from then on.
+- **A visit ends** when no window has been there for 2 seconds, on Volume Down, or on `zygone stop`. The
+  screen and the touchscreen go back to Android. During a takeover Volume Down has to be held for 5 seconds,
+  and in a container that `--takeover` booted a desktop has 10 seconds without a window.
+- **After Volume Down** nobody can connect for 5 seconds, so a desktop that restarts itself does not take the
+  screen right back.
+- **One `zygone` runs at a time.** A second `start` or `clawd` says `zygone is already running, see 'zygone
+  status'`.
+
+## check
+
+```
+zygone check
+```
+
+Reads only. Each line is `ok`, `FAIL`, or plain information.
+
+| Line | `ok` means |
+|---|---|
+| `Android` | Android 10 (API 29) or newer. |
+| `display` | SurfaceFlinger, Android's screen service, runs. |
+| `screen` | The screen's size and refresh rate could be read. |
+| `touch` | There is a touchscreen, and a Volume Down key to get it back with. |
+| `app_process` | `/system/bin/app_process` is there. Zygone's screen process runs in it. |
+
+The lines without `ok` or `FAIL` are information: `phone` is the model, `kernel side` is `DRM` or
+`framebuffer`, `backlight` names how the backlight is set, and `Droidspaces` says whether it is installed in
+`/data/local/Droidspaces`.
+
+## start
+
+```
+zygone start -n NAME          # a running Droidspaces container
+zygone start --root DIR       # a chroot or any other root folder
+zygone start -t -n NAME       # Android stops, NAME boots, and Android comes back after it
+zygone start -t --root DIR    # Android stops with the guest's first picture
+```
+
+`start` needs `-n` or `--root`. It makes the socket, the sound pipe and the `env` file in the guest, prints
+what comes next, and goes to the background. From then on its messages go to `/data/local/zygone/log`, which
+starts empty at every `start`. With `-f` it stays in the foreground and prints them.
+
+Without `-t` it waits for one visit after another until `zygone stop`. The container has to run already:
+otherwise it says `the container 'NAME' is not running`.
+
+With `-t -n` the container is stopped first if it runs, and booted again once Android is gone. `zygone` ends
+by itself after that one visit. With `-t --root` nothing is booted, and it goes on waiting. Both are on
+[Takeover](TAKEOVER.md).
+
+## clawd
+
+```
+zygone clawd              # 15 seconds
+zygone clawd 60           # 60 seconds
+zygone clawd -n NAME      # from inside the running container NAME
+zygone clawd -t           # with Android's UI stopped meanwhile
+```
+
+Clawd is an ordinary Wayland program that walks, hops and blinks. He tests the whole path without a desktop.
+With `-n` or `--root` he runs inside that guest, as a desktop would. `clawd` always stays in the foreground
+and ends with him.
+
+## mouse
+
+```
+zygone mouse 60
+```
+
+The mouse's speed in percent, from 10 to 1000. It is 150 until you set it. The number is kept, and a running
+visit gets it at once. It also sets how fast one finger moves the mouse in touchpad mode. See
+[Touch, mouse and keyboard](INPUT.md).
+
+## touchpad
+
+```
+zygone touchpad on
+zygone touchpad off
+```
+
+Whether the touchscreen moves the mouse, as a laptop's touchpad does. The choice is kept, and a running
+visit gets it at once. The gestures are on [Touch, mouse and keyboard](INPUT.md#the-touchscreen-as-a-touchpad).
+
+## stop
+
+```
+zygone stop
+```
+
+Ends the running `zygone` and waits until it is gone, for up to 60 seconds. During a takeover that brings
+Android back. It prints `stopped`, or `not running` if there was none.
+
+## status
+
+```
+zygone status
+```
+
+Prints `running, pid N, log in /data/local/zygone/log`, or `not running`.
+
+## Examples
+
+```
+zygone check                          # first, on a new phone
+zygone clawd 10                       # Clawd for 10 seconds
+zygone start -n "Debian 13"           # wait for a desktop in a running container
+zygone start -f --root /data/debian   # the same for a chroot, with the messages on the terminal
+zygone start -t -n "Debian 13"        # the phone as a Linux computer
+zygone touchpad on                    # for a desktop made for a mouse
+zygone mouse 60                       # a slower mouse
+zygone status
+zygone stop
+```
+
+## Where things are
+
+On the phone, in `/data/local/zygone`:
+
+| File | What it is |
+|---|---|
+| `log` | The messages of the last `start` that went to the background. |
+| `lock` | Held while `zygone` runs. It holds the process id. |
+| `mouse`, `touchpad` | What `zygone mouse` and `zygone touchpad` kept. |
+| `zygone.jar`, `libzygone.so` | The screen process, unpacked at each start and removed at the end. |
+| `root/` | Where Clawd's socket goes when no guest is named. |
+
+In the guest, in `/run/zygone`:
+
+| File | What it is |
+|---|---|
+| `wayland-0` | The Wayland socket. Any user of the guest may connect. |
+| `env` | A shell file that sets `WAYLAND_DISPLAY` to the socket. Use it with `. /run/zygone/env`. |
+| `speaker` | A pipe for sound. See [Sound](SOUND.md). |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done. For `status`: one runs. For `check`: no line said `FAIL`. |
+| 1 | It failed, or `zygone` is not root. For `status`: none runs. For `check`: a line said `FAIL`. |
+| 2 | The command line was wrong. The help text is printed. |
+
+---
+
+Previous: [Takeover](TAKEOVER.md) | Next: [Troubleshooting](TROUBLESHOOTING.md)

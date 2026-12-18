@@ -1,6 +1,8 @@
 # Devices
 
-Filled in from real runs only. "Seen" means on the panel by a person, "pixels" means a checked screenshot.
+What ran on which phone, and what was measured there. Filled in from real runs only. "Seen" means on the
+panel by a person, "pixels" means a checked screenshot. The settings that the desktops needed in the guest
+are on [Desktops](DESKTOPS.md).
 
 | | Galaxy A16 5G | Galaxy A01 | Galaxy S10 | Galaxy M14 |
 |---|---|---|---|---|
@@ -87,25 +89,19 @@ Galaxy A16, `--takeover`, a window of 1430x818 in a circle of 590 pixels:
 Xwayland needs more than one refresh for about one frame in eleven there, and that is what is missing to 90.
 Clawd on the same phone, Android's UI on: 85 to 88 fps either way.
 
-The guest needs a Mesa with the kgsl driver ([mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container)) and
-three variables for its desktop:
+## The guest's Mesa settings, measured
 
-```
-MESA_LOADER_DRIVER_OVERRIDE=kgsl
-MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0
-DMD_VA_BO_SYNC=0
-```
+Galaxy M14, with the Mesa and the three variables on [Desktops](DESKTOPS.md#drawing-with-the-phones-gpu).
 
-The second makes programs wait for their own GPU work before they hand a picture to the desktop. Without it KWin
-showed Firefox's old frames now and then: a frame counter went back 4 times in 400 frames, by up to 9. With it, not
-once in 2,000 after the page had loaded, for 5 percent fewer frames a second. Under XFCE the same variable
-made OpenGL programs fail, with an Xwayland that had no GPU buffers yet.
+`MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0` makes programs wait for their own GPU work before they hand a picture
+to the desktop. Without it KWin showed Firefox's old frames now and then: a frame counter went back 4 times in
+400 frames, by up to 9. With it, not once in 2,000 after the page had loaded, for 5 percent fewer frames a second.
 
-The third switches off a cache flush in that Mesa (seen in its commit 406c855703, `fd6_texture_state` calling
-`kgsl_bo_sync_to_gpu`). It is there for the fork's video bridge, which writes into a shared buffer with the CPU. With
-it on, the driver flushes a client's whole buffer twice each time the desktop draws a new picture of that client:
-3.6 ms a call on the M14, on KWin's main thread. Plasma Mobile's splash, a client that draws in 0.1 ms, 18 December
-2026, Android's UI on, 90 Hz:
+`DMD_VA_BO_SYNC=0` switches off a cache flush in that Mesa (seen in its commit 406c855703, `fd6_texture_state`
+calling `kgsl_bo_sync_to_gpu`). It is there for the fork's video bridge, which writes into a shared buffer with
+the CPU. With it on, the driver flushes a client's whole buffer twice each time the desktop draws a new picture
+of that client: 3.6 ms a call on the M14, on KWin's main thread. Plasma Mobile's splash, a client that draws in
+0.1 ms, 18 December 2026, Android's UI on, 90 Hz:
 
 | | The client's frames | KWin's time for a frame |
 |---|---|---|
@@ -115,11 +111,7 @@ it on, the driver flushes a client's whole buffer twice each time the desktop dr
 A window dragged by KWin brings no new picture from a client, so the drag numbers above never showed this. Not
 tried with the flush off: video through that bridge.
 
-Phosh there needed two things of the guest's own, 18 December 2026. wlroots drops the size Zygone offers when it
-comes before phoc has switched its output on, and stays at 1280x720, so the size is in phoc's file:
-`[output:WL-1]` with `mode = 1080x2327` and `scale = 2`. And Phosh waited 52 seconds for UPower, which that kernel
-cannot start with `PrivateUsers=yes`: a drop-in with `PrivateUsers=no` for `upower.service`, and Phosh was ready
-in 1.4 seconds.
+What Phosh needed there is on [Desktops](DESKTOPS.md#phosh).
 
 ## The guest's GPU is the guest's business
 
@@ -142,3 +134,7 @@ It also showed Clawd on the S10. See [research](research/README.md).
 
 Not tested anywhere: Android 10 and 11, phones held sideways, the older HIDL lights service, and any phone
 that is not a Samsung.
+
+---
+
+Previous: [Troubleshooting](TROUBLESHOOTING.md)
