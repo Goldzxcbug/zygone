@@ -1,0 +1,145 @@
+name: Zygone CI
+
+# Every push and pull request builds zygone for both architectures from a fresh
+# clone, runs the tests with and without the sanitizers, checks the formatting,
+# and uploads the tarball and both programs as an artifact. A v* tag, or a
+# manual run with tag_name, also publishes them as a GitHub release.
+#
+# The build runs in Debian 13 after scripts/setup-debian.sh, the same script a
+# person runs there.
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Publish a release for this tag (existing or new, must match ZG_VERSION)"
+        required: false
+        type: string
+
+permissions:
+  # Only the release job writes, and it asks for that itself
+  contents: read
+
+env:
+  # The tag being released, if any
+  TAG: ${{ inputs.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
+jobs:
+  build:
+    name: Build & test
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    steps:
+    # Without git in the image, checkout downloads a tarball with no submodules
+    - name: Install git
+      run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+
+    # All of the history: the version check below looks for the tag
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+        submodules: true
+
+    # The checkout belongs to the runner's user, not the container's root, and
+    # git refuses to read a repository someone else owns
+    - name: Trust the checkout
+      run: git config --global --add safe.directory '*'
+
+    # One version, ZG_VERSION in zygone.h. A tag must match it, so a forgotten
+    # `make bump` fails here instead of shipping. A manual run for a tag that
+    # already exists must start from that tag, or the release would carry a
+    # build of some other commit under the tag's name.
+    - name: Settle the version
+      run: |
+        VERSION=$(sed -n 's/^#define ZG_VERSION "\(.*\)"/\1/p' src/include/zygone.h)
+        if [ -n "$TAG" ]; then
+          [ "$TAG" = "v$VERSION" ] || { echo "Tag $TAG is not v$VERSION, the ZG_VERSION (run make bump NEW=x.y.z, or fix the tag)"; exit 1; }
+          TAGGED=$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}" || true)
+          [ -z "$TAGGED" ] || [ "$TAGGED" = "$(git rev-parse HEAD)" ] || { echo "Tag $TAG already exists on another commit: run this from the tag"; exit 1; }
+        fi
+
+    - name: Install the toolchains
+      run: scripts/setup-debian.sh
+
+    - name: Build both architectures
+      run: make all-tarball
+
+    - name: Test
+      run: make check
+
+    - name: Test with the sanitizers
+      run: make check-asan
+
+    - name: Check the formatting
+      run: make format && git diff --exit-code
+
+    # The tarball as Droidspaces has it, and each program as a file of its own:
+    # one file is all a phone needs
+    - name: Stage artifacts
+      run: |
+        mkdir -p dist
+        mv output/zygone-v*-*.tar.gz dist/
+        cp output/zygone dist/zygone-aarch64
+        cp output/zygone-armhf dist/zygone-armhf
+        (cd dist && sha256sum * > SHA256SUMS)
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: zygone-artifacts
+        path: dist/
+        if-no-files-found: error
+        retention-days: 14
+
+  release:
+    name: Release
+    needs: build
+    # When TAG is set: a job's if cannot read env
+    if: inputs.tag_name || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: zygone-artifacts
+        path: dist
+
+    # Every commit since the previous tag. HEAD is the commit being released,
+    # the build job made sure of it, so the previous tag is found from its parent.
+    - name: Generate Changelog
+      run: |
+        PREV=$(git describe --tags --match 'v*' --abbrev=0 HEAD^ 2>/dev/null || true)
+        echo "Previous tag: ${PREV:-none}"
+        {
+          echo "## What's Changed"
+          git log --no-merges --pretty=format:"* %s (%h)" ${PREV:+${PREV}..}HEAD
+          echo
+          echo
+          echo "---"
+          echo "**Automated Release by Zygone CI**"
+        } > dist/CHANGELOG.md
+
+    - name: Publish GitHub Release
+      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+      with:
+        tag_name: ${{ env.TAG }}
+        name: Zygone ${{ env.TAG }}
+        target_commitish: ${{ github.sha }}
+        files: |
+          dist/*.tar.gz
+          dist/zygone-aarch64
+          dist/zygone-armhf
+          dist/SHA256SUMS
+        body_path: dist/CHANGELOG.md
