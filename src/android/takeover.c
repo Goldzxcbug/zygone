@@ -119,7 +119,9 @@ static void each_link(void (*use)(const char *name)) {
 
 static void remember_link(const char *name) {
   if (state.link_count < MAX_LINKS)
-    snprintf(state.links[state.link_count], sizeof(state.links[0]), "%s", name);
+    /* A name has at most 15 letters. GCC 14 wants the cut said out loud. */
+    snprintf(state.links[state.link_count], sizeof(state.links[0]), "%.*s",
+             (int)sizeof(state.links[0]) - 1, name);
   state.link_count++;
 }
 
