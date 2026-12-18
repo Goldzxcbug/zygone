@@ -8,6 +8,8 @@ ANDROID_HOME ?= $(HOME)/Android/Sdk
 NDK ?= $(lastword $(sort $(wildcard $(ANDROID_HOME)/ndk/*)))
 NDK_BIN := $(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
 MUSL_CC ?= $(firstword $(shell command -v aarch64-linux-musl-gcc) $(HOME)/toolchains/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc)
+# ZG_VERSION in zygone.h is the one place the version lives; `make bump` rewrites it
+VERSION := $(shell sed -n 's/^\#define ZG_VERSION "\(.*\)"/\1/p' src/include/zygone.h)
 
 WARN := -Wall -Wextra -Werror
 CFLAGS ?= -O2 -g
@@ -52,15 +54,17 @@ SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-l
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
 	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c
 
-.PHONY: all help check check-asan clean format
+.PHONY: all help check check-asan clean format bump
 all: zygone
 
 help:
+	@echo "Zygone v$(VERSION)"
 	@echo "make          build output/zygone, the one file for the phone"
 	@echo "make host     build the tests for this machine"
 	@echo "make check    build and run the tests"
 	@echo "make check-asan   the same with the sanitizers"
 	@echo "make format   clang-format over our sources"
+	@echo "make bump NEW=x.y.z   set the version (zygone.h)"
 	@echo "make clean"
 
 # Generated sources
@@ -184,6 +188,11 @@ check: host
 # The same with ASan and UBSan. Slower, and it finds what merely looks fine.
 check-asan:
 	$(MAKE) check OUT=$(OUT)/asan CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+
+bump:
+	@echo "$(NEW)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "Usage: make bump NEW=x.y.z"; exit 1; }
+	@sed -i 's/define ZG_VERSION ".*"/define ZG_VERSION "$(NEW)"/' src/include/zygone.h
+	@echo "[+] Version $(VERSION) -> $(NEW). Commit zygone.h, then tag v$(NEW) to release."
 
 format:
 	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -v wayland_config)
