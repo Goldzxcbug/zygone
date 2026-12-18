@@ -57,6 +57,9 @@ void target_clean(const struct target *target);
 bool target_has(const struct target *target, pid_t pid);
 /* For a takeover, where the container has to boot after Android is gone. */
 bool container_prepare(const char *name); /* it exists, and is stopped now */
+/* The container's init as the phone sees it, -1 if it does not run, and 0 for
+ * a root folder, which has none. Another one after the guest restarted. */
+pid_t target_init(const struct target *target);
 bool container_start(const char *name);
 void container_stop(const char *name);
 

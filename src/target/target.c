@@ -20,14 +20,22 @@
 #define DROIDSPACES "/data/local/Droidspaces/bin/droidspaces"
 #define CONTAINERS "/data/local/Droidspaces/Containers"
 
-static pid_t container_pid(const char *name) {
+pid_t target_init(const struct target *target) {
   char out[64];
-  if (RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") != 0 ||
-      atoi(out) <= 0) {
+  if (!target->container)
+    return 0;
+  return RUN(out, sizeof(out), DROIDSPACES, "-n", target->container, "pid") ==
+                     0 &&
+                 atoi(out) > 0
+             ? atoi(out)
+             : -1;
+}
+
+static pid_t container_pid(const char *name) {
+  const pid_t pid = target_init(&(struct target){.container = name});
+  if (pid < 0)
     fprintf(stderr, "the container '%s' is not running\n", name);
-    return -1;
-  }
-  return atoi(out);
+  return pid;
 }
 
 static bool same_file(int a, int b) {

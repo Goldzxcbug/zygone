@@ -44,6 +44,10 @@
 /* How long a container has from its start to its first window. */
 #define BOOT_SECONDS 90
 
+/* How long a guest that restarts may be gone during a takeover: what a
+ * container gets to start. */
+#define RESTART_SECONDS 40
+
 static sigset_t blocked;
 
 static pid_t start_screen(const struct screen_info *screen,
@@ -86,7 +90,7 @@ struct booted {
   int backlight;
 };
 
-enum end { END_GUEST, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
+enum end { END_GUEST, END_RESTART, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
 
 static long long now_ms(void) {
   struct timespec ts;
@@ -150,10 +154,11 @@ static void send_gpu(const struct session *session, int screen_fd, int pid) {
 }
 
 /* One visit of a guest, from its first connection until the panel is Android's
- * again. booted is NULL, or the panel already is the guest's. */
+ * again. booted is NULL, or the panel already is the guest's. init is the
+ * container's, and the visit ends with it. */
 static enum end visit(const struct session *session,
                       const struct guest_fds *guest, int signal_fd,
-                      const struct booted *booted) {
+                      const struct booted *booted, pid_t init) {
   struct screen_info screen;
   int pair[2];
   if (booted)
@@ -190,6 +195,11 @@ static enum end visit(const struct session *session,
       break;
     if (ours)
       takeover_tick();
+    if (init > 0 && kill(init, 0) < 0) {
+      printf("the guest restarts\n");
+      end = END_RESTART;
+      done = true;
+    }
     for (int i = 0; i < input.key_count; i++) {
       if (!fds[3 + i].revents)
         continue;
@@ -292,7 +302,57 @@ static int run_clawd(void *data) {
              : clawd_run(GUEST_SOCKET, BOOT_SECONDS, session->target.container);
 }
 
-static int serve(const struct session *session, const struct guest_fds *guest,
+/* Waits until a guest that went away runs again, and makes the socket in the
+ * new one: its /run is another. False if zygone is told to stop, and in a
+ * takeover also after RESTART_SECONDS or when Volume Down is held. */
+static bool rejoin(const struct session *session, struct guest_fds *guest,
+                   int signal_fd, bool booted, pid_t *init) {
+  target_close(guest);
+  *guest = (struct guest_fds){-1, -1};
+  struct input input = {.touch = -1, .watch = -1};
+  if (booted)
+    input_open(&input, false); /* for its keys: nobody else reads them now */
+  const long long until = now_ms() + RESTART_SECONDS * 1000LL;
+  long long held_since = 0;
+  bool back = false, leave = false;
+  while (!back && !leave && (!booted || now_ms() < until)) {
+    struct pollfd fds[1 + MAX_KEYS] = {{.fd = signal_fd, .events = POLLIN}};
+    for (int i = 0; i < input.key_count; i++)
+      fds[1 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
+    poll(fds, (nfds_t)(1 + input.key_count), booted ? 1000 : 3000);
+    if (booted)
+      takeover_tick();
+    struct signalfd_siginfo info;
+    if (fds[0].revents &&
+        (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
+         info.ssi_signo != SIGUSR1))
+      leave = true;
+    for (int i = 0; i < input.key_count; i++) {
+      if (!fds[1 + i].revents)
+        continue;
+      const struct pressed pressed = input_pressed(input.keys[i]);
+      if (pressed.volume_down)
+        held_since = now_ms();
+      if (pressed.volume_down_released)
+        held_since = 0;
+    }
+    if (held_since && now_ms() - held_since >= HOLD_MS) {
+      printf("Volume Down\n");
+      leave = true;
+    }
+    const pid_t now = target_init(&session->target);
+    if (!leave && now > 0 && target_listen(&session->target, guest)) {
+      *init = now;
+      back = true;
+    }
+  }
+  input_close(&input);
+  if (back)
+    printf("the guest is back\n");
+  return back;
+}
+
+static int serve(const struct session *session, struct guest_fds *guest,
                  const struct booted *booted) {
   sigset_t signals;
   sigemptyset(&signals);
@@ -307,14 +367,20 @@ static int serve(const struct session *session, const struct guest_fds *guest,
   const bool once = session->clawd_seconds || booted;
   if (once)
     clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
+  pid_t init = target_init(&session->target);
 
   for (bool stop = false; !stop;) {
     struct pollfd fds[] = {{.fd = guest->listen, .events = POLLIN},
                            {.fd = signal_fd, .events = POLLIN}};
     /* A guest that was booted shows Clawd at once. If not even he connects,
      * nothing will, and nobody could press Volume Down either. */
-    const int ready = poll(fds, 2, booted ? EMPTY_BOOTED_MS : -1);
-    if (ready == 0) {
+    /* Now and then, to see a container restart while nobody is shown. */
+    const int ready = poll(fds, 2,
+                           booted     ? EMPTY_BOOTED_MS
+                           : init > 0 ? 2000
+                                      : -1);
+    bool restart = !booted && ready == 0 && kill(init, 0) < 0;
+    if (ready == 0 && booted) {
       fprintf(stderr, "nothing in the guest connected\n");
       status = 1;
       break;
@@ -326,10 +392,28 @@ static int serve(const struct session *session, const struct guest_fds *guest,
         (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
          info.ssi_signo != SIGUSR1))
       break;
-    if (!fds[0].revents)
+    enum end end = END_GUEST;
+    if (!restart) {
+      if (ready <= 0 || !fds[0].revents)
+        continue;
+      end = visit(session, guest, signal_fd, booted, init);
+      fflush(NULL);
+      restart = end == END_RESTART;
+    }
+    if (restart) {
+      /* Its desktop comes again by itself. Clawd says so meanwhile. */
+      if (clawd > 0) {
+        kill(clawd, SIGKILL);
+        waitpid(clawd, NULL, 0);
+        clawd = -1;
+      }
+      if (!rejoin(session, guest, signal_fd, booted != NULL, &init))
+        stop = true;
+      else if (once)
+        clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
+      fflush(NULL);
       continue;
-    const enum end end = visit(session, guest, signal_fd, booted);
-    fflush(NULL);
+    }
     if (end == END_STOPPED || once)
       stop = true;
     else if (end != END_GUEST)
