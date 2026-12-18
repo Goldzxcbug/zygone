@@ -17,6 +17,41 @@ with touch. Volume Down brings Android back.
 - **A way back.** `zygone check` changes nothing, Volume Down ends a visit, and a watcher brings
   Android back if `zygone` dies during a takeover.
 
+## How it works
+
+Think of how a GSI puts pictures on the screen. One Android system image runs on old phones with a
+framebuffer and on new phones with DRM, because it never opens either. SurfaceFlinger hands its layers to
+the vendor's composer service, and that service owns the display device. Zygone stands where an app would,
+and lets the vendor do the hard part:
+
+1. **Picture.** `zygone` puts a Wayland socket, `/run/zygone/wayland-0`, into the guest. Behind it, a small
+   Wayland server runs as Android's system user in `app_process`, the way Android starts its own Java
+   programs, and gives each frame to SurfaceFlinger as a layer. The vendor's composer puts it on the panel,
+   as it does an app's.
+2. **Touch and keys.** `zygone` reads the touchscreen and the phone's keys from the kernel, in `/dev/input`,
+   and takes the touchscreen from Android while the guest is shown. The server sends touches to the desktop
+   as Wayland touch, or as a touchpad's pointer. Volume Down gives everything back.
+3. **Sound.** The guest gets a pipe, `/run/zygone/speaker`. PulseAudio writes into it, and the server plays it
+   through Android's AAudio.
+4. **Takeover.** `--takeover` stops `zygote`, and with it Android's apps and `system_server`. SurfaceFlinger
+   and the composer keep running, so the panel stays the vendor's to drive.
+
+So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES.md) has the rest):
+
+| Phone | Kernel display driver | Composer service |
+|---|---|---|
+| Galaxy A16 5G, MediaTek | DRM | AIDL composer3 |
+| Galaxy M14, Snapdragon | DRM | not recorded |
+| Galaxy S10, Exynos | framebuffer | HIDL 2.2 |
+| Galaxy A01, 32-bit Android | framebuffer | HIDL 2.1 |
+
+- **"SurfaceFlinger still needs the kernel's display node."** It does, and it has it. Zygone never opens
+  `/dev/dri/card0` or `/dev/graphics/fb0`: SurfaceFlinger and the composer keep them the whole time.
+- **"Taking the display over reboots MediaTek phones."** Zygone does not take the display device over. It
+  stops Android's apps and keeps Android's display stack, and the A16 is a MediaTek Dimensity phone.
+- **"Is it Halium?"** No. Halium loads Android's vendor libraries into a Linux system through libhybris.
+  Zygone loads nothing of Android into the guest: the guest runs stock packages, and Android stays as it is.
+
 ## Get started
 
 1. Have a rooted phone with Android 10 or newer, and a Linux guest on it with a desktop installed: a
