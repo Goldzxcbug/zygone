@@ -62,7 +62,12 @@ Tried on the Galaxy A16 on 18 December 2026:
   Android was starting 5 seconds later.
 - **The screen process dies.** `zygone` brings Android back itself. It was starting 4 seconds later.
 - **The container shows no desktop.** Clawd leaves after 90 seconds, as above.
-- **The container stops under a running desktop.** The screen waits 10 seconds, and Android starts.
+- **The guest reboots,** from its desktop or its shell. Zygone waits up to 40 seconds for the container's new
+  init, makes the socket in it again, and shows Clawd until the desktop is back. Plasma Mobile was back 4
+  seconds after the reboot on the Galaxy M14, XFCE in under 10 on the Galaxy A16. The screen is black while
+  the container is down. Holding Volume Down for 5 seconds leaves then too.
+- **The container stops under a running desktop.** Zygone waits 40 seconds for it, as for a reboot, and
+  Android starts.
 - **You log out of the desktop.** Logging out of XFCE ended Xwayland, then the container, and Android came
   back.
 

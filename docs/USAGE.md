@@ -48,7 +48,8 @@ zygone stop | status | help
   are the guest's from then on.
 - **A visit ends** when no window has been there for 2 seconds, on Volume Down, or on `zygone stop`. The
   screen and the touchscreen go back to Android. During a takeover Volume Down has to be held for 5 seconds,
-  and in a container that `--takeover` booted a desktop has 10 seconds without a window.
+  and in a container that `--takeover` booted a desktop has 10 seconds without a window. A program that
+  connects while no window is there gets that time again, so a desktop that restarts is shown.
 - **After Volume Down** nobody can connect for 5 seconds, so a desktop that restarts itself does not take the
   screen right back.
 - **One `zygone` runs at a time.** A second `start` or `clawd` says `zygone is already running, see 'zygone
