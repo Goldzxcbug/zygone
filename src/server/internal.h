@@ -69,6 +69,7 @@ struct server {
   struct wl_event_source *released_source;
   bool waiting;        /* for one of them, to show the next */
   bool cursor_changed; /* its picture, not its place */
+  bool wants_time;     /* a commit wants to hear when it is shown */
 };
 
 /* Memory that a GPU draws into. */
@@ -108,6 +109,7 @@ struct surface_state {
   int scale;
   struct rect damage; /* in surface coordinates */
   struct wl_list callbacks;
+  struct wl_list feedbacks; /* wp_presentation_feedback, for this content */
   bool input_set, input_everywhere;
   struct region input;
 };
@@ -220,6 +222,15 @@ void direct_finish(struct server *server);
 /* False if this picture has to be copied. */
 bool direct_show(struct server *server);
 void direct_hide(struct server *server);
+
+/* presentation.c */
+void presentation_init(struct server *server);
+/* Sends each its answer and ends it. */
+void feedbacks_presented(struct server *server, struct wl_list *feedbacks,
+                         bool zero_copy);
+void feedbacks_discarded(struct wl_list *feedbacks);
+/* Answers those of every surface that is on the panel now. */
+void scene_presented(struct server *server, bool zero_copy);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

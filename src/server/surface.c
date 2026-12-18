@@ -158,6 +158,7 @@ void buffer_drop(struct buffer *buffer) {
 static void state_init(struct surface_state *state) {
   *state = (struct surface_state){.scale = 1, .input_everywhere = true};
   wl_list_init(&state->callbacks);
+  wl_list_init(&state->feedbacks);
   wl_array_init(&state->input.ops);
 }
 
@@ -166,11 +167,17 @@ static void state_finish(struct surface_state *state) {
   struct wl_resource *callback, *next;
   wl_resource_for_each_safe(callback, next, &state->callbacks)
       wl_resource_destroy(callback);
+  feedbacks_discarded(&state->feedbacks);
   wl_array_release(&state->input.ops);
 }
 
 /* Moves everything that was set in from into to. */
 static void state_merge(struct surface_state *to, struct surface_state *from) {
+  /* What was not shown before this came never will be. */
+  if (!wl_list_empty(&from->feedbacks) || from->attached)
+    feedbacks_discarded(&to->feedbacks);
+  wl_list_insert_list(to->feedbacks.prev, &from->feedbacks);
+  wl_list_init(&from->feedbacks);
   if (from->attached) {
     const bool same = to->buffer && from->buffer &&
                       to->buffer->resource == from->buffer->resource;
@@ -249,6 +256,10 @@ static void apply(struct surface *surface, struct surface_state *state) {
     xdg_surface_committed(surface->xdg);
   if (surface->role == ROLE_CURSOR || surface->sub)
     server->cursor_changed = true;
+  /* Also when nothing changed in it: the client waits for the answer, and a
+   * nested KWin draws nothing more until it comes. */
+  if (!wl_list_empty(&surface->current.feedbacks))
+    server->wants_time = true;
 
   wl_list_insert_list(server->callbacks.prev, &surface->current.callbacks);
   wl_list_init(&surface->current.callbacks);
@@ -682,6 +693,14 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
           pointer->focus_scale);
   *count = (int)(placed_array.size / sizeof(struct placed));
   return placed_array.data;
+}
+
+void scene_presented(struct server *server, bool zero_copy) {
+  int count;
+  const struct placed *placed = scene(server, &count, NULL);
+  for (int i = 0; i < count; i++)
+    feedbacks_presented(server, &placed[i].surface->current.feedbacks,
+                        zero_copy);
 }
 
 const struct placed *placed_at(struct server *server, double x, double y) {

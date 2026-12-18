@@ -11,6 +11,7 @@
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
 #include <linux/udmabuf.h>
+#include <presentation-time-client-protocol.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,9 @@ static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
+static struct wp_presentation *presentation;
+static int answers, shown_answers;
+static uint32_t told_refresh;
 static int told_width, told_height;
 static double touch_x, touch_y, mouse_x, mouse_y;
 
@@ -49,6 +53,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+  else if (!strcmp(interface, wp_presentation_interface.name))
+    presentation =
+        wl_registry_bind(registry, name, &wp_presentation_interface, 1);
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -273,6 +280,41 @@ static void is_free(void *data, struct wl_buffer *which) {
 }
 static const struct wl_buffer_listener buffer_listener = {is_free};
 
+/* A nested KWin draws nothing more until it has one of these two. */
+static void sync_output(void *data, struct wp_presentation_feedback *feedback,
+                        struct wl_output *output) {
+  (void)data;
+  (void)feedback;
+  (void)output;
+}
+static void presented(void *data, struct wp_presentation_feedback *feedback,
+                      uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec,
+                      uint32_t refresh, uint32_t seq_hi, uint32_t seq_lo,
+                      uint32_t flags) {
+  (void)data;
+  (void)sec_hi;
+  (void)sec_lo;
+  (void)nsec;
+  (void)seq_hi;
+  (void)seq_lo;
+  (void)flags;
+  wp_presentation_feedback_destroy(feedback);
+  told_refresh = refresh;
+  answers++;
+  shown_answers++;
+}
+static void discarded(void *data, struct wp_presentation_feedback *feedback) {
+  (void)data;
+  wp_presentation_feedback_destroy(feedback);
+  answers++;
+}
+static const struct wp_presentation_feedback_listener when_listener = {
+    sync_output, presented, discarded};
+static void ask_when(struct wl_surface *surface) {
+  wp_presentation_feedback_add_listener(
+      wp_presentation_feedback(presentation, surface), &when_listener, NULL);
+}
+
 static int failed;
 static void expect(const char *what, double got_x, double got_y, double x,
                    double y) {
@@ -357,11 +399,14 @@ int main(int argc, char **argv) {
           memory[next][y * width + x] = pattern(x, y);
       wl_surface_attach(surface, pictures[next], 0, 0);
       wl_surface_damage(surface, 0, 0, width, height);
+      ask_when(surface);
       wl_surface_commit(surface);
       wl_display_flush(display);
     }
     turn--;
     settle(display);
+    expect("answers for 20 pictures, and their refresh", answers, told_refresh,
+           20, 1000000000 / 90);
     /* The first again before the panel has let go of it: it stays in use. */
     for (int i = 0; i < 200 && !(is_back[0] || is_back[1]); i++) {
       wl_display_roundtrip(display);
@@ -419,5 +464,13 @@ int main(int argc, char **argv) {
   settle(display);
   expect("mouse", mouse_x, mouse_y, (width / 2 + 150) / 2.0,
          (height / 2 + 75) / 2.0);
+  /* A commit that changes nothing still wants to hear. */
+  const int before = answers;
+  shown_answers = 0;
+  ask_when(surface);
+  wl_surface_commit(surface);
+  settle(display);
+  expect("an answer for a commit without changes", answers - before,
+         shown_answers, 1, 1);
   return failed;
 }

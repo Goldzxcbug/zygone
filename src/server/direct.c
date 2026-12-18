@@ -111,6 +111,7 @@ bool direct_show(struct server *server) {
     replace(server, buffer);
   }
   show_cursor(server, placed + windows, count - windows);
+  scene_presented(server, true);
   return true;
 }
 

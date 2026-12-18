@@ -46,10 +46,14 @@ static int frame(void *data) {
 
   /* With no window left, the last picture stays until one comes or the panel
    * goes back. */
-  if (!rect_empty(server->damage) && !wl_list_empty(&server->toplevels)) {
+  if ((!rect_empty(server->damage) || server->wants_time) &&
+      !wl_list_empty(&server->toplevels)) {
+    server->wants_time = false;
     if (direct_show(server)) {
-      if (server->waiting)
+      if (server->waiting) {
+        server->wants_time = true; /* still */
         return 0;
+      }
       server->damage = (struct rect){0};
     } else {
       struct rect damage =
@@ -67,6 +71,7 @@ static int frame(void *data) {
       send_callbacks(server);
       render(server, pixels, stride, damage);
       panel->post(panel);
+      scene_presented(server, false);
       direct_hide(server);
     }
   }
@@ -178,6 +183,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   seat_init(server);
   output_init(server);
   dmabuf_init(server);
+  presentation_init(server);
   direct_init(server);
   return server;
 }

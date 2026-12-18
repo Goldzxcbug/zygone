@@ -39,16 +39,18 @@ WAYLAND_VERSION := $(shell sed -n "s/^\tversion: '\(.*\)',/\1/p" $(WAYLAND)/meso
 GEN := $(OUT)/gen
 XDG_SHELL := external/wayland-protocols/stable/xdg-shell/xdg-shell.xml
 DMABUF := external/wayland-protocols/stable/linux-dmabuf/linux-dmabuf-v1.xml
+PRESENTATION := external/wayland-protocols/stable/presentation-time/presentation-time.xml
 WAYLAND_XML := $(WAYLAND)/protocol/wayland.xml
 GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c wayland-client-protocol.h \
 	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h \
-	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h)
+	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h \
+	presentation-time-protocol.c presentation-time-client-protocol.h presentation-time-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c kgsl.c direct.c render.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c render.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
-	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
+	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
-	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c
+	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c
 
 .PHONY: all help check check-asan clean format
 all: zygone
@@ -81,6 +83,10 @@ $(GEN)/xdg-shell-%-protocol.h: $(XDG_SHELL) | $(GEN)/up
 $(GEN)/linux-dmabuf-protocol.c: $(DMABUF) | $(GEN)/up
 	wayland-scanner private-code $< $@
 $(GEN)/linux-dmabuf-%-protocol.h: $(DMABUF) | $(GEN)/up
+	wayland-scanner $*-header $< $@
+$(GEN)/presentation-time-protocol.c: $(PRESENTATION) | $(GEN)/up
+	wayland-scanner private-code $< $@
+$(GEN)/presentation-time-%-protocol.h: $(PRESENTATION) | $(GEN)/up
 	wayland-scanner $*-header $< $@
 $(GEN)/up:
 	mkdir -p $@
