@@ -6,7 +6,6 @@
 #include "internal.h"
 
 #include <presentation-time-server-protocol.h>
-#include <stdio.h>
 #include <time.h>
 
 static void destroy_resource(struct wl_client *client,
@@ -39,13 +38,6 @@ void feedbacks_presented(struct server *server, struct wl_list *feedbacks,
 }
 
 void feedbacks_discarded(struct wl_list *feedbacks) {
-  if (!wl_list_empty(feedbacks))
-    fprintf(stderr, "ZD %lld discarded %d\n", ({
-              struct timespec n;
-              clock_gettime(CLOCK_MONOTONIC, &n);
-              (long long)n.tv_sec * 1000 + n.tv_nsec / 1000000;
-            }),
-            wl_list_length(feedbacks));
   struct wl_resource *feedback, *next;
   wl_resource_for_each_safe(feedback, next, feedbacks) {
     wp_presentation_feedback_send_discarded(feedback);
