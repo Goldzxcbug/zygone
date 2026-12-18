@@ -122,6 +122,7 @@ struct surface {
   struct subsurface *sub;
   struct xdg_surface *xdg;
   struct wl_list above, below; /* struct subsurface.link, bottom first */
+  int height; /* levels of surfaces in it, at most. It only grows. */
   struct wl_signal destroyed;
 };
 
@@ -140,6 +141,7 @@ struct xdg_surface {
   bool is_popup, configured, mapped, grabbed;
   bool active;                /* windows only: nothing is above it */
   struct xdg_surface *parent; /* popups only */
+  int height; /* levels of popups on it, at most. It only grows. */
   struct wl_listener parent_destroyed;
   struct wl_list link;
   struct rect

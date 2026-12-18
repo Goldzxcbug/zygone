@@ -303,6 +303,11 @@ static void role_gone(struct wl_resource *resource) {
   set_mapped(xdg, false);
   xdg->role = NULL;
   xdg->configured = false;
+  /* It may get a role again, and then nothing of this one must be left. */
+  wl_list_remove(&xdg->parent_destroyed.link);
+  wl_list_init(&xdg->parent_destroyed.link);
+  xdg->parent = NULL;
+  xdg->is_popup = xdg->grabbed = false;
 }
 
 /* xdg_surface */
@@ -357,7 +362,9 @@ static void xdg_get_popup(struct wl_client *client,
   for (const struct xdg_surface *up = parent ? wl_resource_get_user_data(parent)
                                              : NULL;
        up; up = up->parent) {
-    if (up == xdg || ++depth > MAX_DEPTH) {
+    /* What already hangs on this one counts too, or two chains could be
+     * joined into one that is too long. */
+    if (up == xdg || ++depth + xdg->height > MAX_DEPTH) {
       wl_resource_post_error(resource, XDG_WM_BASE_ERROR_INVALID_POPUP_PARENT,
                              "bad popup parent");
       return;
@@ -368,6 +375,10 @@ static void xdg_get_popup(struct wl_client *client,
   xdg->is_popup = true;
   if (parent) {
     xdg->parent = wl_resource_get_user_data(parent);
+    int height = xdg->height;
+    for (struct xdg_surface *up = xdg->parent; up; up = up->parent)
+      if (up->height < ++height)
+        up->height = height;
     xdg->parent_destroyed.notify = parent_gone;
     wl_resource_add_destroy_listener(parent, &xdg->parent_destroyed);
   }
@@ -429,7 +440,10 @@ void xdg_surface_committed(struct xdg_surface *xdg) {
   } else if (!xdg->is_popup && xdg->scale != xdg_surface_scale(xdg)) {
     toplevel_configure(xdg);
   }
+  const bool was_mapped = xdg->mapped;
   set_mapped(xdg, xdg->surface->current.buffer != NULL);
+  if (was_mapped && !xdg->mapped)
+    xdg->configured = false; /* the next commit is a first one again */
 }
 
 void xdg_surface_gone(struct xdg_surface *xdg) {

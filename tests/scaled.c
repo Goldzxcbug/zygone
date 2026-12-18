@@ -362,6 +362,21 @@ int main(int argc, char **argv) {
     }
     turn--;
     settle(display);
+    /* The first again before the panel has let go of it: it stays in use. */
+    for (int i = 0; i < 200 && !(is_back[0] || is_back[1]); i++) {
+      wl_display_roundtrip(display);
+      usleep(1000);
+    }
+    const int shown = is_back[0] ? 1 : 0, other = 1 - shown;
+    is_back[0] = is_back[1] = false;
+    wl_surface_attach(surface, pictures[other], 0, 0);
+    wl_surface_commit(surface);
+    wl_surface_attach(surface, pictures[shown], 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_surface_commit(surface);
+    settle(display);
+    expect("released while it is shown, and the other one", is_back[shown],
+           is_back[other], 0, 1);
   }
 
   const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;

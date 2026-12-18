@@ -88,9 +88,20 @@ static struct buffer *buffer_create(struct server *server,
                                     struct wl_resource *resource) {
   struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
   struct dmabuf *dmabuf = shm ? NULL : dmabuf_get(resource);
-  struct buffer *buffer = shm || dmabuf ? calloc(1, sizeof(*buffer)) : NULL;
-  if (!buffer)
+  /* libwayland only wants a stride of one byte for each pixel, and render()
+   * would read four times as far as the client's memory goes. */
+  if (shm && wl_shm_buffer_get_stride(shm) / 4 < wl_shm_buffer_get_width(shm)) {
+    wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE,
+                           "stride %d for %d pixels of 4 bytes",
+                           wl_shm_buffer_get_stride(shm),
+                           wl_shm_buffer_get_width(shm));
     return NULL;
+  }
+  struct buffer *buffer = shm || dmabuf ? calloc(1, sizeof(*buffer)) : NULL;
+  if (!buffer) {
+    wl_resource_post_no_memory(resource);
+    return NULL;
+  }
   buffer->fence = -1;
   if (shm) {
     buffer->shm = wl_shm_buffer_ref(shm);
@@ -122,7 +133,11 @@ static void buffer_free(struct buffer *buffer, bool release) {
     buffer->release = release;
     return;
   }
-  if (release && buffer->resource)
+  /* A client may attach a buffer again before the panel has let go of it the
+   * first time. Then it is still in use: one hold is the wl_buffer's own, one
+   * is ours, and any more is another attach. */
+  if (release && buffer->resource &&
+      (!buffer->dmabuf || buffer->dmabuf->refs <= 2))
     wl_buffer_send_release(buffer->resource);
   wl_list_remove(&buffer->destroyed.link);
   if (buffer->shm)
@@ -269,9 +284,8 @@ static void surface_attach(struct wl_client *client,
   buffer_free(surface->pending.buffer, false);
   surface->pending.buffer = NULL;
   surface->pending.attached = true;
-  if (buffer &&
-      !(surface->pending.buffer = buffer_create(surface->server, buffer)))
-    wl_resource_post_no_memory(resource);
+  if (buffer) /* which ends the client if it cannot be used */
+    surface->pending.buffer = buffer_create(surface->server, buffer);
 }
 
 static void surface_damage(struct wl_client *client,
@@ -523,7 +537,9 @@ static void subcompositor_get(struct wl_client *client,
   int depth = 0;
   for (const struct surface *up = parent; up;
        up = up->sub ? up->sub->parent : NULL) {
-    if (up == surface || ++depth > MAX_DEPTH) {
+    /* What is already in this one counts too, or two trees could be joined
+     * into one that is too deep. */
+    if (up == surface || ++depth + surface->height > MAX_DEPTH) {
       wl_resource_post_error(resource, WL_SUBCOMPOSITOR_ERROR_BAD_PARENT,
                              "bad parent");
       return;
@@ -542,6 +558,10 @@ static void subcompositor_get(struct wl_client *client,
   sub->surface = surface;
   sub->parent = parent;
   sub->sync = true;
+  int height = surface->height;
+  for (struct surface *up = parent; up; up = up->sub ? up->sub->parent : NULL)
+    if (up->height < ++height)
+      up->height = height;
   sub->parent_destroyed.notify = sub_parent_gone;
   wl_signal_add(&parent->destroyed, &sub->parent_destroyed);
   wl_list_insert(parent->above.prev, &sub->link);

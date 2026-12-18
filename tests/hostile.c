@@ -299,11 +299,89 @@ static void pulled(struct wl_display *display) {
   }
 }
 
+/* A stride of one byte for each pixel: libwayland lets that through, and the
+ * server would read four times as far as the memory goes. */
+static void narrow(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("narrow", 0);
+  if (fd < 0 || ftruncate(fd, 4096) < 0)
+    return;
+  struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, 4096);
+  wl_surface_attach(
+      surface,
+      wl_shm_pool_create_buffer(pool, 0, 4096, 1, 4096, WL_SHM_FORMAT_XRGB8888),
+      0, 0);
+  wl_surface_commit(surface);
+  refused(display, "a stride of one byte for each pixel");
+}
+
+/* A popup role, taken away and given again with another parent. The first
+ * parent must not remember it. */
+static void roles(struct wl_display *display) {
+  struct wl_surface *a, *b, *c = wl_compositor_create_surface(compositor);
+  struct xdg_surface *xa = window(display, &a), *xb = window(display, &b);
+  struct xdg_surface *xc = xdg_wm_base_get_xdg_surface(base, c);
+  struct xdg_positioner *p = xdg_wm_base_create_positioner(base);
+  xdg_positioner_set_size(p, 10, 10);
+  xdg_positioner_set_anchor_rect(p, 0, 0, 1, 1);
+  xdg_popup_destroy(xdg_surface_get_popup(xc, xa, p));
+  struct xdg_popup *popup = xdg_surface_get_popup(xc, xb, p);
+  wl_display_roundtrip(display);
+  xdg_popup_destroy(popup);
+  xdg_surface_destroy(xc);
+  wl_display_roundtrip(display);
+  xdg_surface_destroy(xa);
+  if (wl_display_roundtrip(display) < 0)
+    fail("a second popup role ended the client");
+}
+
+/* Two chains that are each short enough, joined into one that is not. */
+static void joined(struct wl_display *display) {
+  struct wl_surface *root = NULL;
+  for (int k = 0; k < 40; k++) {
+    struct wl_surface *chain[20];
+    for (int i = 0; i < 20; i++) {
+      chain[i] = wl_compositor_create_surface(compositor);
+      if (i > 0)
+        wl_subcompositor_get_subsurface(subcompositor, chain[i], chain[i - 1]);
+    }
+    if (root)
+      wl_subcompositor_get_subsurface(subcompositor, root, chain[19]);
+    root = chain[0];
+    if (wl_display_roundtrip(display) < 0)
+      return;
+  }
+  fail("800 nested surfaces were accepted, joined from short chains");
+}
+
+static void joined_popups(struct wl_display *display) {
+  struct xdg_positioner *p = xdg_wm_base_create_positioner(base);
+  xdg_positioner_set_size(p, 1, 1);
+  xdg_positioner_set_anchor_rect(p, 0, 0, 1, 1);
+  struct xdg_surface *root = NULL;
+  for (int k = 0; k < 40; k++) {
+    struct xdg_surface *chain[20];
+    for (int i = 0; i < 20; i++) {
+      chain[i] = xdg_wm_base_get_xdg_surface(
+          base, wl_compositor_create_surface(compositor));
+      if (i > 0)
+        xdg_surface_get_popup(chain[i], chain[i - 1], p);
+    }
+    if (root)
+      xdg_surface_get_popup(root, chain[19], p);
+    root = chain[0];
+    if (wl_display_roundtrip(display) < 0)
+      return;
+  }
+  fail("800 nested popups were accepted, joined from short chains");
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      shrink, numbers, nested,        popups,  cursors, posing,
-      asking, tall,    wide,          shifted, huge,    negative,
-      planes, formats, nothing_added, pulled};
+      narrow, roles,    joined, joined_popups, shrink,        numbers, nested,
+      popups, cursors,  posing, asking,        tall,          wide,    shifted,
+      huge,   negative, planes, formats,       nothing_added, pulled};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
