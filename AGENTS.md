@@ -94,10 +94,10 @@ These are choke points. Bypassing one is a bug.
 - Setting `debug.sf.boot_animation` to 0 also hides the animation on the way back, so `give_back()`
   starts it.
 - `dumpsys SurfaceFlinger --latency` keeps 127 frames: at 90 Hz read it more than once a second.
-- A frame rate needs a client started the way its desktop starts it. See the first 18 December line in
-  `findings.md`.
-- A dragged window measures the desktop, not its clients. Count a client's own frames too. See the last
-  18 December lines in `findings.md`.
+- A frame rate needs a client started the way its desktop starts it. See "A number from a test is only as
+  good as the test" in `findings.md`.
+- A dragged window measures the desktop, not its clients. Count a client's own frames too. See the lines that
+  begin with "18 Dec, M14" in `findings.md`.
 
 ## Commits
 
@@ -121,6 +121,20 @@ exist, is it already here, does the platform do it? A shortcut with a known limi
 `shortcut: <the limit>, <when to change it>`.
 
 Docs state only what is in the code or was seen on a device. A claim without a source does not go in.
+
+## Docs
+
+User pages have one job each and end with a Previous/Next footer. The chain is the order of the README's
+table: [Getting started](docs/INSTALL.md), [Desktops](docs/DESKTOPS.md),
+[Touch, mouse and keyboard](docs/INPUT.md), [Sound](docs/SOUND.md), [Takeover](docs/TAKEOVER.md),
+[Command line reference](docs/USAGE.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [Devices](docs/DEVICES.md).
+
+- A fact lives on one page, and the others link to it. A setting for the guest goes on Desktops, and its
+  measurement on Devices.
+- A command or option that changes in `usage()` changes in the command line reference in the same commit.
+- A page that is added or moved gets its neighbours' footers and the README's table in the same commit.
+- `docs/ARCHITECTURE.md`, `docs/research/`, `findings.md`, `ROADMAP.md` and `TOOLCHAINS.md` are for developers
+  and stay out of the chain.
 
 ## Keeping this file useful
 
