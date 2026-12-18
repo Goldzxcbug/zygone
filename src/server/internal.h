@@ -63,6 +63,7 @@ struct server {
   bool frame_pending;
   bool sent; /* a frame went out in this refresh of the panel's */
   struct wl_event_source *vsync_source, *late_timer, *empty_timer;
+  struct wl_listener client_created;
 
   struct wl_list seats;   /* wl_seat resources */
   uint32_t capabilities;  /* of the seat, they come with the devices */

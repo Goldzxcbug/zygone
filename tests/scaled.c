@@ -391,7 +391,8 @@ int main(int argc, char **argv) {
     return 2;
   const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
              small = argc > 7 && !strcmp(argv[7], "small"),
-             gpu_memory = argc > 7 && !pad && !small,
+             late = argc > 7 && !strcmp(argv[7], "late"),
+             gpu_memory = argc > 7 && !pad && !small && !late,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -401,6 +402,9 @@ int main(int argc, char **argv) {
   struct wl_registry *registry = wl_display_get_registry(display);
   wl_registry_add_listener(registry, &registry_listener, NULL);
   wl_display_roundtrip(display);
+  /* A desktop that restarts connects and shows its window seconds later. */
+  if (late)
+    usleep(1500000);
 
   if (gpu_memory) {
     zwp_linux_dmabuf_feedback_v1_add_listener(

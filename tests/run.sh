@@ -65,6 +65,13 @@ server
 check "a window that comes at its own size is told the panel's again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H small
 check "the server ends after it" ended
 
+# A desktop that restarts: the new one connects while the old one's grace runs, and shows a window later.
+server
+check "a window, and then none" timeout 10 "$BIN/clawd" "$T/socket" 1
+sleep 1
+check "the next desktop connects in the grace and shows a window after it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H late
+check "the server ends after it" ended
+
 TOUCHPAD=1 server
 check "the touchscreen as a touchpad: move, click, scroll, drag, and back" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pad
 check "the server ends after it" ended

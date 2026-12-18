@@ -143,6 +143,15 @@ static int empty(void *data) {
   return 0;
 }
 
+/* A desktop that restarts connects before its first window. It gets the whole
+ * grace from then on, not what the old one left of it. */
+static void client_created(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct server *server = wl_container_of(listener, server, client_created);
+  if (server->asked && wl_list_empty(&server->toplevels))
+    wl_event_source_timer_update(server->empty_timer, server->events.empty_ms);
+}
+
 void server_mapped_changed(struct server *server) {
   const bool visible = !wl_list_empty(&server->toplevels);
   wl_event_source_timer_update(
@@ -216,6 +225,9 @@ struct server *server_create(int listen_fd, struct panel *panel,
     free(server);
     return NULL;
   }
+  server->client_created.notify = client_created;
+  wl_display_add_client_created_listener(server->display,
+                                         &server->client_created);
   compositor_init(server);
   shell_init(server);
   seat_init(server);
