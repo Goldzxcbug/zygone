@@ -167,6 +167,27 @@ void pointer_wheel(struct server *server, enum wl_pointer_axis axis,
   }
 }
 
+void pointer_scroll(struct server *server, double x, double y) {
+  struct wl_resource *p;
+  FOR_EACH_POINTER(p, &server->pointer) {
+    const bool knows =
+        wl_resource_get_version(p) >= WL_POINTER_AXIS_SOURCE_SINCE_VERSION;
+    const uint32_t time = (uint32_t)now_ms();
+    if (knows)
+      wl_pointer_send_axis_source(p, WL_POINTER_AXIS_SOURCE_FINGER);
+    if (y != 0)
+      wl_pointer_send_axis(p, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+                           wl_fixed_from_double(y));
+    if (x != 0)
+      wl_pointer_send_axis(p, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+                           wl_fixed_from_double(x));
+    if (knows && x == 0 && y == 0) {
+      wl_pointer_send_axis_stop(p, time, WL_POINTER_AXIS_VERTICAL_SCROLL);
+      wl_pointer_send_axis_stop(p, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
+    }
+  }
+}
+
 void pointer_frame(struct server *server) {
   struct wl_resource *p;
   FOR_EACH_POINTER(p, &server->pointer)

@@ -24,7 +24,8 @@
 
 #define LOCK ZG_DIR "/lock"
 #define LOG ZG_DIR "/log"
-#define MOUSE ZG_DIR "/mouse" /* its speed in percent */
+#define MOUSE ZG_DIR "/mouse"       /* its speed in percent */
+#define TOUCHPAD ZG_DIR "/touchpad" /* 1 if the touchscreen moves it */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -105,14 +106,22 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-static void send_mouse_speed(int screen_fd) {
-  struct control_message message = {.type = CONTROL_MOUSE};
-  FILE *file = fopen(MOUSE, "re");
-  if (!file)
-    return;
-  if (fscanf(file, "%d", &message.speed) == 1)
-    send_fd(screen_fd, &message, sizeof(message), -1);
-  fclose(file);
+static bool kept(const char *path, int32_t *number) {
+  FILE *file = fopen(path, "re");
+  const bool found = file && fscanf(file, "%d", number) == 1;
+  if (file)
+    fclose(file);
+  return found;
+}
+
+/* What `zygone mouse` and `zygone touchpad` kept. */
+static void send_mouse(int screen_fd) {
+  struct control_message speed = {.type = CONTROL_MOUSE},
+                         pad = {.type = CONTROL_TOUCHPAD};
+  if (kept(MOUSE, &speed.speed))
+    send_fd(screen_fd, &speed, sizeof(speed), -1);
+  if (kept(TOUCHPAD, &pad.touchpad))
+    send_fd(screen_fd, &pad, sizeof(pad), -1);
 }
 
 static void send_devices(int screen_fd, struct input *input) {
@@ -214,7 +223,7 @@ static enum end visit(const struct session *session,
     if (fds[1].revents &&
         read(signal_fd, &info, sizeof(info)) == (ssize_t)sizeof(info) &&
         info.ssi_signo == SIGUSR1) {
-      send_mouse_speed(pair[0]);
+      send_mouse(pair[0]);
     } else if (fds[1].revents) {
       end = END_STOPPED;
       done = true;
@@ -249,7 +258,7 @@ static enum end visit(const struct session *session,
     backlight = show.backlight;
     if (!send_fd(pair[0], &show, sizeof(show), input.touch))
       done = true;
-    send_mouse_speed(pair[0]);
+    send_mouse(pair[0]);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
   }
@@ -462,19 +471,34 @@ int session_stop(void) {
   return 1;
 }
 
-int session_mouse(int percent) {
+/* Keeps a number, and tells the running one to read it. -1: failed. */
+static pid_t keep(const char *path, int number) {
   char text[16];
-  const int size = snprintf(text, sizeof(text), "%d\n", percent);
+  const int size = snprintf(text, sizeof(text), "%d\n", number);
   mkdir(ZG_DIR, 0755);
-  if (!write_file(MOUSE, text, (size_t)size, 0600))
-    return 1;
+  if (!write_file(path, text, (size_t)size, 0600))
+    return -1;
   const pid_t pid = running_pid();
   if (pid && kill(pid, SIGUSR1) < 0) {
     perror("tell zygone");
-    return 1;
+    return -1;
   }
-  printf("mouse: %d%%%s\n", percent, pid ? "" : ", from the next start on");
-  return 0;
+  return pid;
+}
+
+int session_mouse(int percent) {
+  const pid_t pid = keep(MOUSE, percent);
+  if (pid >= 0)
+    printf("mouse: %d%%%s\n", percent, pid ? "" : ", from the next start on");
+  return pid < 0;
+}
+
+int session_touchpad(bool on) {
+  const pid_t pid = keep(TOUCHPAD, on);
+  if (pid >= 0)
+    printf("touchpad: %s%s\n", on ? "on" : "off",
+           pid ? "" : ", from the next start on");
+  return pid < 0;
 }
 
 int session_status(void) {

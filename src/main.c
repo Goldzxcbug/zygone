@@ -27,6 +27,9 @@ static void usage(FILE *to) {
       "  zygone clawd [-n NAME] [SECS]   shows Clawd, from inside NAME if "
       "given\n"
       "  zygone mouse PERCENT            its speed, 10 to 1000, 150 at first\n"
+      "  zygone touchpad on|off          the touchscreen moves the mouse. Or "
+      "tap it\n"
+      "                                  with three fingers\n"
       "  zygone stop | status | help\n"
       "\n"
       "  -t, --takeover      stop Android's UI while the guest is shown. Open "
@@ -74,8 +77,9 @@ int main(int argc, char **argv) {
   const char *command = optind < argc ? argv[optind++] : "help";
   const char *extra = optind < argc ? argv[optind++] : NULL;
   const bool clawd = !strcmp(command, "clawd"),
-             mouse = !strcmp(command, "mouse");
-  if (optind < argc || (extra && !clawd && !mouse) ||
+             mouse = !strcmp(command, "mouse"),
+             touchpad = !strcmp(command, "touchpad");
+  if (optind < argc || (extra && !clawd && !mouse && !touchpad) ||
       (session.target.container && session.target.root)) {
     usage(stderr);
     return 2;
@@ -96,6 +100,8 @@ int main(int argc, char **argv) {
     return session_status();
   if (mouse && extra && atoi(extra) >= 10 && atoi(extra) <= 1000)
     return session_mouse(atoi(extra));
+  if (touchpad && extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))
+    return session_touchpad(!strcmp(extra, "on"));
   if (clawd) {
     session.foreground = true;
     session.clawd_seconds = extra ? atoi(extra) : 15;

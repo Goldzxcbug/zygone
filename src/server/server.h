@@ -38,6 +38,8 @@ void server_add_gpu(struct server *server, int pid, int fd);
 /* In percent: 100 is a pixel for each step of the mouse. No desktop can set it,
  * they only get told where the pointer is. */
 void server_mouse_speed(struct server *server, int percent);
+/* Whether the touchscreen moves the mouse, as a laptop's touchpad does. */
+void server_touchpad(struct server *server, bool on);
 /* Draws nothing and hears nothing, until server_show(). */
 void server_sleep(struct server *server);
 void server_run(struct server *server);

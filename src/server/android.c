@@ -121,6 +121,9 @@ static void control(int control_fd, void *data) {
   case CONTROL_MOUSE:
     server_mouse_speed(screen->server, message.speed);
     break;
+  case CONTROL_TOUCHPAD:
+    server_touchpad(screen->server, message.touchpad != 0);
+    break;
   case CONTROL_VOLUME:
     call(screen, screen->volume, message.louder);
     break;

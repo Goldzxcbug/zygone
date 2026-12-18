@@ -2,12 +2,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
- * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four]
+ * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four |
+ * pad]
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
  * With four it is a desktop on wlroots: it draws when it is told to, into one
- * of four, and has no fifth. */
+ * of four, and has no fifth. With pad the server was started with TOUCHPAD, and
+ * the fingers are a laptop's. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -37,7 +39,8 @@ static struct wp_presentation *presentation;
 static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height;
-static double touch_x, touch_y, mouse_x, mouse_y;
+static double touch_x, touch_y, mouse_x, mouse_y, wheel;
+static int left_down, left_up, right_down, right_up;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -147,8 +150,30 @@ static void leave(void *data, struct wl_pointer *pointer, uint32_t serial,
   (void)serial;
   (void)surface;
 }
-static const struct wl_pointer_listener pointer_listener = {
-    .enter = enter, .leave = leave, .motion = motion};
+static void button(void *data, struct wl_pointer *pointer, uint32_t serial,
+                   uint32_t time, uint32_t which, uint32_t state) {
+  (void)data;
+  (void)pointer;
+  (void)serial;
+  (void)time;
+  if (which == BTN_LEFT)
+    state ? left_down++ : left_up++;
+  else if (which == BTN_RIGHT)
+    state ? right_down++ : right_up++;
+}
+static void axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                 uint32_t which, wl_fixed_t value) {
+  (void)data;
+  (void)pointer;
+  (void)time;
+  if (which == WL_POINTER_AXIS_VERTICAL_SCROLL)
+    wheel += wl_fixed_to_double(value);
+}
+static const struct wl_pointer_listener pointer_listener = {.enter = enter,
+                                                            .leave = leave,
+                                                            .motion = motion,
+                                                            .button = button,
+                                                            .axis = axis};
 
 /* No two neighbours look the same, so a pixel that is off by one shows. */
 static int turn; /* each picture is another one */
@@ -275,6 +300,31 @@ static void send_events(const char *path, const struct input_event *events,
   close(fd);
 }
 
+/* One packet of the touchscreen's: finger number slot is at x, y, or lifted if
+ * x is negative. More of them make one packet when only the last one ends it.
+ */
+static void finger_at(const char *path, int slot, int x, int y, bool ends) {
+  const struct input_event events[] = {
+      {.type = EV_ABS, .code = ABS_MT_SLOT, .value = slot},
+      {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = x < 0 ? -1 : slot},
+      {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = x < 0 ? 0 : x},
+      {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = x < 0 ? 0 : y},
+      {.type = EV_SYN, .code = SYN_REPORT}};
+  const size_t count = x < 0 ? 2 : 4;
+  struct input_event packet[5];
+  memcpy(packet, events, count * sizeof(events[0]));
+  packet[count] = events[4];
+  send_events(path, packet, (count + (ends ? 1 : 0)) * sizeof(events[0]));
+}
+
+/* All of them down at once, and up again at once. */
+static void tap(const char *path, int fingers) {
+  for (int i = 0; i < fingers; i++)
+    finger_at(path, i, 300 + 100 * i, 800, i == fingers - 1);
+  for (int i = 0; i < fingers; i++)
+    finger_at(path, i, -1, 0, i == fingers - 1);
+}
+
 static void is_free(void *data, struct wl_buffer *which) {
   (void)which;
   *(bool *)data = true;
@@ -337,7 +387,8 @@ static void expect(const char *what, double got_x, double got_y, double x,
 int main(int argc, char **argv) {
   if (argc < 7)
     return 2;
-  const bool gpu_memory = argc > 7,
+  const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
+             gpu_memory = argc > 7 && !pad,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -473,6 +524,65 @@ int main(int argc, char **argv) {
         return 1;
       }
     }
+    return failed;
+  }
+
+  if (pad) {
+    const char *touch = argv[3];
+    const double x = width / 2 / 2.0, y = height / 2 / 2.0; /* the middle */
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 500, 650, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("a finger moves the mouse, at 1.5 pixels a step", mouse_x, mouse_y,
+           x + 75, y + 37.5);
+    expect("and is no touch, and no click", touch_x + touch_y,
+           left_down + left_up, 0, 0);
+    usleep(400000);
+    tap(touch, 1);
+    settle(display);
+    expect("a tap is a click", left_down, left_up, 1, 1);
+    usleep(400000);
+    tap(touch, 2);
+    settle(display);
+    expect("two fingers tap the right button", right_down, right_up, 1, 1);
+    usleep(400000);
+    finger_at(touch, 0, 300, 800, false);
+    finger_at(touch, 1, 400, 800, true);
+    finger_at(touch, 0, 300, 900, false);
+    finger_at(touch, 1, 400, 900, true);
+    finger_at(touch, 0, -1, 0, false);
+    finger_at(touch, 1, -1, 0, true);
+    settle(display);
+    expect("two fingers going down scroll up, and click nothing", wheel < 0,
+           right_down, 1, 1);
+    expect("and the mouse stays", mouse_x, mouse_y, x + 75, y + 37.5);
+    usleep(400000);
+    tap(touch, 1);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 500, 600, true);
+    settle(display);
+    expect("a tap and a touch hold the button", left_down, left_up, 3, 2);
+    expect("while the mouse moves", mouse_x, mouse_y, x + 150, y + 37.5);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("until the finger lifts", left_down, left_up, 3, 3);
+    usleep(400000);
+    tap(touch, 3);
+    finger_at(touch, 0, 401, 601, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("three fingers tap, and a finger is a touch again", touch_x, touch_y,
+           200.5, 300.5);
+    expect("that clicks nothing", left_down, right_down, 3, 1);
+    usleep(400000);
+    tap(touch, 3);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 400, 700, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("and after three more it moves the mouse", mouse_x, mouse_y, x + 150,
+           y + 112.5);
     return failed;
   }
 

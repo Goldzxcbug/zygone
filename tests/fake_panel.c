@@ -9,6 +9,8 @@
  * do. TOUCH_FIFO takes struct input_event, with axes as large as the panel.
  * Prints "picture" when a client first has one, and "frames N" at the end.
  *
+ * With TOUCHPAD set the touchscreen moves the mouse, as a laptop's does.
+ *
  * VSYNC_MS makes its clock tick that many milliseconds apart, whatever HZ says,
  * and never if it is 0.
  *
@@ -227,6 +229,7 @@ int main(int argc, char **argv) {
   }
   if (getenv("SPEED"))
     server_mouse_speed(server, atoi(getenv("SPEED")));
+  server_touchpad(server, getenv("TOUCHPAD") != NULL);
   server_run(server);
   server_destroy(server);
   printf("frames %lu, without a copy %lu\n", frames, shows);

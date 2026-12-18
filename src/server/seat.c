@@ -13,6 +13,9 @@ struct finger {
   int x, y; /* in the touchscreen's own units */
   bool changed;
 
+  double panel_x, panel_y; /* where it was in the last packet, if touching */
+  bool touching;
+
   struct surface
       *surface; /* where it went down, NULL if nowhere or gone since */
   struct wl_listener surface_destroyed;
@@ -90,8 +93,12 @@ static void end_packet(struct touch_device *device) {
   struct server *server = device->server;
   struct wl_resource *touch;
   struct wl_client *clients[MAX_FINGERS] = {0};
+  const bool pad = server->pad.on;
+  int touching = 0, moved = 0;
+  double dx = 0, dy = 0;
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct finger *finger = &device->fingers[i];
+    touching += finger->id >= 0;
     if (!finger->changed)
       continue;
     finger->changed = false;
@@ -101,6 +108,16 @@ static void end_packet(struct touch_device *device) {
                          (server->panel->height + server->panel->top) /
                          (device->max_y + 1) -
                      server->panel->top;
+    if (finger->id >= 0 && finger->touching) {
+      dx += x - finger->panel_x;
+      dy += y - finger->panel_y;
+      moved++;
+    }
+    finger->touching = finger->id >= 0;
+    finger->panel_x = x;
+    finger->panel_y = y;
+    if (pad)
+      continue;
     if (finger->id >= 0 && !finger->down) {
       finger_down(server, finger, i, x, y);
     } else if (finger->id < 0 && finger->down) {
@@ -124,11 +141,14 @@ static void end_packet(struct touch_device *device) {
       }
     }
   }
+  touchpad_packet(server, touching, moved ? dx / moved : 0,
+                  moved ? dy / moved : 0);
 }
 
 static void lift_all(struct touch_device *device) {
   for (int i = 0; i < MAX_FINGERS; i++) {
     device->fingers[i].changed = device->fingers[i].down;
+    device->fingers[i].touching = false;
     device->fingers[i].id = -1;
   }
   end_packet(device);
@@ -175,7 +195,8 @@ static void handle(struct touch_device *device, const struct input_event *event,
       end_packet(device);
     else /* a finger that rests on the dark panel is no touch when it wakes */
       for (int i = 0; i < MAX_FINGERS; i++)
-        device->fingers[i].changed = false, device->fingers[i].id = -1;
+        device->fingers[i].changed = device->fingers[i].touching = false,
+        device->fingers[i].id = -1;
     device->dropped = false;
     return;
   }
@@ -192,9 +213,12 @@ static void handle(struct touch_device *device, const struct input_event *event,
   case ABS_MT_TRACKING_ID:
     /* A new finger in a slot whose old one was never lifted in a packet of its
      * own. */
-    if (event->value >= 0 && finger->down && finger->id != event->value) {
-      finger_up(device->server, finger, device->slot);
-      finger_forget(finger);
+    if (event->value >= 0 && finger->id != event->value) {
+      finger->touching = false; /* its place says nothing of the old one's */
+      if (finger->down) {
+        finger_up(device->server, finger, device->slot);
+        finger_forget(finger);
+      }
     }
     finger->id = event->value;
     break;
@@ -297,6 +321,15 @@ static int device_ready(int fd, uint32_t mask, void *data) {
   return 0;
 }
 
+static void add_capabilities(struct server *server, uint32_t more) {
+  const uint32_t had = server->capabilities;
+  server->capabilities |= more;
+  struct wl_resource *seat;
+  if (server->capabilities != had)
+    wl_resource_for_each(seat, &server->seats)
+        wl_seat_send_capabilities(seat, server->capabilities);
+}
+
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse) {
   struct device *device = calloc(1, sizeof(*device));
@@ -311,19 +344,33 @@ bool server_add_device(struct server *server, int fd, bool keyboard,
   device->server = server;
   device->fd = fd;
   wl_list_insert(&server->devices, &device->link);
-  const uint32_t had = server->capabilities;
-  server->capabilities |= (keyboard ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
-                          (mouse ? WL_SEAT_CAPABILITY_POINTER : 0);
-  struct wl_resource *seat;
-  if (server->capabilities != had)
-    wl_resource_for_each(seat, &server->seats)
-        wl_seat_send_capabilities(seat, server->capabilities);
+  add_capabilities(server, (keyboard ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
+                               (mouse ? WL_SEAT_CAPABILITY_POINTER : 0));
   return true;
 }
 
 void server_mouse_speed(struct server *server, int percent) {
   if (percent > 0)
     server->pointer.speed = percent / 100.0;
+}
+
+void server_touchpad(struct server *server, bool on) {
+  struct pad *pad = &server->pad;
+  if (pad->on == on)
+    return;
+  pad->most = 0; /* what lifts below is no tap */
+  if (on && server->touch_device)
+    lift_all(server->touch_device); /* the touches a client still holds */
+  if (!on) {
+    pointer_release_all(server);
+    pointer_hide(server);
+  }
+  *pad = (struct pad){.on = on};
+  if (on) {
+    add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
+    pointer_motion(server, 0, 0); /* so it is seen where it is */
+    pointer_frame(server);
+  }
 }
 
 void seat_release_all(struct server *server) {

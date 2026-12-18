@@ -109,6 +109,7 @@ int session_start(const struct session *session);
 int session_stop(void);
 int session_status(void);
 int session_mouse(int percent); /* keeps it, and tells the running one */
+int session_touchpad(bool on);  /* the same */
 
 /* cli/check.c */
 int check(void);

@@ -31,6 +31,14 @@ struct pointer {
   int focus_x, focus_y, focus_scale, hot_x, hot_y;
 };
 
+struct pad {
+  bool on;  /* the touchscreen moves the mouse */
+  int most; /* fingers at once in this touch, 0 between two */
+  int64_t began_ms, tapped_ms; /* this touch, and the last tap of one finger */
+  double slid;                 /* how far this touch went, in panel pixels */
+  bool dragging, scrolling;
+};
+
 struct keyboard {
   struct wl_list resources; /* wl_keyboard */
   uint32_t down[KEYS / 32], locked;
@@ -60,6 +68,7 @@ struct server {
   uint32_t capabilities;  /* of the seat, they come with the devices */
   struct wl_list devices; /* struct device.link: keyboards and mice */
   struct pointer pointer;
+  struct pad pad;
   struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
@@ -250,6 +259,8 @@ void pointer_get(struct wl_client *client, struct wl_resource *seat,
 void pointer_motion(struct server *server, double dx, double dy);
 void pointer_button(struct server *server, uint32_t button, bool down);
 void pointer_wheel(struct server *server, enum wl_pointer_axis axis, int steps);
+/* By fingers. 0, 0 when they lift. */
+void pointer_scroll(struct server *server, double x, double y);
 void pointer_frame(struct server *server);
 void pointer_release_all(struct server *server);
 void pointer_hide(struct server *server);
@@ -264,6 +275,11 @@ void keyboard_release_all(struct server *server);
 
 /* seat.c, output.c */
 void seat_release_all(struct server *server);
+
+/* touchpad.c */
+/* After each packet of the touchscreen's: how many fingers are down, and how
+ * far those that were down before went, on average, in panel pixels. */
+void touchpad_packet(struct server *server, int fingers, double dx, double dy);
 void seat_init(struct server *server);
 void seat_finish(struct server *server);
 void output_init(struct server *server);
