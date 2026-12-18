@@ -4,7 +4,8 @@
 
 OUT := output
 NPROC := $(shell nproc 2>/dev/null || echo 4)
-ANDROID_HOME ?= $(HOME)/Android/Sdk
+# scripts/setup-debian.sh puts the SDK in /opt/android-sdk
+ANDROID_HOME ?= $(firstword $(wildcard $(HOME)/Android/Sdk /opt/android-sdk))
 NDK ?= $(lastword $(sort $(wildcard $(ANDROID_HOME)/ndk/*)))
 NDK_BIN := $(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
 MUSL_CC ?= $(firstword $(shell command -v aarch64-linux-musl-gcc) $(HOME)/toolchains/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc)
