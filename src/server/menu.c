@@ -754,7 +754,13 @@ void menu_finger(struct server *server, bool down, double x, double y) {
     menu_draw(server);
     return;
   }
-  menu_draw(server); /* no longer pressed */
+  /* A choice stays pressed until zygone's answer draws it made: drawn plain
+   * in between, it flashed off first. */
+  const bool choice =
+      target == CUTOUT || ((target == TOUCHSCREEN || target == TOUCHPAD) &&
+                           server->pad.on != (target == TOUCHPAD));
+  if (!choice || target != lifted)
+    menu_draw(server); /* no longer pressed */
   if (target > HANDLE && target == lifted) {
     server->menu.action = target;
     wl_event_loop_add_idle(server->loop, act, server);
