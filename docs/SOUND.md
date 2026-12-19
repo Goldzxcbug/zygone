@@ -8,19 +8,72 @@ a speaker only, and no microphone.
 `/run/zygone/speaker` in the guest is a pipe. Zygone makes it with the Wayland socket. What is written into
 it comes out of the phone: 48000 Hz, stereo, signed 16 bit, little endian.
 
+Desktops play sound through a sound server, PulseAudio or the newer PipeWire. Either one plays into that
+pipe with one file in the guest. Use the one your desktop already has: `ps -e | grep -E 'pulseaudio|pipewire'`
+in the guest tells which runs.
+
+> [!WARNING]
+> While the desktop is shown, Android's media volume is held at its top (see [How loud](#how-loud)), so a test
+> sound at the desktop's 100 % is as loud as the phone goes. Turn the desktop's volume down first.
+
 ## PulseAudio
 
-Put this file into the guest. PulseAudio then has an output named `phone` and uses it:
+1. Install it in the guest: `apt install pulseaudio pulseaudio-utils` on Debian.
+2. Put this file into the guest. PulseAudio then has an output named `phone` and uses it:
 
-```
-# /etc/pulse/default.pa.d/zygone.pa
-.ifexists /run/zygone/speaker
-load-module module-pipe-sink file=/run/zygone/speaker sink_name=phone format=s16le rate=48000 channels=2
-set-default-sink phone
-.endif
-```
+   ```
+   # /etc/pulse/default.pa.d/zygone.pa
+   .ifexists /run/zygone/speaker
+   load-module module-pipe-sink file=/run/zygone/speaker sink_name=phone format=s16le rate=48000 channels=2
+   set-default-sink phone
+   .endif
+   ```
 
-PulseAudio does not start by itself for root.
+3. Start it with the desktop. It does not start by itself for root, so a desktop started by a systemd unit, as
+   on [Desktops](DESKTOPS.md#starting-a-desktop), gets one more line in its `[Service]` part:
+
+   ```
+   ExecStartPre=-/usr/bin/pulseaudio --daemonize=yes --exit-idle-time=-1
+   ```
+
+4. Test it, quietly: `paplay` with any sound file. `pactl info` says `Default Sink: phone`.
+
+## PipeWire
+
+1. Install it in the guest: `apt install pipewire pipewire-bin wireplumber pipewire-pulse` on Debian.
+   WirePlumber connects programs to an output, and `pipewire-pulse` serves the programs and desktops that speak
+   PulseAudio, Plasma's volume applet among them.
+2. Put this file into the guest. PipeWire then has an output named `phone`, and WirePlumber makes it the default:
+
+   ```
+   # /etc/pipewire/pipewire.conf.d/zygone.conf
+   context.modules = [
+     { name = libpipewire-module-pipe-tunnel
+       args = {
+         tunnel.mode = sink
+         pipe.filename = "/run/zygone/speaker"
+         audio.format = S16LE
+         audio.rate = 48000
+         audio.channels = 2
+         audio.position = [ FL FR ]
+         node.name = phone
+         node.description = "Phone"
+       }
+       flags = [ ifexists nofail ]
+     }
+   ]
+   ```
+
+3. Start the three with the desktop, in place of PulseAudio's line:
+
+   ```
+   ExecStartPre=/bin/sh -c "pipewire & sleep 1; wireplumber & pipewire-pulse & sleep 2"
+   ```
+
+   Only one sound server may write into the pipe. Stop PulseAudio if it runs, or what both play is mixed.
+
+4. Test it, quietly: `pw-play` with any sound file. `pactl info` says `PulseAudio (on PipeWire ...)` and
+   `Default Sink: phone`.
 
 ## How loud
 
@@ -43,7 +96,9 @@ hides those. "Show virtual devices" in the applet's menu brings the phone back. 
 ## Where it was heard
 
 On the Galaxy A16, S10 and M14 during `--takeover`, from PulseAudio, with a YouTube video on the A16 and
-the M14. The table is in [Devices](DEVICES.md).
+the M14. From PipeWire 1.4.2 on the Galaxy A16, under Plasma without `--takeover`: a test tone from `pw-play`,
+and Plasma's volume popup and the phone's volume keys moving the `phone` output. The table is in
+[Devices](DEVICES.md).
 
 ---
 
