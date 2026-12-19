@@ -28,6 +28,9 @@ Coming out:
 3. What it left in the network is emptied.
 4. `netd` and Android start, and make their rules again.
 
+Android asks for the PIN, pattern or password again afterwards, as after a restart: its UI did restart. The
+Galaxy S10 said "Draw pattern after restart".
+
 The start screen is black, with Zygone's name, a bar of the time that is left, "Starting" and the container's
 name, and "Hold Volume Down to return to Android". It waits 90 seconds for a window. Then the screen is empty
 for 10 more, the container is
