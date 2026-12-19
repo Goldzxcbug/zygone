@@ -13,7 +13,7 @@ are on [Desktops](DESKTOPS.md).
 | Composer service | AIDL composer3 | HIDL 2.1 | HIDL 2.2 | |
 | Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | 1080x2400, 90 Hz |
 | `zygone check` | ok | ok | ok | ok |
-| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps | pixels, 54.5 fps | |
+| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps; 57.1 fps on 19 Dec with the menu's handle | pixels, 54.5 fps | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
 | Clawd, `--takeover` | seen | seen | seen | seen |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps |
