@@ -304,11 +304,21 @@ static void apply(struct surface *surface, struct surface_state *state) {
     int count;
     const struct placed *placed = scene(server, &count, NULL);
     const struct rect whole = {0, 0, width, height};
+    const struct rect damage = surface->current.damage;
+    /* Past the edge, and not all of it: measured on something else. A nested
+     * KWin 6.3.6 turned or scaled in its own settings measures on itself, and
+     * the rest of its picture would stay old. "Everything" is often sent as
+     * INT32_MAX, so that alone says nothing. */
+    if ((damage.x1 < 0 || damage.y1 < 0 || damage.x2 > width ||
+         damage.y2 > height) &&
+        !(damage.x1 <= 0 && damage.y1 <= 0 && damage.x2 >= width &&
+          damage.y2 >= height))
+      surface->damage_lies = true;
     /* shortcut: damage is not turned through the viewport, all of it is
      * drawn again. Turn it if a client that crops shows the cost. */
-    const struct rect d = surface_viewed(surface)
+    const struct rect d = surface_viewed(surface) || surface->damage_lies
                               ? whole
-                              : rect_intersect(surface->current.damage, whole);
+                              : rect_intersect(damage, whole);
     for (int i = 0; i < count; i++)
       if (placed[i].surface == surface && !rect_empty(d))
         server_damage(

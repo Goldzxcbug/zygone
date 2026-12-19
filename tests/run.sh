@@ -74,6 +74,9 @@ check "the server ends after it" ended
 server
 check "single pixels, stretched: one opaque, one see-through on it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pixel
 check "the server ends after them" ended
+server
+check "damage that reaches outside the window and leaves part of it out: all of it is drawn" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H liar
+check "the server ends after it" ended
 for view in "0 100" "90 100" "180 100" "270 100" "0 150" "90 75"; do
     set -- $view
     TURN=$1 ZOOM=$2 server

@@ -161,6 +161,7 @@ struct surface {
   struct wl_signal destroyed;
   struct wl_resource *viewport;   /* or NULL */
   struct wl_resource *constraint; /* a pointer lock or confinement, or NULL */
+  bool damage_lies; /* its damage was once measured on something else */
 };
 
 struct subsurface {

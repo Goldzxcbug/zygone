@@ -13,6 +13,8 @@
  * as a desktop on wlroots does. With viewport [dmabuf] it is stretched and
  * cropped by wp_viewporter, as a nested KWin and Xwayland ask. With pixel it
  * is one pixel of one colour, stretched, with a see-through one on it. */
+#include "../src/server/ring.h"
+
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -423,8 +425,9 @@ int main(int argc, char **argv) {
              turning = argc > 7 && !strcmp(argv[7], "turning"),
              viewport = argc > 7 && !strcmp(argv[7], "viewport"),
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
+             liar = argc > 7 && !strcmp(argv[7], "liar"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
-                          !turning && !viewport && !pixel,
+                          !turning && !viewport && !pixel && !liar,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -596,6 +599,36 @@ int main(int argc, char **argv) {
            panel_at(panel, width, 0, 0) == 0xff000000u,
            panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
            1);
+    return failed;
+  }
+
+  if (liar) {
+    /* A nested KWin 6.3.6 that was turned in its own settings sends damage
+     * measured on itself turned: it reaches outside the window and leaves
+     * part of it out. All of the new picture has to show anyway. */
+    struct wl_buffer *old = buffer(width, height, 0xff102030, false);
+    wl_surface_attach(surface, old, 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_surface_commit(surface);
+    settle(display);
+    /* Till each of the panel's pictures has been drawn whole once: after
+     * that only damage is drawn. */
+    for (int i = 0; i < RING_SIZE; i++) {
+      wl_surface_attach(surface, old, 0, 0);
+      wl_surface_damage(surface, 0, 0, 1, 1);
+      wl_surface_commit(surface);
+      settle(display);
+    }
+    wl_surface_attach(surface, buffer(width, height, 0xff204060, false), 0, 0);
+    wl_surface_damage(surface, 0, 0, height, width);
+    wl_surface_commit(surface);
+    settle(display);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    int wrong = 0;
+    for (int y = 0; y < height; y++)
+      for (int x = 0; x < width; x++)
+        wrong += panel_at(panel, width, x, y) != 0xff204060u;
+    expect("old pixels left", wrong, 0, 0, 0);
     return failed;
   }
 
