@@ -611,10 +611,11 @@ int main(int argc, char **argv) {
   }
 
   if (menu) {
-    /* Zygone's menu: its button shows, a tap opens the card above it, the
-     * Zoom tab's plus zooms, a drag puts the button on the other side, a tap
-     * beside the card closes it, and the window hears none of it. Touches are
-     * on the glass, which is the panel until the zoom. */
+    /* Zygone's menu: the handle shows, a tap opens the card, Zoom's plus
+     * zooms, a finger held on the handle moves it to the other side, a tap
+     * beside the card closes it, a swipe in from the handle opens it before
+     * the finger lifts, and the window hears none of it. Touches are on the
+     * glass, which is the panel until the zoom. */
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
     wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
@@ -623,13 +624,13 @@ int main(int argc, char **argv) {
     const uint8_t *panel = panel_open(argv[2], width, height);
     double bx, by, cx, cy;
     menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
-    expect("the button: the middle of its Z",
-           (panel_at(panel, width, (int)bx, (int)by) & 0xff) > 0xe0, 0, 1, 0);
+    expect("the handle: its light line",
+           (panel_at(panel, width, (int)bx, (int)by) & 0xff) > 0xc0, 0, 1, 0);
     tap_at(argv[3], (int)bx, (int)by);
     settle(display);
     double u = menu_u(width, height);
     menu_card_at(width, height, bx, by, &cx, &cy);
-    expect("the card above it",
+    expect("a tap: the card",
            (panel_at(panel, width, (int)(cx + 6 * u), (int)(cy + 100 * u)) &
             0xf0f0f0) == 0,
            0, 1, 0);
@@ -640,30 +641,45 @@ int main(int argc, char **argv) {
     const int zoomed_w = width * 100 / 125, zoomed_h = height * 100 / 125;
     expect("Zoom's plus: the size told", told_width, told_height, zoomed_w,
            zoomed_h);
-    /* The button stays where it was on the glass, and is dragged to the left
-     * half, a little lower. */
+    tap_at(argv[3], width - 80, 80); /* beside the card: closed */
+    settle(display);
+    /* The handle is where it was on the glass. Held still, then dragged to
+     * the left half, a little lower. */
     finger_at(argv[3], 0, (int)bx, (int)by, true);
+    settle(display);
+    usleep((MENU_HOLD_MS + 300) * 1000);
+    settle(display);
     finger_at(argv[3], 0, 300, (int)by + 68, true);
+    settle(display);
     finger_at(argv[3], 0, -1, 0, true);
     settle(display);
     panel = panel_open(argv[2], zoomed_w, zoomed_h);
     u = menu_u(zoomed_w, zoomed_h);
-    const double left_x = (MENU_EDGE + MENU_BUTTON / 2) * u,
-                 left_y = by / 1.25 + 68 / 1.25;
-    expect("dragged: on the left",
-           (panel_at(panel, zoomed_w, (int)left_x, (int)left_y) & 0xff) > 0xe0,
-           0, 1, 0);
-    tap_at(argv[3], (int)(left_x * 1.25), (int)(left_y * 1.25));
+    double lx, ly;
+    menu_button_at(zoomed_w, zoomed_h, 0, 0, &lx, &ly);
+    ly = (by + 68) / 1.25;
+    expect("held and dragged: on the left",
+           (panel_at(panel, zoomed_w, (int)lx, (int)ly) & 0xff) > 0xc0, 0, 1,
+           0);
+    tap_at(argv[3], (int)(lx * 1.25), (int)(ly * 1.25));
     settle(display);
-    menu_card_at(zoomed_w, zoomed_h, left_x, left_y, &cx, &cy);
+    menu_card_at(zoomed_w, zoomed_h, lx, ly, &cx, &cy);
     const int probe_x = (int)(cx + 6 * u), probe_y = (int)(cy + 100 * u);
-    expect("open again",
+    expect("a tap on it there: the card",
            (panel_at(panel, zoomed_w, probe_x, probe_y) & 0xf0f0f0) == 0, 0, 1,
            0);
-    tap_at(argv[3], width - 80, 80); /* beside the card */
+    tap_at(argv[3], width - 80, 80);
     settle(display);
     expect("a tap beside it closes it",
            panel_at(panel, zoomed_w, probe_x, probe_y), 0, 0xff102030u, 0);
+    finger_at(argv[3], 0, (int)(lx * 1.25), (int)(ly * 1.25), true);
+    finger_at(argv[3], 0, (int)((lx + 30 * u) * 1.25), (int)(ly * 1.25), true);
+    settle(display);
+    expect("a swipe in: the card, before the finger lifts",
+           (panel_at(panel, zoomed_w, probe_x, probe_y) & 0xf0f0f0) == 0, 0, 1,
+           0);
+    finger_at(argv[3], 0, -1, 0, true);
+    settle(display);
     expect("no touch reached the window", touch_x, 0, -1, 0);
     return failed;
   }

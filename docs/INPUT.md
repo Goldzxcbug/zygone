@@ -16,25 +16,27 @@ opens no menu for a finger that is held on its desktop. For that there is touchp
 
 ## Zygone's menu
 
-A small dark square with three dots floats over the desktop, on the right at first. Tap it and a card opens
-next to it, like a monitor's own menu, with a tab for each setting:
+A thin bar sits on the right edge of the screen, at the height of a thumb. Tap it, or swipe in from it, and a
+card opens beside it, like a monitor's own menu, with a tab for each setting:
 
 | Tab | Does |
 |---|---|
 | Rotate | Turns the picture a quarter either way, as [`zygone rotate`](USAGE.md#rotate) does |
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300, as [`zygone scale`](USAGE.md#scale) does |
-| Pointer | Touchscreen or touchpad, below, and the [mouse's speed](#the-mouses-speed) |
+| Touch | Touchscreen or touchpad, below |
+| Speed | The [mouse's speed](#the-mouses-speed), a quarter slower or faster |
 | Android | Back to Android, as Volume Down does. It takes two taps, the tab and then the button |
 
-Tap the square again, or anywhere beside the card, to close it. Push the square with a finger to move it: it goes
-to the nearer side when the finger lifts, and stays there the next time. It fades when it has not been touched
-for a few seconds.
+A tap anywhere beside the card closes it. To move the bar, hold a finger still on it for half a second, then drag
+it up or down, or across to the other edge. It stays where it was put the next time, and fades when it has not
+been touched for a few seconds. A finger that rests on the edge and lifts without moving does nothing.
 
 Each choice is kept, as the commands keep theirs. The card turns with the picture and stays open, so the next
 turn is one more tap.
 
-The square and the card are Zygone's, not the desktop's: a finger on them never reaches the desktop. So they work
-even when a desktop has turned or scaled itself and its own touch no longer lands where it should.
+The bar and the card are Zygone's, not the desktop's: a finger on them never reaches the desktop. So they work
+even when a desktop has turned or scaled itself and its own touch no longer lands where it should. A touch that
+starts in the bar's strip, about 6 mm wide, is the menu's: drag a window's scroll bar from below or above it.
 
 ## The touchscreen as a touchpad
 

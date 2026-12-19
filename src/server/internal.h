@@ -77,16 +77,18 @@ struct server {
   struct pointer pointer;
   struct pad pad;
   struct {
-    bool open;               /* the card, else only the button shows */
+    bool open;               /* the card, else only the handle shows */
     int tab;                 /* enum menu_tab, the card's */
-    bool left, placed;       /* the button's side, and whether it was put */
+    bool left, placed;       /* the handle's side, and whether it was put */
     int place;               /* how far down it is, of 1000 */
-    double x, y;             /* its middle while a finger drags it */
-    bool dragging, idle;     /* idle: faded, untouched for a while */
+    bool idle;               /* faded, untouched for a while */
     int target;              /* what the finger went down on */
-    double press_x, press_y; /* where */
+    int phase;               /* of a finger on the handle, menu.c's enum */
+    double press_x, press_y; /* where the finger went down */
+    double last_x, last_y;   /* where it is now */
+    double grab_x, grab_y;   /* the handle's middle less the finger, held */
     int action;              /* what act() does */
-    struct wl_event_source *idle_timer;
+    struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */

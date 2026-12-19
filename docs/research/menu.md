@@ -241,3 +241,273 @@ No icon set is used. Text is Cantarell (OFL), already in the tree.
 7. **A second menu layer** for the button, or one buffer for both (see section 3).
 
 Everything else (circles, pills) the 4 x 4 sampling in `capsule()` already does.
+
+---
+
+# Part 2: five tabs and the edge handle
+
+> [!NOTE]
+> Written the same day by a second design agent, and built as written. It replaces the floating button of
+> part 1 with a handle on the edge, and splits the Pointer tab into Touch and Speed.
+
+Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr, section "B2" below the old variants. Board
+"B2. Edge handle: live" can be played on the phone: tap the bar, swipe in from it, or hold it and drag. "B2. Five
+tabs" shows every tab, "B2. Edge handle: measurements" has the numbers at 4 px per u, and the portrait and
+landscape boards show each state. Canvas source: `gen.py` and `canvas/project/` next to this file (the B2 section of
+`gen.py`). 1 CSS px = 1u on the canvas, so its numbers are the ones below.
+
+This changes two things in the built menu (`src/server/menu.c`, `menu.h`, spec `docs/research/menu.md`) and keeps
+everything else: the card's size, colours, keys, the Rotate, Zoom and Android stages, act-on-lift, tap outside to
+close.
+
+1. The Pointer tab is split in two. **Touch** picks Touchscreen or Touchpad. **Speed** is the Zoom stage for pointer
+   speed. Five tabs: Rotate, Zoom, Touch, Speed, Android.
+2. The floating 40u button is replaced by an **edge handle**: a thin bar on the side of the glass with a wider,
+   taller touch zone behind it. Tap it or swipe in from it to open the card; hold it to move it.
+
+## 1. Units
+
+Unchanged: `u = min(short_side / 360, long_side / 780)`, `E = 12u`. No camera margin: Zygone's glass starts below
+the camera already (as built). `d` below is the distance inward from the glass edge the handle sits on, in u.
+
+New constants (u unless said):
+
+| Name | Value | What |
+|---|---|---|
+| `BAR_D`, `BAR_W`, `BAR_H` | 4, 6, 64 | the bar: from d 4 to d 10, 64 tall |
+| `ZONE_D`, `ZONE_H` | 32, 88 | the touch zone: d 0 to 32, 44 above and below the handle's middle |
+| `GRIP_W`, `GRIP_H` | 16, 72 | the handle while it is being moved |
+| `CORNER` | 40 | the zone keeps this far from the top and bottom glass edges |
+| `CARD_IN` | 14 | the card's side from the handle's glass edge (landscape) |
+| `SLOP` | 8 | today's `MENU_DRAG`: inside it a finger has not moved |
+| `SWIPE` | 16 | inward travel that opens the card |
+| `HOLD_MS` | 500 | still this long: the handle can be moved |
+
+`MENU_BUTTON`, `MENU_BUTTON_REACH` and `MENU_GAP` go.
+
+## 2. Colours
+
+All from part 1. New uses:
+
+| Name | Hex | Alpha | Premultiplied RGBA | Used for |
+|---|---|---|---|---|
+| handle-ground | #111111 | 0.55 | 9,9,9,140 | the bar's body, closed |
+| handle-core | #f2f2f2 | 0.85 | 205,205,205,217 | the light line inside it |
+| button-held | #262626 | 0.92 | 35,35,35,235 | bar body while a finger is on it; the grip's body |
+| button-held-edge | #f2f2f2 | 0.40 | 97,97,97,102 | the grip's 1u ring |
+| ink | #f2f2f2 | 1 | | core while held, grip lines, bar body while the card is open |
+| ink-dark | #000000 | 1 | | core while the card is open |
+| tile-pressed | #8c8c8c | 1 | | a Touch tile under the finger that is not chosen. Opaque on purpose: see the `touchscreen` glyph |
+
+The two-tone bar (dark body, light line) is what keeps it visible on a white wallpaper and on a black one.
+
+## 3. Tab row, five tabs
+
+Five tabs, **56u x 60u**, radius 14u, 7u apart, at y 12 to 72, `x = 12 + i x 63` for i = 0..4. 5 x 56 + 4 x 7 = 308.
+
+| i | Tab | Glyph | Label | Was |
+|---|---|---|---|---|
+| 0 | `MENU_ROTATE` | `rotate` | Rotate | |
+| 1 | `MENU_ZOOM` | `zoom` | Zoom | |
+| 2 | `MENU_TOUCH` | `touch` | Touch | half of Pointer |
+| 3 | `MENU_SPEED` | `speed` | Speed | the other half |
+| 4 | `MENU_ANDROID` | `android` | Android | |
+
+Inside a tab (tab coordinates): glyph in a 22u box with its top left at (17, 9), so centred at (28, 20); label
+Cantarell 11u centred at (28, 44), room 52u. Colours as part 1. First open: Zoom; then the last tab used.
+
+### The sixth tab (brightness, later)
+
+**Android stays a tab, the last one.** Six tabs of **48u x 60u, 4u apart**, `x = 12 + i x 52` (6 x 48 + 5 x 4 = 308),
+glyph centred at (24, 20), label room 44u. "Android" at 11u is about 40u wide, so it fits. Order: Rotate, Zoom,
+Touch, Speed, Light, Android.
+
+Why it stays: a tab tap only changes the stage, so a narrower tab or a tighter gap can cost a wrong tab but never a
+wrong action; leaving still takes the tab and then the pill. Moving Android anywhere else (a corner key, a gesture on
+the handle) adds a second kind of control for one action, and a gesture would be found by accident. If a seventh
+setting ever comes, that is the point to move it, not before.
+
+## 4. Stages
+
+The stage is 308u x 118u at card (12, 76), as before. Stage coordinates below.
+
+**One grid.** Every round key is 64u across with its middle at (36, 59) or (272, 59), on Rotate, Zoom and Speed.
+The Touch tiles and the Android pill are centred on the same line, y = 59. The Touch tiles span exactly from the
+left key's outer edge to the right key's (x 4 to 304). A value is Cantarell 40u at (154, 64) under a 12u caption at
+(154, 30) on every stage that has one.
+
+**Rotate, Zoom, Android**: as built.
+
+**Touch**
+
+| Part | Shape | Position | Look |
+|---|---|---|---|
+| Touchscreen tile | rounded rect 146u x 88u, radius 18u | x 4 to 150, y 15 to 103 | chosen: selected, otherwise key |
+| Touchpad tile | the same | x 158 to 304, y 15 to 103 | chosen when touchpad mode is on |
+| icon | `touchscreen` / `touchpad` in a 28u box | top left at tile (59, 13), centred at tile (73, 27) | ink, ink-dark on the chosen one |
+| name | Cantarell 15u "Touchscreen" / "Touchpad" | centred at tile (73, 56), room 130u | ink, ink-dark on the chosen one |
+| what it does | Cantarell 11u "Tap what you see" / "Move a pointer" | centred at tile (73, 74), room 130u | label, label-dark on the chosen one |
+
+- Targets are the tile rectangles (`TOUCHSCREEN`, `TOUCHPAD`, as today). No slop around them: the gap between them is
+  8u and a tile is far bigger than a finger.
+- Under the finger and not chosen: ground tile-pressed, ink-dark. The chosen tile does not change under a finger,
+  and tapping it does nothing (as today).
+- A tap on the other tile asks `CONTROL_TOUCHPAD` on lift, the same `act()` branch as today. Switching redraws two
+  tiles and nothing moves.
+
+**Speed** (the Zoom stage, for `pointer.speed`)
+
+| Part | Shape | Position | Look |
+|---|---|---|---|
+| slower key | circle d 64u | centre (36, 59) | key, glyph `minus` 30u; key-off below 10% |
+| faster key | circle d 64u | centre (272, 59) | key, glyph `plus` 30u; key-off above 1000% |
+| caption | Cantarell 12u | centre (154, 30) | label. "Mouse speed" in Touchscreen mode, "Touchpad speed" in Touchpad mode |
+| value | Cantarell 40u, "150%" | centre (154, 64), room 140u | ink |
+| bar | capsule 120u x 3u, x 94 to 214 | centre y 95 | track; fill 120 x ln(speed / 10) / ln(100) |
+
+Steps and limits as today (`x 4/5`, `x 5/4`, `MOUSE_LEAST` 10, `MOUSE_MOST` 1000). Key hit radius as Zoom (32 + 4).
+"1000%" at 40u is about 125u, inside the 140u room.
+
+In code: `enum menu_tab { MENU_ROTATE, MENU_ZOOM, MENU_TOUCH, MENU_SPEED, MENU_ANDROID, MENU_TABS }`,
+`menu_tab_x(i) = 12 + i * 63`, `MENU_TAB_W 56`. `card_target()` and `act()` lose the Pointer branch: Touch returns
+`TOUCHSCREEN`/`TOUCHPAD` from the tile rectangles, Speed goes through the `MENU_ROTATE || MENU_ZOOM` key test and
+the old speed branch of `act()` moves under `MENU_SPEED`.
+
+## 5. The edge handle
+
+### Look
+
+The handle's layer is **16u x 80u**, one buffer, redrawn per state and otherwise only moved. At rest its outer side
+lies on the glass edge (`x = W - 16u` on the right, 0 on the left) and its middle on the handle's height `hy`
+(`y = hy - 40u`). Drawn inside it, for the right edge (mirror for the left):
+
+| State | Bar (capsule, radius = half its width) | Core (capsule, centred in the bar) | Layer |
+|---|---|---|---|
+| rest | 6u x 64u, d 4 to 10, handle-ground | 2u x 52u, handle-core | |
+| idle (4 s untouched, card closed) | as rest | as rest | 0.45 of every alpha (`IDLE_FADE`, as today) |
+| held (finger down, not yet anything else) | **10u x 80u**, d 3 to 13, button-held | 3u x 68u, ink | |
+| open (card open) | 6u x 64u, d 4 to 10, ink | 2u x 52u, ink-dark | |
+| armed and moving | not drawn | | the grip, below |
+
+Held grows past a fingertip (a fingertip is about 50u on the S10), so the light ends show above and below the finger
+and the person sees the hit at once, which the old pill never showed.
+
+**Grip** (armed, and while moving): rounded rect 16u x 72u, radius 8u, centred in the layer's width and on `hy`;
+body button-held, 1u ring button-held-edge (frame between the 16 x 72 and the 14 x 70, radius 8 and 7); three
+segments 6u long, stroke 1.5u, ink, at x 5 to 11 (layer coordinates) and y = middle - 6, middle, middle + 6. It
+says "this can be moved" and looks like the old button's held state.
+
+Default place: right edge, `place = 720` (today's `MENU_RIGHT` and `MENU_PLACE`).
+
+```
+hy = CORNER + ZONE_H / 2 + (H - 2 x CORNER - ZONE_H) x place / 1000      that is 84u to H - 84u
+```
+
+Portrait (H = 780u): 84 to 696, default 525. Landscape (H = 360u): 84 to 276, default 222. The zone then never
+reaches into the glass's rounded corners or the top and bottom 40u, where a curved panel is least reliable.
+`CONTROL_BUTTON` keeps its encoding (place, + 1000 for the right side), so a saved place survives the change and a
+turn keeps the side and the height.
+
+### Touch zone
+
+```
+right edge:  W - 32u <= x <= W        and   |y - hy| <= 44u
+left edge:   0 <= x <= 32u            and   |y - hy| <= 44u
+```
+
+32u is 6 mm on the S10 (u is about 0.18 mm there): past the curve, where touches register reliably, and wide
+enough to catch a finger aimed at the bar that the panel reports a few units inward. When the raw edge recording
+says how far inward edge touches land, set `ZONE_D` to that offset + 16u (a fingertip's half width), and not below
+24u.
+
+Hit order in `menu_wants()`:
+
+1. Card open: only the card counts. Anything that is not on the card, the handle included, is "outside" and closes
+   the card on lift, as today. (In portrait the card covers d 14 to 32 of the zone, so this also keeps the right
+   key's 36u reach whole.)
+2. Card closed: the zone. A finger that goes down in it belongs to the menu until it lifts, as the button's did.
+3. Otherwise the guest.
+
+### Gestures
+
+Measured from where the finger went down, in u, with `in` = travel toward the middle of the glass (`-dx` on the
+right edge, `dx` on the left) and `dy` the travel along the edge.
+
+| Phase | Event | Result |
+|---|---|---|
+| (down in the zone) | | **pressed**: draw held, start the `HOLD_MS` timer |
+| pressed | lift, moved <= `SLOP` | **tap**: open the card (it was closed, see hit order) |
+| pressed | `in >= SWIPE` and `in >= 1.5 x abs(dy)` | **swipe**: open the card **now**, not on lift; draw open; the rest of the touch is ignored |
+| pressed | moved > `SLOP` any other way (along the edge, outward) | **cancelled**: draw rest; the rest of the touch is ignored, nothing on lift |
+| pressed | timer fires, moved <= `SLOP` | **armed**: draw the grip in place |
+| armed | moved > `SLOP` from where it was armed | **moving**: the grip's middle follows the finger at the grab offset, clamped to x in [E + 8, W - E - 8] and y in [84, H - 84]. Move the layer only (`panel->button(panel, NULL, ...)`) |
+| armed | lift without moving | **nothing**: draw rest. This is what keeps a palm or a grip on the edge from opening anything |
+| moving | lift | side = left if the grip's middle is left of W / 2, else right; `hy` = the grip's y; save with `CONTROL_BUTTON`; draw rest at the new place |
+
+- The timer is a `wl_event_loop_add_timer` like the idle one; the long press needs it because a still finger sends
+  no events. Cancel it on lift and on cancel.
+- Tap and swipe only open. Closing is a tap outside the card (the handle counts as outside), as today.
+- Optional, only if it is cheap: on lift after moving, slide to the edge over 160 ms, ease-out. Without it, jump.
+- Optional: open the card with a 120 ms fade, as part 1 says. No slide: a moving card is slower to read.
+
+Why a swipe opens at the threshold: the swipe is the deliberate gesture, and opening while the finger still travels
+is what makes it feel like Samsung's edge panel instead of a button that waits for a lift.
+
+What it costs: a touch that starts in the 32u x 88u zone never reaches the guest, so a window's scroll bar under it
+cannot be dragged there. The zone is small and the handle can be moved; a scroll that starts there is cancelled and
+does nothing, it does not move the handle.
+
+### Where the card opens
+
+```
+portrait  (W <= H):  x = (W - 332u) / 2
+landscape (W > H):   x = W - CARD_IN - 332u  with the handle on the right,  CARD_IN  on the left
+both:                y = hy - 103u, clamped to [E, H - E - 206u]
+```
+
+The card's middle is on the handle's height, so it reads as coming out of it; near the top or bottom the clamp holds
+it 12u from the glass and the handle stays where it is. In landscape the card sits 14u from the handle's edge, beside
+the bar, with the zone behind its first 18u. That is the same 14u a centred card has on a 360u portrait panel.
+
+`menu_card_at()` keeps its shape: replace `off = (MENU_BUTTON / 2 + MENU_GAP) * u` and the above/below choice with
+the two lines above.
+
+## 6. Glyphs
+
+24u box, round caps, stroke 1.75u unless said, as part 1. A rounded-rect outline "x a..b, y c..d, radius r" is drawn
+as `draw_round_frame` with the outer rect grown by half the stroke and radius r + stroke / 2, as `ROTATE` does now.
+`draw_arc(cx, cy, r, start, sweep)` angles: 0 is +x, positive turns clockwise on screen (y down).
+
+| Name | Construction |
+|---|---|
+| `touch` (tab) | a fingertip with two ripples. Finger: segments (9,22)-(9,13) and (15,22)-(15,13), arc centre (12,13) r 3, start 180, sweep 180. Ripples: arc centre (12,13) r 6.5, start -150, sweep 120; arc centre (12,13) r 10, start -140, sweep 100 |
+| `speed` (tab) | a gauge. Arc centre (12,14) r 8, start 150, sweep 240. Needle segment (12,14)-(16.5,9.5). Hub: filled circle centre (12,14) r 1.75 |
+| `touchscreen` (tile) | a phone with a finger on it. Rounded-rect outline x 3..15, y 2..20, radius 2.5. Then a knock-out: segment (14.5,23.5)-(14.5,13), width 8.5, in the **tile's ground colour** (it hides the phone's corner under the finger, as the Android eyes are holes). Then the finger: segments (12,23)-(12,13) and (17,23)-(17,13), arc centre (14.5,13) r 2.5, start 180, sweep 180. Ripple: arc centre (14.5,11.2) r 5, start -160, sweep 140 |
+| `touchpad` (tile) | a laptop touchpad. Rounded-rect outline x 3..21, y 5..19, radius 2.5. Segments (3,15)-(21,15) and (12,15)-(12,19) |
+| `grip` | see section 5: three 6u segments, stroke 1.5u |
+
+The knock-out only works over an opaque ground, which is why a pressed Touch tile is the opaque tile-pressed and not
+part 1's `INK` at 0.6.
+
+## 7. What the code needs
+
+Nothing new in `draw.c`: capsules are `draw_round_rect` with radius w / 2, the rest is segments, arcs, circles and
+frames that exist. In `menu.c` and `menu.h`:
+
+1. Tabs and stages, section 4.
+2. `BUTTON` target becomes the handle; `menu_wants()` tests the zone (section 5), card first when open.
+3. `button_finger()` becomes the phase table above. New state: `phase` (pressed, armed, moving, done) and a
+   `hold_timer` next to `idle_timer`, destroyed in `menu_destroy()`.
+4. `draw_button()` draws the 16u x 80u layer per state; `put_button()` places it on the edge, or centred on the
+   finger while moving.
+5. `menu_button_at()` returns the bar's middle: `x = W - 7u` (or `7u` on the left), `y = hy` from the formula above.
+   `menu_card_at()`: the formulas above. `tests/scaled.c` taps through both (lines 625 to 637, fine as they are) and
+   also builds the left button's middle by hand from `MENU_EDGE + MENU_BUTTON / 2` (line 651): that line becomes
+   `menu_button_at(..., 0, place, ...)`.
+
+## 8. Not decided here
+
+- The zone's width, 32u, is a guess for the S10's curve until the raw edge recording shows where edge touches land.
+- A second finger landing while one is in the zone (a palm and a thumb) could cancel the handle. Left out: the
+  seat hands fingers to the menu one at a time and has no hook for it, and "hold then lift does nothing" already
+  covers a still palm.

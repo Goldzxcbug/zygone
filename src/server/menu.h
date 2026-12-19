@@ -15,55 +15,78 @@ static inline double menu_u(int width, int height) {
   return s / 360 < l / 780 ? s / 360 : l / 780;
 }
 
-#define MENU_EDGE 12   /* from the glass's edges: curved ones lose touches */
-#define MENU_BUTTON 40 /* the floating button, square */
-#define MENU_BUTTON_REACH 30 /* a finger takes it this far from its middle */
-#define MENU_DRAG 8          /* past this it is a drag, not a tap */
+#define MENU_EDGE 12 /* from the glass's edges: curved ones lose touches */
 #define MENU_CARD_W 332
 #define MENU_CARD_H 206
-#define MENU_GAP 8 /* between the button and the card */
 
-enum menu_tab { MENU_ROTATE, MENU_ZOOM, MENU_POINTER, MENU_ANDROID, MENU_TABS };
+/* The handle on the glass's side: a bar, and a wider and taller place behind it
+ * that a finger may land on. Distances are inward from that side. */
+#define MENU_BAR_D 4
+#define MENU_BAR_W 6
+#define MENU_BAR_H 64
+#define MENU_LAYER_W 16 /* its layer, which the bar grows in */
+#define MENU_LAYER_H 80
+#define MENU_ZONE_D 32
+#define MENU_ZONE_H 88
+#define MENU_CORNER 40   /* the zone keeps this far from the top and bottom */
+#define MENU_CARD_IN 14  /* the card from the handle's side, in landscape */
+#define MENU_SLOP 8      /* within this a finger has not moved */
+#define MENU_SWIPE 16    /* this far inward, the card opens */
+#define MENU_HOLD_MS 500 /* this long still, the handle can be moved */
 
-/* A tab: 71 by 60, at y 12. */
-static inline double menu_tab_x(int tab) { return 12 + tab * 79; }
+enum menu_tab {
+  MENU_ROTATE,
+  MENU_ZOOM,
+  MENU_TOUCH,
+  MENU_SPEED,
+  MENU_ANDROID,
+  MENU_TABS
+};
+
+/* A tab: 56 by 60, at y 12. */
+static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_TAB_Y 12
-#define MENU_TAB_W 71
+#define MENU_TAB_W 56
 #define MENU_TAB_H 60
 /* The stage below the tabs. */
 #define MENU_STAGE_X 12
 #define MENU_STAGE_Y 76
-/* Round keys on Rotate and Zoom, 64 across, in stage coordinates. */
+/* Round keys on Rotate, Zoom and Speed, 64 across, in stage coordinates. */
 #define MENU_KEY_Y 59
 #define MENU_KEY_LEFT 36
 #define MENU_KEY_RIGHT 272
 #define MENU_KEY_D 64
 
-/* The button's middle where it was put: on the left or the right, place of
- * 1000 of the way down what it can reach. */
+/* The handle's middle where it was put: on the left or the right side, place
+ * of 1000 of the way down what it can reach. */
 static inline void menu_button_at(int width, int height, int right, int place,
                                   double *x, double *y) {
   const double u = menu_u(width, height),
-               near = (MENU_EDGE + MENU_BUTTON / 2) * u;
-  *x = right ? width - near : near;
-  *y = near + (height - 2 * near) * place / 1000;
+               top = (MENU_CORNER + MENU_ZONE_H / 2) * u,
+               middle = (MENU_BAR_D + MENU_BAR_W / 2) * u;
+  *x = right ? width - middle : middle;
+  *y = top + (height - 2 * top) * place / 1000;
 }
 
-/* The card's top left, next to a button whose middle is at bx, by. */
+/* Whether a finger at x, y is on the handle whose middle is at bx, by. */
+static inline int menu_on_handle(int width, int height, double bx, double by,
+                                 double x, double y) {
+  const double u = menu_u(width, height), zone = MENU_ZONE_D * u, dy = y - by;
+  const int right = bx > width / 2.0;
+  return (right ? x >= width - zone : x <= zone) &&
+         dy >= -MENU_ZONE_H / 2 * u && dy <= MENU_ZONE_H / 2 * u;
+}
+
+/* The card's top left, beside the handle whose middle is at bx, by: centred
+ * on a panel standing up, at its side on one lying down, level with it. */
 static inline void menu_card_at(int width, int height, double bx, double by,
                                 double *x, double *y) {
   const double u = menu_u(width, height), e = MENU_EDGE * u,
-               w = MENU_CARD_W * u, h = MENU_CARD_H * u,
-               off = (MENU_BUTTON / 2 + MENU_GAP) * u;
-  double cx, cy;
-  if (width <= height) { /* above or below it */
-    cx = (width - w) / 2;
-    cy = by < height / 2.0 ? by + off : by - off - h;
-  } else { /* beside it */
-    cx = bx > width / 2.0 ? bx - off - w : bx + off;
-    cy = by - h / 2;
-  }
-  *x = cx < e ? e : cx > width - e - w ? width - e - w : cx;
+               w = MENU_CARD_W * u, h = MENU_CARD_H * u, in = MENU_CARD_IN * u;
+  const double cy = by - h / 2;
+  *x = width <= height    ? (width - w) / 2
+       : bx > width / 2.0 ? width - in - w
+                          : in;
   *y = cy < e ? e : cy > height - e - h ? height - e - h : cy;
 }
 

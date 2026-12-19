@@ -1,11 +1,12 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* Zygone's own settings, as a monitor's menu: a floating button that a finger
- * can move, and a card next to it with a tab for each setting. They are drawn
- * above the guest and touched before it, so they still work when a desktop has
- * turned or scaled itself and broken its own touch. A key asks for a setting
- * as a line in the control pipe would, and the change comes back through
- * server_resized() and the others, which draw the menu again. */
+/* Zygone's own settings, as a monitor's menu: a handle on the glass's side
+ * that a finger taps or swipes in from, and a card beside it with a tab for
+ * each setting. They are drawn above the guest and touched before it, so they
+ * still work when a desktop has turned or scaled itself and broken its own
+ * touch. A key asks for a setting as a line in the control pipe would, and the
+ * change comes back through server_resized() and the others, which draw the
+ * menu again. */
 #include "menu.h"
 
 #include "../include/control.h"
@@ -16,7 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define IDLE_MS 4000 /* untouched this long, the button fades */
+#define IDLE_MS 4000 /* untouched this long, the handle fades */
 #define IDLE_FADE 0.45
 
 /* The splash's greys. */
@@ -28,13 +29,21 @@
 /* What a finger went down on. */
 enum target {
   NOTHING, /* beside the card: closes it */
-  BUTTON,
+  HANDLE,
   TAB, /* + enum menu_tab */
   LEFT = TAB + MENU_TABS,
   RIGHT,
   TOUCHSCREEN,
   TOUCHPAD,
   LEAVE,
+};
+
+/* What a finger on the handle is doing. */
+enum phase {
+  PRESSED, /* down, and not yet anything else */
+  ARMED,   /* held still: the handle can be moved */
+  MOVING,
+  DONE, /* opened, or let go of: the rest of the touch does nothing */
 };
 
 enum glyph {
@@ -44,7 +53,10 @@ enum glyph {
   TURN_RIGHT,
   ROTATE,
   ZOOM,
-  POINTER,
+  TOUCH,
+  SPEED,
+  SCREEN, /* a phone with a finger on it */
+  PAD,    /* a laptop's touchpad */
   ANDROID,
 };
 
@@ -56,6 +68,14 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
 #define LINE(x0, y0, x1, y1, w)                                                \
   draw_segment(c, x + (x0) * s, y + (y0) * s, x + (x1) * s, y + (y1) * s,      \
                (w) * s, ink)
+#define ARC(cx, cy, r, start, sweep, w)                                        \
+  draw_arc(c, x + (cx) * s, y + (cy) * s, (r) * s, (start) * DEG,              \
+           (sweep) * DEG, (w) * s, ink)
+/* A rounded rectangle's line, centred on x0..x1, y0..y1. */
+#define OUTLINE(x0, y0, x1, y1, r, w)                                          \
+  draw_round_frame(c, x + ((x0) - (w) / 2) * s, y + ((y0) - (w) / 2) * s,      \
+                   ((x1) - (x0) + (w)) * s, ((y1) - (y0) + (w)) * s,           \
+                   ((r) + (w) / 2) * s, (w) * s, ink)
 #define DEG (M_PI / 180)
   switch (which) {
   case PLUS:
@@ -65,24 +85,20 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     LINE(5, 12, 19, 12, 2);
     break;
   case TURN_RIGHT: /* most of a circle, and its head */
-    draw_arc(c, x + 12 * s, y + 12 * s, 7 * s, -45 * DEG, 315 * DEG, 2 * s,
-             ink);
+    ARC(12, 12, 7, -45, 315, 2);
     LINE(14, 5, 10.5, 1.5, 2);
     LINE(14, 5, 10.5, 8.5, 2);
     break;
   case TURN_LEFT: /* the same, mirrored */
-    draw_arc(c, x + 12 * s, y + 12 * s, 7 * s, -90 * DEG, 315 * DEG, 2 * s,
-             ink);
+    ARC(12, 12, 7, -90, 315, 2);
     LINE(10, 5, 13.5, 1.5, 2);
     LINE(10, 5, 13.5, 8.5, 2);
     break;
   case ROTATE: /* a phone, and an arrow round it */
-    draw_arc(c, x + 12 * s, y + 12 * s, 8 * s, -30 * DEG, 300 * DEG, 1.75 * s,
-             ink);
+    ARC(12, 12, 8, -30, 300, 1.75);
     LINE(14, 4, 11, 1, 1.75);
     LINE(14, 4, 11, 7, 1.75);
-    draw_round_frame(c, x + 8.25 * s, y + 6.75 * s, 7.5 * s, 10.5 * s, 2.25 * s,
-                     1.5 * s, ink);
+    OUTLINE(9, 7.5, 15, 16.5, 1.5, 1.5);
     break;
   case ZOOM: /* a magnifier with a plus */
     draw_ring(c, x + 10.5 * s, y + 10.5 * s, 6.5 * s, 1.75 * s, ink);
@@ -90,11 +106,32 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     LINE(8, 10.5, 13, 10.5, 1.75);
     LINE(10.5, 8, 10.5, 13, 1.75);
     break;
-  case POINTER: /* the arrow a mouse moves */
-    LINE(7, 4, 7, 19, 1.75);
-    LINE(7, 19, 11, 15, 1.75);
-    LINE(11, 15, 17, 15, 1.75);
-    LINE(17, 15, 7, 4, 1.75);
+  case TOUCH: /* a fingertip, and two ripples */
+    LINE(9, 22, 9, 13, 1.75);
+    LINE(15, 22, 15, 13, 1.75);
+    ARC(12, 13, 3, 180, 180, 1.75);
+    ARC(12, 13, 6.5, -150, 120, 1.75);
+    ARC(12, 13, 10, -140, 100, 1.75);
+    break;
+  case SPEED: /* a gauge */
+    ARC(12, 14, 8, 150, 240, 1.75);
+    LINE(12, 14, 16.5, 9.5, 1.75);
+    draw_circle(c, x + 12 * s, y + 14 * s, 1.75 * s, ink);
+    break;
+  case SCREEN:
+    OUTLINE(3, 2, 15, 20, 2.5, 1.75);
+    /* The phone's corner under the finger is hidden in the ground's colour. */
+    draw_segment(c, x + 14.5 * s, y + 23.5 * s, x + 14.5 * s, y + 13 * s,
+                 8.5 * s, ground);
+    LINE(12, 23, 12, 13, 1.75);
+    LINE(17, 23, 17, 13, 1.75);
+    ARC(14.5, 13, 2.5, 180, 180, 1.75);
+    ARC(14.5, 11.2, 5, -160, 140, 1.75);
+    break;
+  case PAD:
+    OUTLINE(3, 5, 21, 19, 2.5, 1.75);
+    LINE(3, 15, 21, 15, 1.75);
+    LINE(12, 15, 12, 19, 1.75);
     break;
   case ANDROID:
     /* The Android robot is reproduced or modified from work created and shared
@@ -109,6 +146,8 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     break;
   }
 #undef LINE
+#undef ARC
+#undef OUTLINE
 #undef DEG
 }
 
@@ -116,63 +155,82 @@ static double u_of(const struct panel *panel) {
   return menu_u(panel->width, panel->height);
 }
 
-/* The button's middle, where it was put or where a finger drags it. */
-static void button_middle(const struct server *server, double *x, double *y) {
+/* The handle's middle, where it was put. */
+static void handle_middle(const struct server *server, double *x, double *y) {
   const struct panel *panel = server->panel;
-  if (server->menu.dragging) {
-    *x = server->menu.x;
-    *y = server->menu.y;
-    return;
-  }
   menu_button_at(panel->width, panel->height, !server->menu.left,
                  server->menu.placed ? server->menu.place : MENU_PLACE, x, y);
 }
 
 static void card_corner(const struct server *server, double *x, double *y) {
   double bx, by;
-  button_middle(server, &bx, &by);
+  handle_middle(server, &bx, &by);
   menu_card_at(server->panel->width, server->panel->height, bx, by, x, y);
 }
 
-static int button_size(const struct panel *panel) {
-  return (int)ceil(MENU_BUTTON * u_of(panel));
-}
-
-/* Puts the button's layer with its middle at x, y. pixels NULL only moves it.
- */
-static void put_button(struct panel *panel, const uint32_t *pixels, double x,
-                       double y) {
-  const int size = button_size(panel);
-  panel->button(panel, pixels, size, size, (int)lround(x - size / 2.0),
-                (int)lround(y - size / 2.0));
-}
-
-static void draw_button(struct server *server) {
+/* The handle's layer. Moving it only moves the layer: pixels NULL. While a
+ * finger moves it, it is centred on x, y; else it lies on its side. */
+static void put_handle(struct server *server, const uint32_t *pixels,
+                       bool moving, double x, double y) {
   struct panel *panel = server->panel;
   const double u = u_of(panel);
-  const int size = button_size(panel);
-  struct canvas c = {calloc((size_t)size * (size_t)size, 4), size, size};
+  const int w = (int)ceil(MENU_LAYER_W * u), h = (int)ceil(MENU_LAYER_H * u);
+  const double left = moving              ? x - w / 2.0
+                      : server->menu.left ? 0
+                                          : panel->width - w;
+  panel->button(panel, pixels, w, h, (int)lround(left),
+                (int)lround(y - h / 2.0));
+}
+
+/* A bar with round ends, wide by tall, its outer side at d from the layer's
+ * side that lies on the glass's edge. */
+static void bar(const struct canvas *c, const struct server *server, double u,
+                double d, double wide, double tall, uint32_t colour) {
+  const double x = server->menu.left ? d : MENU_LAYER_W - d - wide;
+  draw_round_rect(c, x * u, (MENU_LAYER_H - tall) / 2 * u, wide * u, tall * u,
+                  wide / 2 * u, colour);
+}
+
+static void draw_handle(struct server *server) {
+  struct panel *panel = server->panel;
+  const double u = u_of(panel);
+  const int w = (int)ceil(MENU_LAYER_W * u), h = (int)ceil(MENU_LAYER_H * u);
+  struct canvas c = {calloc((size_t)w * (size_t)h, 4), w, h};
   if (!c.pixels)
     return;
-  const bool held = server->menu.target == BUTTON, open = server->menu.open;
-  const double fade = server->menu.idle && !held && !open ? IDLE_FADE : 1;
-  const uint32_t edge = open   ? draw_colour(INK, 1)
-                        : held ? draw_colour(INK, 0.40)
-                               : draw_colour(INK, 0.22 * fade),
-                 body = open   ? draw_colour(INK, 1)
-                        : held ? draw_colour(KEY, 0.92)
-                               : draw_colour(0x111111u, 0.78 * fade),
-                 mark = open ? draw_colour(0, 1) : draw_colour(INK, fade);
-  draw_round_frame(&c, 0, 0, MENU_BUTTON * u, MENU_BUTTON * u, 12 * u, u, edge);
-  draw_round_rect(&c, u, u, (MENU_BUTTON - 2) * u, (MENU_BUTTON - 2) * u,
-                  11 * u, body);
-  /* Zygone's Z, in one stroke. */
-  draw_segment(&c, 13 * u, 14 * u, 27 * u, 14 * u, 2.5 * u, mark);
-  draw_segment(&c, 27 * u, 14 * u, 13 * u, 26 * u, 2.5 * u, mark);
-  draw_segment(&c, 13 * u, 26 * u, 27 * u, 26 * u, 2.5 * u, mark);
-  double x, y;
-  button_middle(server, &x, &y);
-  put_button(panel, c.pixels, x, y);
+  const bool on = server->menu.target == HANDLE;
+  const int phase = server->menu.phase;
+  if (on && (phase == ARMED || phase == MOVING)) { /* the grip */
+    const double gx = (MENU_LAYER_W - 16) / 2.0, gy = (MENU_LAYER_H - 72) / 2.0;
+    draw_round_rect(&c, gx * u, gy * u, 16 * u, 72 * u, 8 * u,
+                    draw_colour(KEY, 0.92));
+    draw_round_frame(&c, gx * u, gy * u, 16 * u, 72 * u, 8 * u, u,
+                     draw_colour(INK, 0.40));
+    for (int i = -1; i <= 1; i++)
+      draw_segment(&c, 5 * u, (MENU_LAYER_H / 2 + 6 * i) * u, 11 * u,
+                   (MENU_LAYER_H / 2 + 6 * i) * u, 1.5 * u,
+                   draw_colour(INK, 1));
+  } else if (on && phase == PRESSED) { /* grown past the finger */
+    bar(&c, server, u, 3, 10, 80, draw_colour(KEY, 0.92));
+    bar(&c, server, u, 6.5, 3, 68, draw_colour(INK, 1));
+  } else if (server->menu.open) {
+    bar(&c, server, u, MENU_BAR_D, MENU_BAR_W, MENU_BAR_H, draw_colour(INK, 1));
+    bar(&c, server, u, 6, 2, 52, draw_colour(0, 1));
+  } else {
+    const double fade = server->menu.idle ? IDLE_FADE : 1;
+    bar(&c, server, u, MENU_BAR_D, MENU_BAR_W, MENU_BAR_H,
+        draw_colour(0x111111u, 0.55 * fade));
+    bar(&c, server, u, 6, 2, 52, draw_colour(INK, 0.85 * fade));
+  }
+  if (on && phase == MOVING) {
+    put_handle(server, c.pixels, true,
+               server->menu.last_x + server->menu.grab_x,
+               server->menu.last_y + server->menu.grab_y);
+  } else {
+    double x, y;
+    handle_middle(server, &x, &y);
+    put_handle(server, c.pixels, false, x, y);
+  }
   free(c.pixels);
 }
 
@@ -191,8 +249,8 @@ static void key(const struct canvas *c, double u, double x, double y, double d,
 }
 
 /* A bar of the value, long wide from x in the card, at y, part of it filled. */
-static void bar(const struct canvas *c, double u, double x, double y,
-                double long_, double part) {
+static void value_bar(const struct canvas *c, double u, double x, double y,
+                      double long_, double part) {
   part = part < 0 ? 0 : part > 1 ? 1 : part;
   draw_round_rect(c, x * u, (y - 1.5) * u, long_ * u, 3 * u, 1.5 * u,
                   draw_colour(KEY, 1));
@@ -205,6 +263,21 @@ static int mouse_percent(const struct server *server) {
   return (int)lround(server->pointer.speed * 100);
 }
 
+/* The stage of a tab with two round keys, a caption and a value. */
+static void keys_stage(const struct canvas *c, double u, int target,
+                       enum glyph less, enum glyph more, bool less_off,
+                       bool more_off, const char *caption, const char *value) {
+  const double sx = MENU_STAGE_X, sy = MENU_STAGE_Y;
+  key(c, u, sx + MENU_KEY_LEFT, sy + MENU_KEY_Y, MENU_KEY_D, less, 30,
+      target == LEFT, less_off);
+  key(c, u, sx + MENU_KEY_RIGHT, sy + MENU_KEY_Y, MENU_KEY_D, more, 30,
+      target == RIGHT, more_off);
+  draw_text(c, (sx + 154) * u, (sy + 30) * u, 12 * u, 140 * u,
+            draw_colour(LABEL, 1), caption);
+  draw_text(c, (sx + 154) * u, (sy + 64) * u, 40 * u, 140 * u,
+            draw_colour(INK, 1), value);
+}
+
 static void draw_card(struct server *server) {
   struct panel *panel = server->panel;
   const double u = u_of(panel);
@@ -213,24 +286,24 @@ static void draw_card(struct server *server) {
   if (!c.pixels)
     return;
   const int target = server->menu.target, tab = server->menu.tab;
-  const uint32_t ink = draw_colour(INK, 1), label = draw_colour(LABEL, 1);
   draw_round_rect(&c, 0, 0, MENU_CARD_W * u, MENU_CARD_H * u, 22 * u,
                   draw_colour(0, 0.88));
   draw_round_frame(&c, 0, 0, MENU_CARD_W * u, MENU_CARD_H * u, 22 * u, u,
                    draw_colour(INK, 0.12));
 
-  static const char *const names[MENU_TABS] = {"Rotate", "Zoom", "Pointer",
-                                               "Android"};
-  static const enum glyph marks[MENU_TABS] = {ROTATE, ZOOM, POINTER, ANDROID};
+  static const char *const names[MENU_TABS] = {"Rotate", "Zoom", "Touch",
+                                               "Speed", "Android"};
+  static const enum glyph marks[MENU_TABS] = {ROTATE, ZOOM, TOUCH, SPEED,
+                                              ANDROID};
   for (int i = 0; i < MENU_TABS; i++) {
     const bool lit = i == tab || target == TAB + i;
     const double x = menu_tab_x(i);
     const uint32_t ground = draw_colour(lit ? INK : KEY, 1);
     draw_round_rect(&c, x * u, MENU_TAB_Y * u, MENU_TAB_W * u, MENU_TAB_H * u,
                     14 * u, ground);
-    glyph(&c, marks[i], (x + 24.5) * u, (MENU_TAB_Y + 9) * u, 22 * u,
+    glyph(&c, marks[i], (x + 17) * u, (MENU_TAB_Y + 9) * u, 22 * u,
           draw_colour(lit ? 0 : INK, 1), ground);
-    draw_text(&c, (x + 35.5) * u, (MENU_TAB_Y + 44) * u, 11 * u, 68 * u,
+    draw_text(&c, (x + 28) * u, (MENU_TAB_Y + 44) * u, 11 * u, 52 * u,
               draw_colour(lit ? KEY : LABEL, 1), names[i]);
   }
 
@@ -238,51 +311,45 @@ static void draw_card(struct server *server) {
   const double sx = MENU_STAGE_X, sy = MENU_STAGE_Y;
   char value[32];
   if (tab == MENU_ROTATE) {
-    key(&c, u, sx + MENU_KEY_LEFT, sy + MENU_KEY_Y, MENU_KEY_D, TURN_LEFT, 30,
-        target == LEFT, false);
-    key(&c, u, sx + MENU_KEY_RIGHT, sy + MENU_KEY_Y, MENU_KEY_D, TURN_RIGHT, 30,
-        target == RIGHT, false);
-    draw_text(&c, (sx + 154) * u, (sy + 30) * u, 12 * u, 140 * u, label,
-              "Rotate");
     snprintf(value, sizeof(value), "%d\xb0", panel->turn);
-    draw_text(&c, (sx + 154) * u, (sy + 64) * u, 40 * u, 140 * u, ink, value);
+    keys_stage(&c, u, target, TURN_LEFT, TURN_RIGHT, false, false, "Rotate",
+               value);
   } else if (tab == MENU_ZOOM) {
-    key(&c, u, sx + MENU_KEY_LEFT, sy + MENU_KEY_Y, MENU_KEY_D, MINUS, 30,
-        target == LEFT, panel->zoom - 25 < ZOOM_LEAST);
-    key(&c, u, sx + MENU_KEY_RIGHT, sy + MENU_KEY_Y, MENU_KEY_D, PLUS, 30,
-        target == RIGHT, panel->zoom + 25 > ZOOM_MOST);
-    draw_text(&c, (sx + 154) * u, (sy + 30) * u, 12 * u, 140 * u, label,
-              "Zoom");
     snprintf(value, sizeof(value), "%d%%", panel->zoom);
-    draw_text(&c, (sx + 154) * u, (sy + 64) * u, 40 * u, 140 * u, ink, value);
-    bar(&c, u, sx + 94, sy + 95, 120,
-        (panel->zoom - ZOOM_LEAST) / (double)(ZOOM_MOST - ZOOM_LEAST));
-  } else if (tab == MENU_POINTER) {
-    const bool pad = server->pad.on;
+    keys_stage(&c, u, target, MINUS, PLUS, panel->zoom - 25 < ZOOM_LEAST,
+               panel->zoom + 25 > ZOOM_MOST, "Zoom", value);
+    value_bar(&c, u, sx + 94, sy + 95, 120,
+              (panel->zoom - ZOOM_LEAST) / (double)(ZOOM_MOST - ZOOM_LEAST));
+  } else if (tab == MENU_SPEED) {
     const int speed = mouse_percent(server);
-    draw_round_rect(&c, (sx + 22) * u, (sy + 4) * u, 264 * u, 44 * u, 22 * u,
-                    draw_colour(KEY, 1));
-    for (int i = 0; i < 2; i++) {
-      const bool on = i == pad, pressed = target == TOUCHSCREEN + i;
-      const double mx = sx + (i ? 218 : 90);
-      if (on || pressed)
-        draw_round_rect(&c, (mx - 64) * u, (sy + 8) * u, 128 * u, 36 * u,
-                        18 * u, draw_colour(INK, on ? 1 : 0.6));
-      draw_text(&c, mx * u, (sy + 26) * u, 14 * u, 120 * u,
-                draw_colour(on || pressed ? 0 : INK, 1),
-                i ? "Touchpad" : "Touchscreen");
-    }
-    key(&c, u, sx + 30, sy + 84, 44, MINUS, 24, target == LEFT,
-        speed * 4 / 5 < MOUSE_LEAST);
-    key(&c, u, sx + 278, sy + 84, 44, PLUS, 24, target == RIGHT,
-        speed * 5 / 4 > MOUSE_MOST);
-    draw_text(&c, (sx + 154) * u, (sy + 67) * u, 11 * u, 140 * u, label,
-              pad ? "Touchpad speed" : "Mouse speed");
     snprintf(value, sizeof(value), "%d%%", speed);
-    draw_text(&c, (sx + 154) * u, (sy + 86) * u, 20 * u, 140 * u, ink, value);
-    bar(&c, u, sx + 82, sy + 106, 144,
-        log(speed / (double)MOUSE_LEAST) /
-            log(MOUSE_MOST / (double)MOUSE_LEAST));
+    keys_stage(&c, u, target, MINUS, PLUS, speed * 4 / 5 < MOUSE_LEAST,
+               speed * 5 / 4 > MOUSE_MOST,
+               server->pad.on ? "Touchpad speed" : "Mouse speed", value);
+    value_bar(&c, u, sx + 94, sy + 95, 120,
+              log(speed / (double)MOUSE_LEAST) /
+                  log(MOUSE_MOST / (double)MOUSE_LEAST));
+  } else if (tab == MENU_TOUCH) {
+    static const char *const tile_names[2] = {"Touchscreen", "Touchpad"},
+                             *const hints[2] = {"Tap what you see",
+                                                "Move a pointer"};
+    for (int i = 0; i < 2; i++) {
+      const bool chosen = i == server->pad.on,
+                 pressed = target == TOUCHSCREEN + i && !chosen;
+      const double tx = sx + (i ? 158 : 4), ty = sy + 15;
+      const uint32_t ground = draw_colour(chosen    ? INK
+                                          : pressed ? 0x8c8c8cu
+                                                    : KEY,
+                                          1);
+      const uint32_t ink = draw_colour(chosen || pressed ? 0 : INK, 1);
+      draw_round_rect(&c, tx * u, ty * u, 146 * u, 88 * u, 18 * u, ground);
+      glyph(&c, i ? PAD : SCREEN, (tx + 59) * u, (ty + 13) * u, 28 * u, ink,
+            ground);
+      draw_text(&c, (tx + 73) * u, (ty + 56) * u, 15 * u, 130 * u, ink,
+                tile_names[i]);
+      draw_text(&c, (tx + 73) * u, (ty + 74) * u, 11 * u, 130 * u,
+                draw_colour(chosen || pressed ? KEY : LABEL, 1), hints[i]);
+    }
   } else {
     const bool pressed = target == LEAVE;
     const uint32_t ground = draw_colour(pressed ? INK : KEY, 1),
@@ -303,11 +370,11 @@ static int idle(void *data) {
   struct server *server = data;
   server->menu.idle = true;
   if (server->shown && !server->menu.open && server->panel->button)
-    draw_button(server);
+    draw_handle(server);
   return 0;
 }
 
-/* Touched: the button is seen whole, and fades again later. */
+/* Touched: the handle is seen whole, and fades again later. */
 static void awake(struct server *server) {
   const bool was = server->menu.idle;
   server->menu.idle = false;
@@ -317,7 +384,7 @@ static void awake(struct server *server) {
   if (server->menu.idle_timer)
     wl_event_source_timer_update(server->menu.idle_timer, IDLE_MS);
   if (was && server->shown)
-    draw_button(server);
+    draw_handle(server);
 }
 
 void menu_draw(struct server *server) {
@@ -335,13 +402,15 @@ void menu_draw(struct server *server) {
     draw_card(server);
   else
     panel->menu(panel, NULL, 0, 0, 0, 0);
-  draw_button(server);
+  draw_handle(server);
 }
 
 void menu_destroy(struct server *server) {
   if (server->menu.idle_timer)
     wl_event_source_remove(server->menu.idle_timer);
-  server->menu.idle_timer = NULL;
+  if (server->menu.hold_timer)
+    wl_event_source_remove(server->menu.hold_timer);
+  server->menu.idle_timer = server->menu.hold_timer = NULL;
 }
 
 void server_menu_place(struct server *server, int place) {
@@ -371,42 +440,63 @@ static int card_target(const struct server *server, double x, double y) {
   x -= MENU_STAGE_X;
   y -= MENU_STAGE_Y;
   const int tab = server->menu.tab;
-  if (tab == MENU_ROTATE || tab == MENU_ZOOM) {
-    const double r = MENU_KEY_D / 2 + 4;
+  if (tab == MENU_ROTATE || tab == MENU_ZOOM || tab == MENU_SPEED) {
+    const double r = MENU_KEY_D / 2.0 + 4;
     if (hypot(x - MENU_KEY_LEFT, y - MENU_KEY_Y) <= r)
       return LEFT;
     if (hypot(x - MENU_KEY_RIGHT, y - MENU_KEY_Y) <= r)
       return RIGHT;
-  } else if (tab == MENU_POINTER) {
-    if (y >= 4 && y <= 48 && x >= 22 && x <= 286)
-      return x < 154 ? TOUCHSCREEN : TOUCHPAD;
-    if (hypot(x - 30, y - 84) <= 26)
-      return LEFT;
-    if (hypot(x - 278, y - 84) <= 26)
-      return RIGHT;
+  } else if (tab == MENU_TOUCH) {
+    if (y >= 15 && y <= 103 && x >= 4 && x <= 150)
+      return TOUCHSCREEN;
+    if (y >= 15 && y <= 103 && x >= 158 && x <= 304)
+      return TOUCHPAD;
   } else if (x >= 34 && x <= 274 && y >= 27 && y <= 91) {
     return LEAVE;
   }
   return -1;
 }
 
+/* Held still long enough: the handle can be moved. */
+static int hold(void *data) {
+  struct server *server = data;
+  if (server->menu.target == HANDLE && server->menu.phase == PRESSED) {
+    double bx, by;
+    handle_middle(server, &bx, &by);
+    server->menu.phase = ARMED;
+    server->menu.press_x = server->menu.last_x;
+    server->menu.press_y = server->menu.last_y;
+    server->menu.grab_x = bx - server->menu.last_x;
+    server->menu.grab_y = by - server->menu.last_y;
+    draw_handle(server);
+  }
+  return 0;
+}
+
 bool menu_wants(struct server *server, double x, double y) {
   const struct panel *panel = server->panel;
   if (!panel->menu || !panel->button || !server->shown)
     return false;
-  const double reach = MENU_BUTTON_REACH * u_of(panel);
   double bx, by;
-  button_middle(server, &bx, &by);
+  handle_middle(server, &bx, &by);
   int target;
-  if (fabs(x - bx) <= reach && fabs(y - by) <= reach)
-    target = BUTTON;
-  else if (server->menu.open)
+  if (server->menu.open) /* the card, and all else closes it */
     target = card_target(server, x, y);
+  else if (menu_on_handle(panel->width, panel->height, bx, by, x, y))
+    target = HANDLE;
   else
     return false;
   server->menu.target = target;
-  server->menu.press_x = x;
-  server->menu.press_y = y;
+  server->menu.phase = PRESSED;
+  server->menu.press_x = server->menu.last_x = x;
+  server->menu.press_y = server->menu.last_y = y;
+  if (target == HANDLE) {
+    if (!server->menu.hold_timer)
+      server->menu.hold_timer =
+          wl_event_loop_add_timer(server->loop, hold, server);
+    if (server->menu.hold_timer)
+      wl_event_source_timer_update(server->menu.hold_timer, MENU_HOLD_MS);
+  }
   awake(server);
   menu_draw(server); /* pressed */
   return true;
@@ -437,63 +527,84 @@ static void act(void *data) {
     const int zoom = panel->zoom + (action == LEFT ? -25 : 25);
     if (zoom >= ZOOM_LEAST && zoom <= ZOOM_MOST)
       ask(server, CONTROL_ZOOM, zoom);
-  } else if (tab == MENU_POINTER) {
+  } else if (tab == MENU_SPEED) {
     const int next = action == LEFT ? speed * 4 / 5 : speed * 5 / 4;
     if (next >= MOUSE_LEAST && next <= MOUSE_MOST && next != speed)
       ask(server, CONTROL_MOUSE, next);
   }
 }
 
-/* The button follows a finger that pushed it past MENU_DRAG, and goes to the
- * nearer side when it lifts. A finger that did not push it that far tapped. */
-static void button_finger(struct server *server, bool down, double x,
+static void stop_hold(struct server *server) {
+  if (server->menu.hold_timer)
+    wl_event_source_timer_update(server->menu.hold_timer, 0);
+}
+
+/* A finger that went down on the handle: a tap or an inward swipe opens the
+ * card, a finger held still can move it, anything else is let go of. */
+static void handle_finger(struct server *server, bool down, double x,
                           double y) {
   struct panel *panel = server->panel;
   const double u = u_of(panel);
   const double dx = x - server->menu.press_x, dy = y - server->menu.press_y;
-  if (down && !server->menu.dragging && hypot(dx, dy) > MENU_DRAG * u) {
-    double bx, by;
-    button_middle(server, &bx, &by);
-    server->menu.x = bx;
-    server->menu.y = by;
-    server->menu.dragging = true;
-    if (server->menu.open) { /* a drag puts the card away */
-      server->menu.open = false;
-      panel->menu(panel, NULL, 0, 0, 0, 0);
-      draw_button(server);
-    }
-  }
-  if (!server->menu.dragging) {
-    if (!down) { /* a tap: the card opens, or closes */
-      server->menu.open = !server->menu.open;
-      server->menu.target = NOTHING;
+  const bool moved = hypot(dx, dy) > MENU_SLOP * u;
+  const double in = server->menu.left ? dx : -dx; /* toward the middle */
+  switch (server->menu.phase) {
+  case PRESSED:
+    if (!down || (in >= MENU_SWIPE * u && in >= 1.5 * fabs(dy))) {
+      stop_hold(server);
+      server->menu.phase = DONE;
+      server->menu.open = !down ? !moved : true; /* a tap, or a swipe */
       menu_draw(server);
+    } else if (moved) { /* along the edge, or out: not for us */
+      stop_hold(server);
+      server->menu.phase = DONE;
+      draw_handle(server);
     }
-    return;
+    break;
+  case ARMED:
+    if (moved) {
+      server->menu.phase = MOVING;
+      draw_handle(server);
+    } else if (!down) { /* held, and let go: a palm on the edge */
+      server->menu.phase = DONE;
+    }
+    break;
+  case MOVING: {
+    const double e = MENU_EDGE * u, top = (MENU_CORNER + MENU_ZONE_H / 2) * u;
+    const double gx = fmin(fmax(x + server->menu.grab_x, e + 8 * u),
+                           panel->width - e - 8 * u),
+                 gy = fmin(fmax(y + server->menu.grab_y, top),
+                           panel->height - top);
+    if (down) { /* only the layer moves, nothing is drawn */
+      put_handle(server, NULL, true, gx, gy);
+      break;
+    }
+    server->menu.phase = DONE;
+    server->menu.left = gx < panel->width / 2.0;
+    server->menu.place =
+        (int)fmin(lround((gy - top) / (panel->height - 2 * top) * 1000), 999);
+    server->menu.placed = true;
+    ask(server, CONTROL_BUTTON,
+        server->menu.place + (server->menu.left ? 0 : 1000));
+    break;
   }
-  const double near = (MENU_EDGE + MENU_BUTTON / 2) * u;
-  const double bx = fmin(fmax(server->menu.x + dx, near), panel->width - near),
-               by = fmin(fmax(server->menu.y + dy, near), panel->height - near);
-  if (down) { /* only moved: SurfaceFlinger moves the layer, nothing is drawn */
-    put_button(panel, NULL, bx, by);
-    return;
+  case DONE:
+    break;
   }
-  server->menu.dragging = false;
-  server->menu.target = NOTHING;
-  server->menu.left = bx < panel->width / 2.0;
-  server->menu.place =
-      (int)lround((by - near) / (panel->height - 2 * near) * 999);
-  server->menu.placed = true;
-  ask(server, CONTROL_BUTTON,
-      server->menu.place + (server->menu.left ? 0 : 1000));
-  menu_draw(server);
+  if (!down) {
+    stop_hold(server);
+    server->menu.target = NOTHING;
+    menu_draw(server);
+  }
 }
 
 void menu_finger(struct server *server, bool down, double x, double y) {
   const int target = server->menu.target;
+  server->menu.last_x = x;
+  server->menu.last_y = y;
   awake(server);
-  if (target == BUTTON) {
-    button_finger(server, down, x, y);
+  if (target == HANDLE) {
+    handle_finger(server, down, x, y);
     return;
   }
   if (down)
@@ -511,7 +622,7 @@ void menu_finger(struct server *server, bool down, double x, double y) {
     return;
   }
   menu_draw(server); /* no longer pressed */
-  if (target > BUTTON && target == lifted) {
+  if (target > HANDLE && target == lifted) {
     server->menu.action = target;
     wl_event_loop_add_idle(server->loop, act, server);
   }
