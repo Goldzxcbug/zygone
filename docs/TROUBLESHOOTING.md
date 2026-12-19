@@ -78,7 +78,7 @@ touch may not reach the settings any more:
 kscreen-doctor output.1.rotation.normal output.1.scale.2
 ```
 
-Then turn or size the picture with [Zygone's menu](INPUT.md#zygones-menu), the handle on the left edge,
+Then turn or size the picture with [Zygone's menu](INPUT.md#zygones-menu), the floating square,
 or with [`zygone rotate`](USAGE.md#rotate) and [`zygone scale`](USAGE.md#scale).
 
 **Programs under Plasma get half the frames, or Firefox shows old frames now and then.**

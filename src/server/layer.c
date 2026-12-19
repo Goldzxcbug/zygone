@@ -75,8 +75,8 @@ static int (*from_handle)(const AHardwareBuffer_Desc *desc,
 /* One panel in this process. */
 static ANativeWindow *window;
 static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer,
-    *menu_layer;
-static bool pixels_shown, picture_shown, cursor_shown, menu_shown;
+    *menu_layer, *button_layer;
+static bool pixels_shown, picture_shown, cursor_shown, menu_shown, button_shown;
 static const struct panel *the_panel;
 
 /* Where a rectangle of the turned and zoomed picture is on the glass, below the
@@ -530,6 +530,11 @@ static void menu(struct panel *panel, const uint32_t *pixels, int width,
   overlay(menu_layer, &menu_shown, 3, panel, pixels, width, height, x, y);
 }
 
+static void button(struct panel *panel, const uint32_t *pixels, int width,
+                   int height, int x, int y) {
+  overlay(button_layer, &button_shown, 4, panel, pixels, width, height, x, y);
+}
+
 void layer_view(struct panel *panel, int turn, int zoom) {
   panel_view(panel, turn, zoom);
   if (panel->lock != lock)
@@ -559,8 +564,11 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
     LOGE("no pictures of our own: drawing into the window's");
   }
   menu_layer = ASurfaceControl_createFromWindow(window, "zygone menu");
-  if (menu_layer)
+  button_layer = ASurfaceControl_createFromWindow(window, "zygone button");
+  if (menu_layer && button_layer) {
     panel->menu = menu;
+    panel->button = button;
+  }
   if (!panel->gpu)
     return;
   if (!gpu_init()) {

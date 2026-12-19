@@ -21,6 +21,8 @@ void splash_bar(uint32_t *pixels, int width, int height, double left, int *y,
 void splash_text(uint32_t *pixels, int width, int height, double cx,
                  double middle, double size, double room, uint32_t colour,
                  const char *line);
+/* How wide that line is at size, before room makes it smaller. */
+double splash_text_width(double size, const char *line);
 /* A bar with round ends, long_ wide and thick tall, centred on cx and cy. */
 void splash_pill(uint32_t *pixels, int width, int height, double cx, double cy,
                  double long_, double thick, uint32_t colour);

@@ -92,20 +92,26 @@ static void setting(void *data, int kind, int value) {
     view(panel, value, panel->zoom);
   if (kind == CONTROL_ZOOM)
     view(panel, panel->turn, value);
+  if (kind == CONTROL_BUTTON)
+    server_menu_place(server, value);
 }
 
-/* MENU: Zygone's menu layer, laid over the picture as SurfaceFlinger would. */
-static uint32_t *menu_image;
-static int menu_width, menu_height, menu_x, menu_y;
+/* MENU: Zygone's menu and its button, laid over the picture as SurfaceFlinger
+ * would, the button on top. */
+struct overlay {
+  uint32_t *image;
+  int width, height, x, y;
+};
+static struct overlay overlays[2]; /* the menu, the button */
 
-static void lay_menu(const struct panel *panel) {
+static void lay(const struct panel *panel, const struct overlay *o) {
   const int stride = panel->width + PAD;
-  for (int row = 0; row < menu_height; row++)
-    for (int i = 0; i < menu_width; i++) {
-      const int x = menu_x + i, y = menu_y + row;
+  for (int row = 0; row < o->height; row++)
+    for (int i = 0; i < o->width; i++) {
+      const int x = o->x + i, y = o->y + row;
       if (x < 0 || y < 0 || x >= panel->width || y >= panel->height)
         continue;
-      const uint32_t over = menu_image[row * menu_width + i], a = over >> 24;
+      const uint32_t over = o->image[row * o->width + i], a = over >> 24;
       uint32_t *under = &pixels[y * stride + x], out = 0;
       for (int shift = 0; shift < 32; shift += 8) /* premultiplied */
         out |= ((over >> shift & 0xff) +
@@ -115,24 +121,39 @@ static void lay_menu(const struct panel *panel) {
     }
 }
 
-static void menu(struct panel *panel, const uint32_t *image, int width,
-                 int height, int x, int y) {
+static void lay_menu(const struct panel *panel) {
+  for (int i = 0; i < 2; i++)
+    lay(panel, &overlays[i]);
+}
+
+/* As SurfaceFlinger takes a layer: new pixels, the same ones moved, or none. */
+static void put(struct panel *panel, struct overlay *o, const uint32_t *image,
+                int width, int height, int x, int y) {
   if (image || !width) {
-    free(menu_image);
-    menu_image = NULL;
-    menu_width = menu_height = 0;
+    free(o->image);
+    *o = (struct overlay){0};
   }
   if (image && width) {
-    menu_image = malloc((size_t)width * (size_t)height * 4);
-    memcpy(menu_image, image, (size_t)width * (size_t)height * 4);
-    menu_width = width;
-    menu_height = height;
+    o->image = malloc((size_t)width * (size_t)height * 4);
+    memcpy(o->image, image, (size_t)width * (size_t)height * 4);
+    o->width = width;
+    o->height = height;
   }
-  menu_x = x;
-  menu_y = y;
+  o->x = x;
+  o->y = y;
   if (posted >= 0)
     memcpy(pixels, pictures[posted], pixels_size);
   lay_menu(panel);
+}
+
+static void menu(struct panel *panel, const uint32_t *image, int width,
+                 int height, int x, int y) {
+  put(panel, &overlays[0], image, width, height, x, y);
+}
+
+static void button(struct panel *panel, const uint32_t *image, int width,
+                   int height, int x, int y) {
+  put(panel, &overlays[1], image, width, height, x, y);
 }
 
 static void leave(void *data) {
@@ -262,8 +283,10 @@ int main(int argc, char **argv) {
       .post = post,
       .vsync = vsync,
       .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
-  if (getenv("MENU"))
+  if (getenv("MENU")) {
     panel.menu = menu;
+    panel.button = button;
+  }
   /* WIDTH and HEIGHT are the glass's; the guest sees them turned and zoomed. */
   panel_view(&panel, getenv("TURN") ? atoi(getenv("TURN")) : 0,
              getenv("ZOOM") ? atoi(getenv("ZOOM")) : 100);

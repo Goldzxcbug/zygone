@@ -73,37 +73,91 @@ static void draw_mask(const struct frame *f, const uint8_t *mask, int width,
     }
 }
 
+/* A set of masks of one size: all of ' ' to '~', or the menu's values. */
+struct face {
+  const struct glyph *glyphs;
+  const uint8_t *packed;
+  size_t packed_size;
+  int count, size;
+  const char *chars; /* NULL for ' ' to '~' */
+  uint8_t *masks;    /* unpacked, once */
+};
+
+static struct face text_face = {
+    glyphs, text_masks, sizeof(text_masks), 95, TEXT_SIZE, NULL, NULL};
+static struct face value_face = {value_glyphs,
+                                 value_masks,
+                                 sizeof(value_masks),
+                                 sizeof(value_chars) - 1,
+                                 VALUE_SIZE,
+                                 value_chars,
+                                 NULL};
+
+/* Its glyph for c, or -1 if it has none. */
+static int glyph_of(const struct face *face, char c) {
+  if (!face->chars)
+    return c >= ' ' && c <= '~' ? c - ' ' : -1;
+  for (int i = 0; i < face->count; i++)
+    if (face->chars[i] == c)
+      return i;
+  return -1;
+}
+
+/* The large masks for a line made of nothing else, drawn larger than the small
+ * ones: made smaller, a mask stays sharp, and made larger it does not. */
+static struct face *face_for(const char *line, double size) {
+  if (size > TEXT_SIZE) {
+    const char *c = line;
+    while (*c && glyph_of(&value_face, *c) >= 0)
+      c++;
+    if (!*c)
+      return &value_face;
+  }
+  return &text_face;
+}
+
+static const struct glyph *glyph_in(const struct face *face, char c) {
+  const int i = glyph_of(face, c);
+  return &face->glyphs[i >= 0                     ? i
+                       : glyph_of(face, '?') >= 0 ? glyph_of(face, '?')
+                                                  : 0];
+}
+
+/* Its width in ems. */
+static double ems(const struct face *face, const char *line) {
+  double advance = 0;
+  for (const char *c = line; *c; c++)
+    advance += glyph_in(face, *c)->advance;
+  return advance / (64.0 * face->size);
+}
+
 /* One line centred on cx and middle, size pixels to the em. Made smaller if it
  * would be wider than room. */
 static void text_at(const struct frame *f, double cx, double middle,
                     double size, double room, uint32_t colour,
                     const char *line) {
-  static uint8_t *masks;
-  if (!masks) {
+  struct face *face = face_for(line, size);
+  if (!face->masks) {
     size_t total = 0;
-    for (int i = 0; i < 95; i++)
-      total += (size_t)glyphs[i].width * (size_t)glyphs[i].height;
-    masks = unpack(text_masks, sizeof(text_masks), total);
-    if (!masks)
+    for (int i = 0; i < face->count; i++)
+      total += (size_t)face->glyphs[i].width * (size_t)face->glyphs[i].height;
+    face->masks = unpack(face->packed, face->packed_size, total);
+    if (!face->masks)
       return;
   }
-  double advance = 0;
-  for (const char *c = line; *c; c++)
-    advance += glyphs[*c >= ' ' && *c <= '~' ? *c - ' ' : '?' - ' '].advance;
-  advance /= 64.0 * TEXT_SIZE; /* in ems */
+  const double advance = ems(face, line);
   if (advance * size > room)
     size = room / advance;
-  const double scale = size / TEXT_SIZE;
+  const double scale = size / face->size;
   const double baseline =
       middle - LINE * size / 2 + (double)TEXT_ASCENT / TEXT_SIZE * size;
   double x = cx - advance * size / 2;
   for (const char *c = line; *c; c++) {
-    const struct glyph *g =
-        &glyphs[*c >= ' ' && *c <= '~' ? *c - ' ' : '?' - ' '];
+    const struct glyph *g = glyph_in(face, *c);
     size_t at = 0;
-    for (const struct glyph *before = glyphs; before < g; before++)
+    for (const struct glyph *before = face->glyphs; before < g; before++)
       at += (size_t)before->width * (size_t)before->height;
-    draw_mask(f, masks + at, g->width, g->height, x + g->left * scale,
+    draw_mask(f, face->masks + at, g->width, g->height, x + g->left * scale,
               baseline + g->top * scale, scale, colour);
     x += g->advance / 64.0 * scale;
   }
@@ -187,6 +241,10 @@ void splash_bar(uint32_t *pixels, int width, int height, double left, int *y,
                : left > 1 ? 1
                           : left),
           thick, FILL);
+}
+
+double splash_text_width(double size, const char *line) {
+  return ems(face_for(line, size), line) * size;
 }
 
 void splash_text(uint32_t *pixels, int width, int height, double cx,

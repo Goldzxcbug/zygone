@@ -55,6 +55,8 @@ void server_add_gpu(struct server *server, int pid, int fd);
 void server_mouse_speed(struct server *server, int percent);
 /* Whether the touchscreen moves the mouse, as a laptop's touchpad does. */
 void server_touchpad(struct server *server, bool on);
+/* Where the menu's button goes: CONTROL_BUTTON's number. */
+void server_menu_place(struct server *server, int place);
 /* Draws nothing and hears nothing, until server_show(). */
 void server_sleep(struct server *server);
 void server_run(struct server *server);

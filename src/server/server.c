@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "internal.h"
+#include "menu.h"
 
 #include <stdlib.h>
 #include <time.h>
@@ -204,6 +205,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
     return NULL;
   server->panel = panel;
   server->events = *events;
+  server->menu.tab = MENU_ZOOM; /* the one used most, the first time */
   wl_list_init(&server->toplevels);
   wl_list_init(&server->popups);
   wl_list_init(&server->callbacks);
@@ -262,6 +264,7 @@ void server_destroy(struct server *server) {
     wl_event_source_remove(server->watched);
   if (server->settings)
     wl_event_source_remove(server->settings);
+  menu_destroy(server);
   wl_display_destroy(server->display);
   free(server);
 }

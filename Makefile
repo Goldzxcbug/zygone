@@ -63,7 +63,7 @@ GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c w
 	pointer-constraints-unstable-v1-protocol.c pointer-constraints-unstable-v1-client-protocol.h \
 	pointer-constraints-unstable-v1-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c single_pixel.c constraints.c settings.c menu.c render.c ring.c) src/clawd/splash.c
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c single_pixel.c constraints.c settings.c draw.c menu.c render.c ring.c) src/clawd/splash.c
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
 	$(GEN)/viewporter-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c $(GEN)/pointer-constraints-unstable-v1-protocol.c

@@ -186,6 +186,9 @@ static void control(int control_fd, void *data) {
       server_resized(screen->server);
     }
     break;
+  case CONTROL_BUTTON:
+    server_menu_place(screen->server, message.button);
+    break;
   case CONTROL_VOLUME:
     call(screen, screen->volume, message.louder);
     break;

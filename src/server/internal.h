@@ -77,9 +77,16 @@ struct server {
   struct pointer pointer;
   struct pad pad;
   struct {
-    bool open;               /* else only its handle shows */
-    double press_x, press_y; /* where the finger went down */
-    int row;                 /* the button tapped, enum menu_row */
+    bool open;               /* the card, else only the button shows */
+    int tab;                 /* enum menu_tab, the card's */
+    bool left, placed;       /* the button's side, and whether it was put */
+    int place;               /* how far down it is, of 1000 */
+    double x, y;             /* its middle while a finger drags it */
+    bool dragging, idle;     /* idle: faded, untouched for a while */
+    int target;              /* what the finger went down on */
+    double press_x, press_y; /* where */
+    int action;              /* what act() does */
+    struct wl_event_source *idle_timer;
   } menu;
   struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */
@@ -318,6 +325,8 @@ void pointer_hide(struct server *server);
 /* menu.c: Zygone's own settings, over the guest, for a finger. */
 /* Draws the handle, or the menu when it is open, for the panel as it is now. */
 void menu_draw(struct server *server);
+/* Before the server goes. */
+void menu_destroy(struct server *server);
 /* A finger going down at x, y belongs to the menu, not to the guest. */
 bool menu_wants(struct server *server, double x, double y);
 /* A finger that the menu took moved, or lifted when down is false. */

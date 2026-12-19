@@ -14,6 +14,10 @@ from PIL import Image, ImageDraw, ImageFont
 TEXT_SIZE = 48  # pixels to the em; the splash scales from here
 NAME_SIZE = 160
 NAME = "Zygone"
+# The menu's values ("100%", "90\u00b0") are drawn up to about 110 pixels tall: from masks
+# this large they are only ever made smaller, which keeps them sharp.
+VALUE_SIZE = 128
+VALUE = "0123456789%\u00b0"
 
 
 def mask(font, text):
@@ -50,6 +54,13 @@ def main():
         glyphs.append((round(regular.getlength(chr(code)) * 64), left, top, image.width,
                        image.height, len(data)))
         data += rle(image)
+    big = ImageFont.truetype(sys.argv[1], VALUE_SIZE)
+    values, value_data = [], []
+    for c in VALUE:
+        left, top, image = mask(big, c)
+        values.append((round(big.getlength(c) * 64), left, top, image.width, image.height,
+                       len(value_data)))
+        value_data += rle(image)
     left, top, name = mask(bold, NAME)
     print("/* Made by scripts/splash-font.py from Cantarell (SIL Open Font License,\n"
           " * src/clawd/OFL-Cantarell.txt). Do not edit. */")
@@ -67,6 +78,15 @@ def main():
         print("    {%d, %d, %d, %d, %d, %d}," % g)
     print("};\n")
     print(array("text_masks", data))
+    print("/* The same at VALUE_SIZE for \"0123456789%\" and the degree sign, which C\n"
+          " * strings here write as \\xb0. */")
+    print("#define VALUE_SIZE %d\nstatic const char value_chars[] = \"0123456789%%\\xb0\";" %
+          VALUE_SIZE)
+    print("static const struct glyph value_glyphs[%d] = {" % len(values))
+    for g in values:
+        print("    {%d, %d, %d, %d, %d, %d}," % g)
+    print("};\n")
+    print(array("value_masks", value_data))
     print(array("name_mask", rle(name)))
     print("#endif")
 

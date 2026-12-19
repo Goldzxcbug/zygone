@@ -28,6 +28,7 @@
 #define TOUCHPAD ZG_DIR "/touchpad" /* 1 if the touchscreen moves it */
 #define TURN ZG_DIR "/turn"         /* degrees the picture is turned */
 #define ZOOM ZG_DIR "/zoom"         /* percent it is shown larger */
+#define BUTTON ZG_DIR "/button"     /* where the menu's button was put */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -80,9 +81,9 @@ static bool keep_setting(int kind, int value) {
       : kind == CONTROL_TOUCHPAD && (value == 0 || value == 1) ? TOUCHPAD
       : kind == CONTROL_TURN && value >= 0 && value < 360 && value % 90 == 0
           ? TURN
-      : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST
-          ? ZOOM
-          : NULL;
+      : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST ? ZOOM
+      : kind == CONTROL_BUTTON && value >= 0 && value < 2000 ? BUTTON
+                                                             : NULL;
   return path && keep_number(path, value);
 }
 
@@ -160,7 +161,8 @@ static void send_mouse(int screen_fd) {
   struct control_message speed = {.type = CONTROL_MOUSE},
                          pad = {.type = CONTROL_TOUCHPAD},
                          turn = {.type = CONTROL_TURN},
-                         zoom = {.type = CONTROL_ZOOM};
+                         zoom = {.type = CONTROL_ZOOM},
+                         button = {.type = CONTROL_BUTTON};
   if (kept(MOUSE, &speed.speed))
     send_fd(screen_fd, &speed, sizeof(speed), -1);
   if (kept(TOUCHPAD, &pad.touchpad))
@@ -169,6 +171,8 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &turn, sizeof(turn), -1);
   if (kept(ZOOM, &zoom.zoom))
     send_fd(screen_fd, &zoom, sizeof(zoom), -1);
+  if (kept(BUTTON, &button.button))
+    send_fd(screen_fd, &button, sizeof(button), -1);
 }
 
 static void send_devices(int screen_fd, struct input *input) {

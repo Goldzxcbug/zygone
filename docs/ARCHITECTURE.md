@@ -83,11 +83,13 @@ the kept settings to the screen process, which applies them at once.
   layer is shown turned and stretched by SurfaceFlinger (`on_glass()` and the transform in `layer.c`), so no
   picture is turned or scaled by the CPU.
 
-- Zygone's menu (`menu.c`) is a layer of its own above everything, `panel->menu`: the handle, or the open
-  menu, drawn with the splash's font and shapes. `seat.c` gives it a finger that goes down on it before the
-  guest or the touchpad sees one, because a guest that turned or scaled itself may have broken its own
-  touch (`docs/research/guest-rotation.md`). A button asks for a setting the way a line in the control pipe
-  does, and the change comes back the same way.
+- Zygone's menu (`menu.c`, designed in `docs/research/menu.md`) is two layers of its own above everything: a
+  floating button, `panel->button`, and the card it opens, `panel->menu`. They are drawn with `draw.c`'s
+  shapes and the splash's font, premultiplied, and dragging the button only moves its layer. `seat.c` gives
+  them a finger that goes down on them before the guest or the touchpad sees one, because a guest that turned
+  or scaled itself may have broken its own touch (`docs/research/guest-rotation.md`). A key asks for a
+  setting the way a line in the control pipe does, and the change comes back the same way. Where the button
+  was put is kept as a setting too.
 
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,
 `tests/fake_panel.c` is a file.

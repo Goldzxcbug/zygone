@@ -36,8 +36,8 @@ enum screen_type {
 struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
-  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN or _ZOOM, from
-                      the control pipe or the menu */
+  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM or
+                      _BUTTON, from the control pipe or the menu */
   int32_t value;   /* SETTING: in that one's own field's range */
 };
 
@@ -52,6 +52,7 @@ enum control_type {
   CONTROL_TOUCHPAD, /* the touchscreen moves the mouse, or is one again */
   CONTROL_TURN,     /* the picture turns on the glass */
   CONTROL_ZOOM,     /* the picture is shown larger or smaller */
+  CONTROL_BUTTON,   /* where the menu's button was put */
 };
 
 struct control_message {
@@ -65,6 +66,8 @@ struct control_message {
   int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
   int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */
   int32_t zoom;                     /* ZOOM: percent, ZOOM_LEAST to ZOOM_MOST */
+  int32_t
+      button; /* BUTTON: how far down, 0 to 999, and 1000 more on the right */
 };
 
 #endif

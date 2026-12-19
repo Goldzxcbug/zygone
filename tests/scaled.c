@@ -611,45 +611,59 @@ int main(int argc, char **argv) {
   }
 
   if (menu) {
-    /* Zygone's menu: its handle shows, a tap opens it without the window
-     * hearing of it, a button turns the panel, and Close puts the window
-     * back. */
+    /* Zygone's menu: its button shows, a tap opens the card above it, the
+     * Zoom tab's plus zooms, a drag puts the button on the other side, a tap
+     * beside the card closes it, and the window hears none of it. Touches are
+     * on the glass, which is the panel until the zoom. */
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
     wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
     settle(display);
-    const uint8_t *panel = panel_open(argv[2], width, height);
-    const double u = menu_u(width, height);
-    expect("the handle on the window",
-           panel_at(panel, width, (int)((MENU_HANDLE_INSET + 3) * u),
-                    height / 2) != 0xff102030u,
-           0, 1, 0);
     touch_x = -1;
-    /* As fingers did on the S10: down a little below the handle and to its
-     * right, then out of the edge. */
-    finger_at(argv[3], 0, (int)(30 * u), height / 2 + (int)(50 * u), true);
-    finger_at(argv[3], 0, (int)(150 * u), height / 2 + (int)(60 * u), true);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    expect("the button: the middle of its Z",
+           (panel_at(panel, width, (int)bx, (int)by) & 0xff) > 0xe0, 0, 1, 0);
+    tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    double u = menu_u(width, height);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    expect("the card above it",
+           (panel_at(panel, width, (int)(cx + 6 * u), (int)(cy + 100 * u)) &
+            0xf0f0f0) == 0,
+           0, 1, 0);
+    tap_at(argv[3], (int)(cx + (MENU_STAGE_X + MENU_KEY_RIGHT) * u),
+           (int)(cy + (MENU_STAGE_Y + MENU_KEY_Y) * u));
+    for (int i = 0; i < 30 && told_width == width; i++)
+      settle(display);
+    const int zoomed_w = width * 100 / 125, zoomed_h = height * 100 / 125;
+    expect("Zoom's plus: the size told", told_width, told_height, zoomed_w,
+           zoomed_h);
+    /* The button stays where it was on the glass, and is dragged to the left
+     * half, a little lower. */
+    finger_at(argv[3], 0, (int)bx, (int)by, true);
+    finger_at(argv[3], 0, 300, (int)by + 68, true);
     finger_at(argv[3], 0, -1, 0, true);
     settle(display);
-    expect("the menu over the window", panel_at(panel, width, 5, 5), 0,
-           0xff000000u, 0);
-    tap_at(argv[3], width / 2, (int)menu_row_y(width, height, MENU_TURN_RIGHT));
-    for (int i = 0; i < 30 && told_width != height; i++)
-      settle(display);
-    expect("Turn right: the size told", told_width, told_height, height, width);
-    /* Turned clockwise: the glass's x is the panel's y, from the bottom. */
-    const int turned_w = height, turned_h = width;
-    wl_surface_attach(surface, buffer(turned_w, turned_h, 0xff204060, false), 0,
-                      0);
-    wl_surface_commit(surface);
+    panel = panel_open(argv[2], zoomed_w, zoomed_h);
+    u = menu_u(zoomed_w, zoomed_h);
+    const double left_x = (MENU_EDGE + MENU_BUTTON / 2) * u,
+                 left_y = by / 1.25 + 68 / 1.25;
+    expect("dragged: on the left",
+           (panel_at(panel, zoomed_w, (int)left_x, (int)left_y) & 0xff) > 0xe0,
+           0, 1, 0);
+    tap_at(argv[3], (int)(left_x * 1.25), (int)(left_y * 1.25));
     settle(display);
-    const int close_y = (int)menu_row_y(turned_w, turned_h, MENU_CLOSE);
-    tap_at(argv[3], width - close_y, turned_w / 2);
+    menu_card_at(zoomed_w, zoomed_h, left_x, left_y, &cx, &cy);
+    const int probe_x = (int)(cx + 6 * u), probe_y = (int)(cy + 100 * u);
+    expect("open again",
+           (panel_at(panel, zoomed_w, probe_x, probe_y) & 0xf0f0f0) == 0, 0, 1,
+           0);
+    tap_at(argv[3], width - 80, 80); /* beside the card */
     settle(display);
-    panel = panel_open(argv[2], turned_w, turned_h);
-    expect("Close: the window again",
-           panel_at(panel, turned_w, turned_w / 2, turned_h / 2), 0,
-           0xff204060u, 0);
+    expect("a tap beside it closes it",
+           panel_at(panel, zoomed_w, probe_x, probe_y), 0, 0xff102030u, 0);
     expect("no touch reached the window", touch_x, 0, -1, 0);
     return failed;
   }
