@@ -252,6 +252,14 @@ $(OUT)/host/glyphs: $(call our,host,src/clawd/splash.c tests/glyphs.c)
 .PHONY: host
 host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs)
 
+# For a phone, never released: a client whose picture is in a dma-heap's memory
+$(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))
+	@mkdir -p $(dir $@)
+	$(CC_static64) $(CFLAGS) -static $^ $(OUT)/static64/libffi.a -o $@
+
+.PHONY: phone-tests
+phone-tests: $(OUT)/phone/heap-client
+
 check: host
 	tests/run.sh $(OUT)/host
 
