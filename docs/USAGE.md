@@ -71,20 +71,16 @@ zygone stop | status | help
 zygone check
 ```
 
-Reads only. Each line is `ok`, `FAIL`, or plain information.
+Reads only, and prints three groups, each line with a ✓ or a ✗ and, under a ✗, what it means:
 
-| Line | `ok` means |
+| Group | Lines |
 |---|---|
-| `Android` | Android 10 (API 29) or newer. |
-| `display` | SurfaceFlinger, Android's screen service, runs. |
-| `screen` | The screen's size and refresh rate could be read. |
-| `touch` | There is a touchscreen, and a Volume Down key to get it back with. |
-| `app_process` | `/system/bin/app_process` is there. Zygone's screen process runs in it. |
+| **Must have** | `Android 10 or newer`, `SurfaceFlinger` (Android's screen service runs), `app_process` (`/system/bin/app_process`, where Zygone's screen process runs), and `Screen size`, read with `wm size`. Without one of them Zygone does not start. |
+| **Recommended** | `Touchscreen and Volume Down`, `Android 12 or newer`, `Touch boost`, `uinput on Linux 4.5 or newer`, and `GPU floor` (see [Architecture](ARCHITECTURE.md#the-gpus-clock)). Zygone runs without them, with less: [Getting started](INSTALL.md#what-you-need) says what each one costs. |
+| **This phone** | The model, the kernel, whether the kernel's display side is `DRM` or `framebuffer`, how the backlight is set, and whether Droidspaces is installed in `/data/local/Droidspaces`. |
 
-The lines without `ok` or `FAIL` are information: `phone` is the model, `kernel side` is `DRM` or
-`framebuffer`, `backlight` names how the backlight is set, `GPU floor` is the node that holds the GPU's clock up while the
-guest is in use (see [Architecture](ARCHITECTURE.md#the-gpus-clock)), and `Droidspaces` says whether it is installed in
-`/data/local/Droidspaces`.
+`start` and `clawd` test the first three must-haves again every time, before anything else, and stop with one
+line for each that is missing, such as `Zygone needs Android 10 or newer, and this is Android 9 (API 28)`.
 
 ## start
 
@@ -252,9 +248,9 @@ In the guest, in `/run/zygone`:
 
 | Code | Meaning |
 |---|---|
-| 0 | Done. For `status`: one runs. For `check`: no line said `FAIL`. |
-| 1 | It failed, or `zygone` is not root. For `status`: none runs. For `check`: a line said `FAIL`. |
-| 2 | The command line was wrong. The help text is printed. |
+| 0 | Done. For `status`: one runs. For `check`: everything Zygone must have is there. |
+| 1 | It failed, or `zygone` is not root. For `status`: none runs. For `check`, `start` and `clawd`: something Zygone must have is missing. |
+| 2 | The command line was wrong: one line says what, and names the closest command or option for a typo. |
 
 ---
 

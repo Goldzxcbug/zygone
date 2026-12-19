@@ -10,6 +10,16 @@
 #define ZG_VERSION "1.0.0"
 #define ZG_DIR "/data/local/zygone"
 
+/* The terminal's colours, as Droidspaces has them */
+#define C_RESET "\033[0m"
+#define C_RED "\033[1;31m"
+#define C_GREEN "\033[1;32m"
+#define C_YELLOW "\033[1;33m"
+#define C_BLUE "\033[1;34m"
+#define C_CYAN "\033[1;36m"
+#define C_DIM "\033[2m"
+#define C_BOLD "\033[1m"
+
 /* core/proc.c */
 /* Runs a program and returns its exit status, -1 if it did not run. With out,
  * its standard output goes there as a string, cut to size, without the last
@@ -138,5 +148,18 @@ int session_scale(int percent);  /* the same */
 
 /* cli/check.c */
 int check(void);
+/* Before an action that draws: each thing Zygone cannot work without, tested
+ * again. False, with one line for each that is missing, if any is. */
+bool check_ready(void);
+
+/* cli/options.c */
+struct option; /* getopt.h's */
+/* "[-] what went wrong", on standard error. */
+void cli_error(const char *format, ...) __attribute__((format(printf, 1, 2)));
+/* getopt_long returned '?' with opterr off: says which mistake it was. */
+void cli_bad_option(char **argv, const struct option *options,
+                    const char *optstring);
+/* True for a command main knows; otherwise says the closest one. */
+bool cli_known_command(const char *command, const char *const *commands);
 
 #endif
