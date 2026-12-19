@@ -88,3 +88,14 @@ it on the panel**.
 
 Droidspaces ships the binary and shows a button. What KWin 6.5 and newer ask of a host before they start.
 The screen turning by itself, from the phone's sensors.
+
+- **Back to the guest without restarting it.** "Back to Android" without a takeover ends the visit, and the
+  desktop loses its connection. Instead: hide Zygone's layers, give the touchscreen back, send no frame
+  callbacks, and keep the connection. `zygone show` brings it back. A one-tap way from Android needs a tile or
+  a notification, which needs an app; a volume-key gesture needs none.
+- **Both at once:** the guest on another Android display (DeX, an external monitor) while Android keeps the
+  phone's own panel.
+- **Brightness from the menu and the control pipe**, through the Android path `Backlight.java` already uses
+  (SurfaceControl, then the lights HAL), and through Android's own setting while its UI is up, so its
+  auto-brightness does not fight it. A desktop's own brightness slider is the guest's business: on the A16
+  KDE showed one that moved nothing, to be looked at in the rootfs builder.
