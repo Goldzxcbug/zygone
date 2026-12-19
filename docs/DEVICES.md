@@ -30,6 +30,7 @@ are on [Desktops](DESKTOPS.md).
 | A guest rebooted during `--takeover` comes back after the splash | | | | pixels |
 | XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels |
 | glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | |
+| foot 1.16, a Wayland terminal on its own, in that container | | pixels | | |
 
 ## Hidden
 
