@@ -108,13 +108,70 @@ needed one thing in the guest:
 
 ## Drawing with the phone's GPU
 
-Zygone shows whatever pictures it is given, and the guest decides how they are drawn. A guest with no GPU
-draws with its CPU, or through VirGL. A guest that has the phone's GPU may hand over the GPU's own pictures
-(`linux-dmabuf`). Where one fills the screen and the phone takes it, it is shown without a copy.
+Zygone shows whatever pictures it is given, and the guest decides who draws them: the phone's CPU, or its
+GPU. Zygone does the same either way. A desktop that runs but feels slow is often drawn by the CPU.
 
-That was tried on one phone, the Galaxy M14, whose GPU is an Adreno. The guest needs a Mesa with the kgsl
-driver, [mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container), and three
-variables in the environment of its desktop:
+A guest that has the phone's GPU may hand over the GPU's own pictures (`linux-dmabuf`). Where one fills the
+screen and the phone takes it, it is shown without a copy.
+
+### What draws now
+
+Install `mesa-utils` in the guest. In Debian 13 it has `eglinfo`, `glxinfo` and `es2gears_wayland`. Then ask
+Mesa, in a shell where your desktop's programs run:
+
+```
+eglinfo -B -p wayland | grep renderer     # Wayland programs, after . /run/zygone/env
+glxinfo -B | grep renderer                # X11 programs, with DISPLAY set to your Xwayland, :1 above
+```
+
+The renderer line names who draws:
+
+| The renderer reads | Who draws | Source |
+|---|---|---|
+| `llvmpipe (LLVM ...)` | The CPU. Fine for a desktop and 2D programs, slow for 3D | Mesa's `lp_screen.c` |
+| `virgl (Mali-G57 MC2)` | The phone's GPU through VirGL. The GPU's own name is in the brackets | The Galaxy A16, [Devices](DEVICES.md) |
+| `FD610` | The Adreno 610 itself, through lfdevs' Mesa below | The Galaxy M14, [Devices](DEVICES.md) |
+| `zink Vulkan ...(...)` | OpenGL on top of the Vulkan driver named in the brackets, such as Turnip on an Adreno | Mesa's `zink_screen.c` |
+
+**`failed to create dri2 screen` means the CPU.** A program that prints
+`libEGL warning: egl: failed to create dri2 screen` and then runs with `llvmpipe` found no GPU driver it
+could start. Mesa's `eglInitialize()` then tries Zink, and then software only (`src/egl/main/eglapi.c` in
+Mesa 25.0, Debian 13's). A tester saw exactly this with `es2gears_wayland` on a Galaxy M55, a Snapdragon,
+before giving the guest its Adreno: it ran, on the CPU. Nothing is broken. The guest has no way to the GPU yet, and the next part gives it one.
+
+### Which way to pick
+
+Find your GPU first. In a root shell on the phone:
+
+```
+ls /dev | grep -E 'kgsl|mali|pvr'
+```
+
+`kgsl-3d0` is an Adreno, the GPU of a Snapdragon. `mali0` is a Mali, `pvrsrvkm` a PowerVR. These are the
+names Droidspaces looks for when it passes a GPU into a container (`src/hw/gpu.c` there).
+
+| GPU | Way | Source |
+|---|---|---|
+| Adreno | Turnip: lfdevs' Mesa for containers in the guest, and the container's **GPU Access** | [Droidspaces' table](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#three-ways-to-render-on-android). Ran on the Galaxy M14 |
+| Mali, PowerVR | VirGL: a server on the Android side draws for the guest | [Droidspaces' table](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#three-ways-to-render-on-android). Ran on the Galaxy A16's Mali |
+| Any | llvmpipe, the CPU. Nothing to do: it is what Mesa uses when there is nothing else | [Droidspaces' table](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#three-ways-to-render-on-android), and `eglapi.c` above |
+
+Droidspaces' guide is written for Termux:X11, its own way to show a desktop. Under Zygone one thing changes
+in both ways below: **leave Configure Termux:X11 off.** Zygone is the screen. With that toggle on,
+Droidspaces sets `DISPLAY=:5`, Termux:X11's display, in every login shell (`src/boot/env.c` and
+`TX11_DISPLAY_NUM` in `src/include/android/android.h` there), and X11 programs go there instead of to your
+Xwayland.
+
+### Adreno: Turnip
+
+1. Follow [Droidspaces' Turnip steps](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#turnip),
+   with Configure Termux:X11 off. They install
+   [mesa-for-android-container](https://github.com/lfdevs/mesa-for-android-container) in the guest, turn on
+   [GPU Access](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#gpu-access)
+   with VirGL off, and set the variables. A user other than root needs the group that page names.
+2. Check the renderer line, as above.
+
+Under KWin, on the Galaxy M14, the desktop needed three variables in its environment:
 
 ```
 MESA_LOADER_DRIVER_OVERRIDE=kgsl
@@ -122,7 +179,7 @@ MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0
 DMD_VA_BO_SYNC=0
 ```
 
-1. `MESA_LOADER_DRIVER_OVERRIDE=kgsl` picks that driver.
+1. `MESA_LOADER_DRIVER_OVERRIDE=kgsl` picks that Mesa's kgsl driver.
 2. `MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0` makes programs wait for their own GPU work before they hand a
    picture to the desktop. Without it KWin showed Firefox's old frames now and then. Under XFCE the same
    variable made OpenGL programs fail, with an Xwayland that had no GPU buffers yet.
@@ -131,8 +188,32 @@ DMD_VA_BO_SYNC=0
    was not tried with it off.
 
 What each variable changed, in numbers, is in
-[Devices](DEVICES.md#the-guests-mesa-settings-measured). On the other phones the guest's GPU pictures were
-not tried.
+[Devices](DEVICES.md#the-guests-mesa-settings-measured).
+
+### Mali and PowerVR: VirGL
+
+1. Install the Termux app and run Droidspaces' setup script in it, as in
+   [its one-time setup](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#one-time-setup-on-android).
+   The Termux:X11 app is not needed for this: Droidspaces' app offers the VirGL toggle once Termux is
+   installed, and starts the VirGL server on that toggle alone, apart from Termux:X11's.
+2. Turn on
+   [Configure VirGL 3D Acceleration](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#configure-virgl-3d-acceleration)
+   (`--virgl` on Droidspaces' command line), leave Configure Termux:X11 off, and start the container.
+3. Give your desktop `GALLIUM_DRIVER=virpipe`. Droidspaces writes it to `/run/droidspaces.env`, which login
+   shells read. A desktop started some other way, like the systemd units above, needs it in its own
+   environment, or `. /run/droidspaces.env` before it starts.
+4. Check the renderer line: it reads `virgl (` and your GPU's name. If it stays `llvmpipe`, see
+   [Droidspaces' VirGL notes](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#virgl).
+
+### Did it work
+
+- **The renderer line names the GPU,** not `llvmpipe`.
+- **3D runs faster.** `glmark2` (package `glmark2-x11`, for Xwayland) or `glmark2-wayland` (package
+  `glmark2-wayland`) shows it in its heavier scenes. On the Galaxy A16 under XFCE, VirGL against llvmpipe:
+  44 against 8 fps in `refract`, 21 against 3 in `terrain`, and about the same in the simple `build`. See
+  [Devices](DEVICES.md#the-guests-gpu-is-the-guests-business).
+- **`es2gears_wayland` says little.** It is light enough for the CPU to draw it fast too: about 100 frames a
+  second on llvmpipe on that Galaxy M55. Trust the renderer line.
 
 ---
 
