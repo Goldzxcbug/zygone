@@ -1,18 +1,25 @@
+<img src="docs/resources/readme/hero.jpg" alt="Zygone: KDE Plasma on a Galaxy A16 and a Galaxy S10, drawn by Zygone on the phones' own screens" width="100%">
+
+<p align="center"><sub>KDE Plasma on a Galaxy A16 (front) and a Galaxy S10, both drawn by Zygone. The card on each screen is Zygone's own menu.</sub></p>
+
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](./LICENSE)
 
 # Zygone
 
 Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
 Linux container or chroot on the phone. Start any desktop there, and it appears on the phone's own screen,
-with touch. Back to Android in its menu, or Volume Down held, brings Android back.
+with touch. Back to Android in its menu, or Volume Down held, brings Android back. Without a takeover the
+desktop waits, and `zygone show` brings it back as it was.
 
 - **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma, Plasma Mobile and Phosh ran so far, from a
   [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. Zygone turns and scales the picture
-  itself (`zygone rotate`, `zygone scale`), so a desktop needs no rotation or odd scale of its own.
+  itself, from a menu on the screen's edge that also sets the brightness, so a desktop needs no rotation or
+  odd scale of its own.
 - **One file, no app.** The picture goes to the screen through Android's own display service, so Zygone has
   no display driver code and installs no app.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a laptop's touchpad for desktops made for a
-  mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone.
+  mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone, with the volume keys on
+  the desktop's own volume.
 - **The phone as a Linux computer.** With `--takeover` Android stops, the container boots with the phone's
   network to itself, and Android comes back after it.
 - **A way back.** `zygone check` changes nothing, Volume Down held always gets Android back, and a watcher brings
@@ -30,7 +37,7 @@ and lets the vendor do the hard part:
    programs, and gives each frame to SurfaceFlinger as a layer. The vendor's composer puts it on the panel,
    as it does an app's.
 2. **Touch and keys.** `zygone` reads the touchscreen and the phone's keys from the kernel, in `/dev/input`,
-   and takes the touchscreen from Android while the guest is shown. The server sends touches to the desktop
+   and takes the touchscreen and the volume keys from Android while the guest is shown. The server sends touches to the desktop
    as Wayland touch, or as a touchpad's pointer. Volume Down held gives everything back.
 3. **Sound.** The guest gets a pipe, `/run/zygone/speaker`. PulseAudio writes into it, and the server plays it
    through Android's AAudio.
@@ -66,7 +73,9 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
    zygone clawd     # shows Clawd, the test program, for 15 seconds
    ```
 
-3. Start it for your guest, and then the desktop inside the guest:
+3. Start it for your guest, and then the desktop inside the guest. The guest here is a
+   [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container named `Debian 13`, and it must be
+   running. With `--takeover` it may be stopped, as Zygone boots it then:
 
    ```
    zygone start -n "Debian 13"     # on the phone, as root. Waits for a desktop
