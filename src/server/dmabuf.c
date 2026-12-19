@@ -13,7 +13,6 @@
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 
@@ -81,15 +80,16 @@ struct dmabuf *dmabuf_get(struct wl_resource *buffer) {
 
 /* A file could be cut short while we read it, and that would end us. A dma-buf
  * cannot. They have a file system of their own since Linux 5.3. Before that
- * they were the ones with no file type that answer to the sync. */
+ * they were the anonymous files that answer to the sync: those cannot be cut.
+ * Not by their mode: the Galaxy S10's 4.14 says they are character devices. */
 static bool is_dmabuf(int fd) {
   const struct dma_buf_sync sync = {DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ};
-  struct stat st;
   struct statfs fs;
-  if (fstatfs(fd, &fs) == 0 && fs.f_type == DMA_BUF_MAGIC)
-    return true;
-  return fstat(fd, &st) == 0 && (st.st_mode & S_IFMT) == 0 &&
-         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0;
+  if (fstatfs(fd, &fs) != 0)
+    return false;
+  return fs.f_type == DMA_BUF_MAGIC ||
+         (fs.f_type == ANON_INODE_FS_MAGIC &&
+          ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
 }
 
 /* Takes the fd when it works out. */
