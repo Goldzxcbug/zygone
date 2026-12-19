@@ -13,6 +13,16 @@ needs is on [Desktops](DESKTOPS.md), and every command is in the [command line r
 - **A desktop installed in that guest.** One that speaks Wayland, or an X11 desktop together with Xwayland.
 - **A computer with `adb`,** to copy one file to the phone.
 
+Android 10 is enough for all of it. A few parts need more, and without them Zygone goes on without that part:
+
+| Part | Needs | Without it |
+|---|---|---|
+| The menu's brightness while Android's UI is on | Android 12 | The row reads "-". During `--takeover` it works from Android 10 |
+| Each picture waits until the screen took the one before | Android 12 | A desktop faster than the screen draws pictures that are never shown |
+| Android's touch boost, a faster CPU under a finger | Android 11, and a phone maker that ships the newer power service | No boost. The Galaxy A01 has none |
+| The volume keys on the desktop's own volume, without `--takeover` | `/dev/uinput` and a Linux kernel 4.5 or newer | The keys stay Android's, and the two volumes stack |
+| The GPU held fast while the desktop is in use | A MediaTek, Snapdragon or Exynos GPU: `zygone check` names it | The GPU's own pace. On the Galaxy A16 a dragged window went 52 frames a second against 85: see [Devices](DEVICES.md#dragging-a-window) |
+
 ## Install
 
 Zygone is one file, `zygone`. It installs no app, no module and no service.
