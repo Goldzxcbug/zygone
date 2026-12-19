@@ -29,13 +29,13 @@ public final class Screen {
         layer = new SurfaceControl.Builder().setName("zygone").setBufferSize(n[3], n[4])
                 .setFormat(PixelFormat.RGBA_8888).setOpaque(true).build();
         boolean served = serve(new Surface(layer), n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10],
-                n[11]);
+                n[11], n[12]);
         System.exit(served ? 0 : 1);
     }
 
     private static native boolean serve(Surface surface, int listenFd, int controlFd, int width, int height,
                                         int hz, int widthMm, int heightMm, int emptyMs, int top, int speakerFd,
-                                        int turn);
+                                        int turn, int zoom);
 
     /**
      * Called by serve() when the panel is ours. backlight is 0 to 255, or -1 when Android's UI still

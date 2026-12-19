@@ -55,6 +55,19 @@ void output_init(struct server *server) {
                    output_bind);
 }
 
+void panel_view(struct panel *panel, int turn, int zoom) {
+  const bool side = turn % 180 != 0;
+  panel->turn = turn;
+  panel->zoom = zoom > 0 ? zoom : 100;
+  panel->width =
+      (side ? panel->glass.height : panel->glass.width) * 100 / panel->zoom;
+  panel->height =
+      (side ? panel->glass.width : panel->glass.height) * 100 / panel->zoom;
+  /* The real size: a zoomed panel is as large as the glass. */
+  panel->width_mm = side ? panel->glass.height_mm : panel->glass.width_mm;
+  panel->height_mm = side ? panel->glass.width_mm : panel->glass.height_mm;
+}
+
 void server_resized(struct server *server) {
   struct wl_resource *resource;
   wl_resource_for_each(resource, &server->outputs)

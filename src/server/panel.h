@@ -13,10 +13,15 @@ struct rect {
 /* Where the picture goes: a SurfaceFlinger layer on a phone, a file in the
  * tests. */
 struct panel {
-  int width, height, hz; /* of the picture as the guest sees it, turned */
-  /* How far that picture is turned clockwise on the glass: 0, 90, 180 or 270.
-   * The camera's lines stay on top of the glass whatever the turn. */
-  int turn;
+  int width, height, hz; /* of the picture as the guest sees it: panel_view() */
+  /* The glass below the camera's lines, as it is, neither turned nor zoomed. */
+  struct {
+    int width, height, width_mm, height_mm;
+  } glass;
+  /* How far the picture is turned clockwise on the glass, 0, 90, 180 or 270,
+   * and how many percent larger it is shown: at 150 the guest sees a panel two
+   * thirds of the glass's size. The camera's lines stay on top of the glass. */
+  int turn, zoom;
   int top; /* lines above the picture that the camera hides. The touchscreen
             * covers them. */
   int width_mm, height_mm;
@@ -52,5 +57,8 @@ struct panel {
   void (*cursor)(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y);
 };
+
+/* Sets the size the guest sees from the glass, the turn and the zoom. */
+void panel_view(struct panel *panel, int turn, int zoom);
 
 #endif

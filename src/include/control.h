@@ -22,6 +22,10 @@ enum screen_type {
  */
 #define ACTIVE_MS 100
 
+/* What zygone scale takes, in percent. */
+#define ZOOM_LEAST 50
+#define ZOOM_MOST 300
+
 struct screen_message {
   int32_t type;
   int32_t pid; /* GPU */
@@ -37,6 +41,7 @@ enum control_type {
   CONTROL_GPU,      /* with that program's own descriptor of the GPU */
   CONTROL_TOUCHPAD, /* the touchscreen moves the mouse, or is one again */
   CONTROL_TURN,     /* the picture turns on the glass */
+  CONTROL_ZOOM,     /* the picture is shown larger or smaller */
 };
 
 struct control_message {
@@ -49,6 +54,7 @@ struct control_message {
   int32_t pid;                      /* GPU */
   int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
   int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */
+  int32_t zoom;                     /* ZOOM: percent, ZOOM_LEAST to ZOOM_MOST */
 };
 
 #endif

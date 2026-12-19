@@ -71,7 +71,8 @@ Ran on the Galaxy A16, S10 and M14, with a stock Xwayland.
 Plasma 6.3.6 with stock KWin, drawn by the GPU, and Plasma Mobile 6.3.6 ran on the Galaxy M14.
 
 - **Use a whole scale.** With a scale like 1.5 a nested KWin 6.3.6 reads touches in other units than it
-  draws.
+  draws. For any other size use [`zygone scale`](USAGE.md#scale): Plasma at 200 % with `zygone scale 75`
+  looks like 150 %.
 - **Do not rotate the screen in the desktop.** A nested KWin 6.3.6 tells Zygone no rotation, so the picture
   comes squeezed. Turn it with [`zygone rotate`](USAGE.md#rotate) instead: the desktop then sees a panel of
   the turned shape and needs no rotation of its own.

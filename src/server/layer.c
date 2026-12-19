@@ -17,6 +17,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <math.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -77,11 +78,20 @@ static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer;
 static bool pixels_shown, picture_shown, cursor_shown;
 static const struct panel *the_panel;
 
-/* Where a rectangle of the turned picture is on the glass, below the camera's
- * lines. The touchscreen's way back is in seat.c. */
+/* Where a rectangle of the turned and zoomed picture is on the glass, below the
+ * camera's lines. The touchscreen's way back is in seat.c. */
 static ARect on_glass(const struct panel *panel, int x1, int y1, int x2,
                       int y2) {
-  const int w = panel->width, h = panel->height, top = panel->top;
+  const double zoom = (panel->zoom > 0 ? panel->zoom : 100) / 100.0;
+  const bool side = panel->turn % 180 != 0;
+  /* The glass as the picture sees it: turned. */
+  const int w = side ? panel->glass.height : panel->glass.width,
+            h = side ? panel->glass.width : panel->glass.height,
+            top = panel->top;
+  x1 = (int)lround(x1 * zoom);
+  y1 = (int)lround(y1 * zoom);
+  x2 = (int)lround(x2 * zoom);
+  y2 = (int)lround(y2 * zoom);
   switch (panel->turn) {
   case 90:
     return (ARect){h - y2, x1 + top, h - y1, x2 + top};
@@ -508,15 +518,8 @@ static void cursor(struct panel *panel, const uint32_t *pixels, int width,
   cursor_shown = visible;
 }
 
-void layer_turn(struct panel *panel, int turn) {
-  if ((turn - panel->turn) % 180) {
-    const int width = panel->width, width_mm = panel->width_mm;
-    panel->width = panel->height;
-    panel->height = width;
-    panel->width_mm = panel->height_mm;
-    panel->height_mm = width_mm;
-  }
-  panel->turn = turn;
+void layer_view(struct panel *panel, int turn, int zoom) {
+  panel_view(panel, turn, zoom);
   if (panel->lock != lock)
     return; /* drawing into the window's own pictures, which do not turn */
   /* Our own pictures have the turned size. Android holds the ones it shows. */

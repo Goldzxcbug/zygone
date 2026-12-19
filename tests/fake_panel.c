@@ -57,13 +57,7 @@ static void turn_now(int fd, void *data) {
   uint64_t expired;
   if (read(fd, &expired, sizeof(expired)) < 0)
     return;
-  const int turn = atoi(getenv("TURN_TO"));
-  if ((turn - panel->turn) % 180) {
-    const int width = panel->width;
-    panel->width = panel->height;
-    panel->height = width;
-  }
-  panel->turn = turn;
+  panel_view(panel, atoi(getenv("TURN_TO")), panel->zoom);
   pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
   ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
   drawn = posted = -1;
@@ -183,24 +177,18 @@ int main(int argc, char **argv) {
     return 2;
   }
   struct panel panel = {
-      .width = atoi(argv[2]),
-      .height = atoi(argv[3]),
       .hz = atoi(argv[4]),
       .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
-      .turn = getenv("TURN") ? atoi(getenv("TURN")) : 0,
-      .width_mm = 70,
-      .height_mm = 150,
+      .glass = {atoi(argv[2]), atoi(argv[3]), 70, 150},
       .gpu = makedev(226, 128),
       .lock = lock,
       .post = post,
       .vsync = vsync,
       .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
-  /* WIDTH and HEIGHT are the glass's; the guest sees them turned. */
-  const int glass_w = panel.width, glass_h = panel.height;
-  if (panel.turn % 180) {
-    panel.width = glass_h;
-    panel.height = glass_w;
-  }
+  /* WIDTH and HEIGHT are the glass's; the guest sees them turned and zoomed. */
+  panel_view(&panel, getenv("TURN") ? atoi(getenv("TURN")) : 0,
+             getenv("ZOOM") ? atoi(getenv("ZOOM")) : 100);
+  const int glass_w = panel.glass.width, glass_h = panel.glass.height;
   int ends[2];
   if (getenv("DIRECT") && pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0) {
     panel.adopt = adopt;

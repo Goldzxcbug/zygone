@@ -70,8 +70,8 @@ Seen on the Galaxy M14, and fixed in the guest. See [Phosh](DESKTOPS.md#phosh).
 **Plasma is squeezed, or touches land in the wrong place.**
 
 A nested KWin 6.3.6 does not pass on a rotation, and with a scale like 1.5 it reads touches in other units
-than it draws. Set Plasma back to no rotation and a whole scale, and turn the picture with
-[`zygone rotate`](USAGE.md#rotate) instead.
+than it draws. Set Plasma back to no rotation and a whole scale, and turn or size the picture with
+[`zygone rotate`](USAGE.md#rotate) and [`zygone scale`](USAGE.md#scale) instead.
 
 **Programs under Plasma get half the frames, or Firefox shows old frames now and then.**
 

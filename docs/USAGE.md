@@ -16,6 +16,8 @@ zygone touchpad on|off          the touchscreen moves the mouse. Or tap it
                                 with three fingers
 zygone rotate 0|90|180|270      turns the picture clockwise; the desktop
                                 sees a panel of that shape
+zygone scale PERCENT            shows the picture larger, 50 to 300, 100
+                                at first. Below 100, smaller and sharper
 zygone stop | status | help
 ```
 
@@ -37,6 +39,7 @@ zygone stop | status | help
 | [`mouse`](#mouse) | Sets the mouse's speed. |
 | [`touchpad`](#touchpad) | Makes the touchscreen a touchpad, or a touchscreen again. |
 | [`rotate`](#rotate) | Turns the picture, for holding the phone sideways or upside down. |
+| [`scale`](#scale) | Shows the picture larger or smaller, in any step. |
 | [`stop`](#stop) | Ends a running `zygone`. |
 | [`status`](#status) | Tells whether one runs. |
 | `help` | Prints the text above. `zygone` with no command does the same. |
@@ -146,6 +149,20 @@ shape: 2141x1080 instead of 1080x2141 on a Galaxy S10 5G. Touch is turned the sa
 it is on the glass. The choice is kept, and a running visit turns at once: XFCE laid itself out again and took
 taps in the right places at each turn on the S10. Leave the desktop's own rotation setting alone; see
 [Desktops](DESKTOPS.md#plasma-and-plasma-mobile).
+
+## scale
+
+```
+zygone scale 150       # everything 1.5 times as large
+zygone scale 75        # smaller, and sharper: the desktop gets more pixels than the glass
+zygone scale 100       # as it is drawn
+```
+
+The desktop sees a panel of the glass's size divided by the scale, and Zygone shows it stretched over the
+glass, so a finger still lands where it is. Any step from 50 to 300 works, where most desktops on Zygone take
+only whole scales. With a desktop's own 200 % and `zygone scale 75`, it looks like 150 % with sharp text. The
+choice is kept, and a running visit changes at once, together with [`rotate`](#rotate). Seen on the Galaxy
+S10 5G with XFCE at 75, 100 and 150, taps included.
 
 ## stop
 

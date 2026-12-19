@@ -67,10 +67,10 @@ check "the server ends after it" ended
 server
 check "a window that comes at its own size is told the panel's again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H small
 check "the server ends after it" ended
-for turn in 0 90 180 270; do
-    TURN=$turn server
-    if [ $((turn % 180)) = 0 ]; then size="$W $H"; else size="$H $W"; fi
-    check "turned $turn: the size told, and where a finger lands" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $size turned $turn
+for view in "0 100" "90 100" "180 100" "270 100" "0 150" "90 75"; do
+    set -- $view
+    TURN=$1 ZOOM=$2 server
+    check "turned $1, zoomed $2%: the size told, and where a finger lands" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H turned $1 $2
     check "the server ends after it" ended
 done
 TURN_TO=90 server

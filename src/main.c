@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "control.h"
 #include "zygone.h"
 
 #include <getopt.h>
@@ -33,6 +34,10 @@ static void usage(FILE *to) {
       "  zygone rotate 0|90|180|270      turns the picture clockwise; the "
       "desktop\n"
       "                                  sees a panel of that shape\n"
+      "  zygone scale PERCENT            shows the picture larger, 50 to 300, "
+      "100\n"
+      "                                  at first. Below 100, smaller and "
+      "sharper\n"
       "  zygone stop | status | help\n"
       "\n"
       "  -t, --takeover      stop Android's UI while the guest is shown. Open "
@@ -90,8 +95,10 @@ int main(int argc, char **argv) {
   const bool clawd = !strcmp(command, "clawd"),
              mouse = !strcmp(command, "mouse"),
              touchpad = !strcmp(command, "touchpad"),
-             rotate = !strcmp(command, "rotate");
-  if (optind < argc || (extra && !clawd && !mouse && !touchpad && !rotate) ||
+             rotate = !strcmp(command, "rotate"),
+             scale = !strcmp(command, "scale");
+  if (optind < argc ||
+      (extra && !clawd && !mouse && !touchpad && !rotate && !scale) ||
       (session.target.container && session.target.root)) {
     usage(stderr);
     return 2;
@@ -118,6 +125,8 @@ int main(int argc, char **argv) {
       (!strcmp(extra, "0") || !strcmp(extra, "90") || !strcmp(extra, "180") ||
        !strcmp(extra, "270")))
     return session_rotate(atoi(extra));
+  if (scale && extra && atoi(extra) >= ZOOM_LEAST && atoi(extra) <= ZOOM_MOST)
+    return session_scale(atoi(extra));
   if (clawd) {
     session.foreground = true;
     session.clawd_seconds = extra ? atoi(extra) : 15;

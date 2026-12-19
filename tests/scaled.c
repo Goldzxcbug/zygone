@@ -398,7 +398,16 @@ int main(int argc, char **argv) {
                  argc > 7 && !pad && !small && !late && !turned && !turning,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
-  const int width = atoi(argv[5]), height = atoi(argv[6]);
+  int width = atoi(argv[5]), height = atoi(argv[6]);
+  /* turned: WIDTH and HEIGHT are the glass's, then TURN and ZOOM. The window
+   * sees the glass turned, and ZOOM percent as large. */
+  const int glass_w = width, glass_h = height,
+            view_turn = turned ? atoi(argv[8]) : 0,
+            zoom = turned && argc > 9 ? atoi(argv[9]) : 100;
+  if (turned) {
+    width = (view_turn % 180 ? glass_h : glass_w) * 100 / zoom;
+    height = (view_turn % 180 ? glass_w : glass_h) * 100 / zoom;
+  }
   struct wl_display *display = wl_display_connect(argv[1]);
   if (!display)
     return 1;
@@ -455,11 +464,9 @@ int main(int argc, char **argv) {
   }
 
   if (turned) {
-    /* The panel is turned by Zygone: the window is told the turned size, and
-     * a finger on the touchscreen, which does not turn, lands turned too. */
-    const int turn = atoi(argv[8]);
-    const int panel_w = turn % 180 ? height : width,
-              panel_h = turn % 180 ? width : height;
+    /* The panel is turned and zoomed by Zygone: the window is told that size,
+     * and a finger on the touchscreen, which neither turns nor zooms, lands
+     * turned and zoomed too. */
     wl_surface_attach(surface, buffer(width, height, 0, false), 0, 0);
     wl_surface_commit(surface);
     wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
@@ -472,15 +479,18 @@ int main(int argc, char **argv) {
         {.type = EV_SYN, .code = SYN_REPORT}};
     send_events(argv[3], at, sizeof(at));
     settle(display);
-    const double x = turn == 90    ? 601
-                     : turn == 180 ? panel_w - 401
-                     : turn == 270 ? panel_h - 601
-                                   : 401;
-    const double y = turn == 90    ? panel_w - 401
-                     : turn == 180 ? panel_h - 601
-                     : turn == 270 ? 401
-                                   : 601;
-    expect("a finger on a turned panel", touch_x, touch_y, x, y);
+    const double x = view_turn == 90    ? 601
+                     : view_turn == 180 ? glass_w - 401
+                     : view_turn == 270 ? glass_h - 601
+                                        : 401;
+    const double y = view_turn == 90    ? glass_w - 401
+                     : view_turn == 180 ? glass_h - 601
+                     : view_turn == 270 ? 401
+                                        : 601;
+    /* As Wayland carries it: in 256ths. */
+    expect("a finger on a turned panel", touch_x, touch_y,
+           wl_fixed_to_double(wl_fixed_from_double(x * 100 / zoom)),
+           wl_fixed_to_double(wl_fixed_from_double(y * 100 / zoom)));
     return failed;
   }
 
