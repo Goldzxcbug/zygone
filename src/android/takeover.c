@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define WAKELOCK "zygone"
@@ -57,17 +58,53 @@ static const char *const START_COUNTS[] = {"crashrecovery.rescue_boot_count",
 static const char *const RESCUE_COUNTS[] = {
     "crashrecovery.boot_mitigation_count", "sys.boot_mitigation_count"};
 
+/* Since Android 15 the count is in a file the property no longer follows: see
+ * Watchdog.java. 0 safe, 1 not, 2 not known. */
+static int watchdog(void) {
+  char start[32] = "0", now[32];
+  struct timespec
+      t; /* SystemClock.uptimeMillis(), which PackageWatchdog uses */
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  snprintf(now, sizeof(now), "%lld", t.tv_sec * 1000LL + t.tv_nsec / 1000000);
+  if (RUN(start, sizeof(start), "getprop",
+          "crashrecovery.boot_mitigation_start") != 0 ||
+      !start[0])
+    strcpy(start, "0");
+  const pid_t pid = fork();
+  if (pid == 0)
+    exec_java(3, (const char *const[]){"zygone.Watchdog", now, start, NULL});
+  int status;
+  if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
+    return 2;
+  return WEXITSTATUS(status) <= 1 ? WEXITSTATUS(status) : 2;
+}
+
 bool takeover_allowed(void) {
   char value[32];
-  for (int i = 0; i < 2; i++) {
-    if (RUN(value, sizeof(value), "getprop", RESCUE_COUNTS[i]) == 0 &&
-        atoi(value) > 0) {
-      fprintf(stderr,
-              "Android's UI stays on: RescueParty has already acted on this "
-              "phone, and its next step can be a factory reset. Reboot the "
-              "phone first.\n");
-      return false;
-    }
+  bool acted = false;
+  for (int i = 0; i < 2; i++)
+    acted |= RUN(value, sizeof(value), "getprop", RESCUE_COUNTS[i]) == 0 &&
+             atoi(value) > 0;
+  if (acted) { /* Android 14 and older */
+    fprintf(stderr,
+            "Android's UI stays on: RescueParty has already acted on this "
+            "phone, and its next step can be a factory reset. Reboot the "
+            "phone first.\n");
+    return false;
+  }
+  const int recent = watchdog();
+  if (recent == 1) {
+    fprintf(stderr,
+            "Android's UI stays on: Android's crash recovery acted on this "
+            "phone within the last hour of uptime, and two more starts of its "
+            "UI would take its next step, which can be a factory reset. Try "
+            "again an hour after that.\n");
+    return false;
+  }
+  if (recent == 2) {
+    fprintf(stderr, "Android's UI stays on: whether Android's crash recovery "
+                    "acted lately is not known here, see above.\n");
+    return false;
   }
   return true;
 }

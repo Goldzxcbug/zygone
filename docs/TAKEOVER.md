@@ -84,10 +84,16 @@ Android has a guard named RescueParty. It counts starts of its main process, fiv
 with a reboot. Its last step is a factory reset. A second guard rolls back the phone's system updates when a
 system service has crashed five times.
 
-- Zygone refuses a takeover when RescueParty has already acted on this phone, and says to reboot first.
+- Zygone refuses a takeover when RescueParty has already acted on this phone. On Android 14 and older it says
+  to reboot first. From Android 15 RescueParty keeps its count in `/metadata/watchdog/mitigation_count.txt`,
+  and for an hour after it acted two starts are enough for its next step. Zygone reads that file as Android
+  does and refuses within that hour, and also when it cannot read the file.
 - On the way back Zygone sets the count of starts to 0, because this start is not a crash.
 - While Android is gone, a stand-in answers for two of its services, so that nobody waits for them. Without
   it the sound service crashed, and the Galaxy S10 drew 3 frames in 14 seconds.
+- When a service crashed anyway, Zygone clears the second guard's flag on the way back. Android 10 makes that
+  flag read-only (`ro.init.updatable_crashing`), so there it stays until the phone reboots. No phone with
+  Android 10 was tried.
 
 Both guards acted on the Galaxy A16 while Zygone was being written, before these steps were there: a reboot
 on 17 December 2026, and a rollback of about 30 Google Play system modules on 18 December 2026.

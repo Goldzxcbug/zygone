@@ -37,6 +37,18 @@ Android's guard against crash loops has already acted on this phone. Zygone will
 then. Reboot the phone and try again. See
 [Takeover](TAKEOVER.md#what-keeps-android-from-taking-this-for-a-broken-phone).
 
+**`Android's UI stays on: Android's crash recovery acted on this phone within the last hour of uptime, and two
+more starts of its UI would take its next step, which can be a factory reset. Try again an hour after that.`**
+
+Android 15 and newer. Its guard acted less than an hour of uptime ago, and until that hour has passed it takes
+its next step after two starts instead of five. Leave the phone on and try again later: a reboot starts the
+hour over.
+
+**`Android's UI stays on: whether Android's crash recovery acted lately is not known here, see above.`**
+
+Zygone could not read `/metadata/watchdog/mitigation_count.txt`, and the line above it says why. It refuses
+rather than guess.
+
 **`warning: 'NAME' has no host networking. Nothing joins a network for it while Android is gone.`**
 
 During a takeover the container has to run the Wi-Fi itself. Set its network mode to host in Droidspaces.
