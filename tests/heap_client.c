@@ -5,7 +5,9 @@
  * red, the right half blue, to see whether anything swaps them.
  *
  * WAYLAND_DISPLAY=... DMA_HEAP=/dev/dma_heap/system heap-client [SECONDS]
- * ALIGN (pixels, 64 when not set) is the row length gralloc would give. */
+ * ALIGN (pixels, 64 when not set) is the row length gralloc would give. Before
+ * Linux 5.6 there are no dma-heaps: DMA_HEAP=/dev/ion uses ION, with the heaps
+ * in ION_HEAPS (a mask, 1 when not set). */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/dma-buf.h>
@@ -26,6 +28,13 @@ struct dma_heap_allocation_data {
   uint64_t heap_flags;
 };
 #define DMA_HEAP_IOCTL_ALLOC _IOWR('H', 0x0, struct dma_heap_allocation_data)
+
+/* linux/ion.h of Linux 4.12 to 5.10, gone from the toolchain's headers. */
+struct ion_allocation_data {
+  uint64_t len;
+  uint32_t heap_id_mask, flags, fd, unused;
+};
+#define ION_IOC_ALLOC _IOWR('I', 0, struct ion_allocation_data)
 
 #define XRGB8888 0x34325258
 #define RED 0x00ff0000u /* XRGB8888: bytes B, G, R, X */
@@ -124,30 +133,43 @@ int main(int argc, char **argv) {
   const size_t bytes =
       ((size_t)row * 4 * (size_t)height + page - 1) / page * page;
   const int heap_fd = open(heap, O_RDONLY | O_CLOEXEC);
-  struct dma_heap_allocation_data alloc = {.len = bytes,
-                                           .fd_flags = O_RDWR | O_CLOEXEC};
-  if (heap_fd < 0 || ioctl(heap_fd, DMA_HEAP_IOCTL_ALLOC, &alloc) < 0) {
+  int buffer_fd = -1;
+  if (heap_fd >= 0 && strstr(heap, "/ion")) {
+    struct ion_allocation_data ion = {
+        .len = bytes,
+        .heap_id_mask = getenv("ION_HEAPS")
+                            ? (uint32_t)strtoul(getenv("ION_HEAPS"), NULL, 0)
+                            : 1};
+    if (ioctl(heap_fd, ION_IOC_ALLOC, &ion) == 0)
+      buffer_fd = (int)ion.fd;
+  } else if (heap_fd >= 0) {
+    struct dma_heap_allocation_data alloc = {.len = bytes,
+                                             .fd_flags = O_RDWR | O_CLOEXEC};
+    if (ioctl(heap_fd, DMA_HEAP_IOCTL_ALLOC, &alloc) == 0)
+      buffer_fd = (int)alloc.fd;
+  }
+  if (buffer_fd < 0) {
     perror(heap);
     return 1;
   }
   uint32_t *pixels =
-      mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, (int)alloc.fd, 0);
+      mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, buffer_fd, 0);
   if (pixels == MAP_FAILED) {
     perror("mmap");
     return 1;
   }
   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
-  ioctl((int)alloc.fd, DMA_BUF_IOCTL_SYNC, &sync);
+  ioctl(buffer_fd, DMA_BUF_IOCTL_SYNC, &sync);
   for (int y = 0; y < height; y++)
     for (int x = 0; x < row; x++)
       pixels[(size_t)y * (size_t)row + (size_t)x] = x < width / 2 ? RED : BLUE;
   sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
-  ioctl((int)alloc.fd, DMA_BUF_IOCTL_SYNC, &sync);
+  ioctl(buffer_fd, DMA_BUF_IOCTL_SYNC, &sync);
 
   struct zwp_linux_buffer_params_v1 *params =
       zwp_linux_dmabuf_v1_create_params(dmabuf);
-  zwp_linux_buffer_params_v1_add(params, (int)alloc.fd, 0, 0, (uint32_t)row * 4,
-                                 0, 0);
+  zwp_linux_buffer_params_v1_add(params, buffer_fd, 0, 0, (uint32_t)row * 4, 0,
+                                 0);
   struct wl_buffer *buffer = zwp_linux_buffer_params_v1_create_immed(
       params, width, height, XRGB8888, 0);
   wl_surface_attach(surface, buffer, 0, 0);
