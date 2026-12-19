@@ -95,8 +95,8 @@ Zygone is one file, `zygone`. It installs no app, no module and no service.
 4. **Look at the phone.** Its screen switches over with the desktop's first picture, and touches go to the
    desktop.
 
-5. **Press Volume Down** to get Android's screen back. Zygone goes on waiting, and a desktop can connect
-   again 5 seconds later. `./zygone stop` ends the waiting.
+5. **Back to Android:** tap the bar on the screen's right edge, then the Android tab, then Back to Android. Or hold
+   Volume Down for 5 seconds. The desktop waits, and `./zygone show` brings it back. `./zygone stop` ends it all.
 
 Android runs on underneath the whole time: apps go on, and notifications make sounds. To give the phone to
 Linux alone, read [Takeover](TAKEOVER.md).

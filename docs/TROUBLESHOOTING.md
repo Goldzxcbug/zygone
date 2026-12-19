@@ -49,9 +49,13 @@ back. Start the container by hand with Android's UI on, and read what Droidspace
 
 ## The screen
 
-**The desktop does not come back right after Volume Down.**
+**The desktop is gone after Back to Android.**
 
-After Volume Down nobody can connect for 5 seconds. Start the desktop again after that. `zygone status` tells
+Without `--takeover` it only waits: `zygone show` brings it back as it was.
+
+**The desktop does not come back right after a takeover ended on Volume Down.**
+
+After that nobody can connect for 5 seconds. Start the desktop again after that. `zygone status` tells
 whether `zygone` still waits.
 
 **XFCE has the wrong size, 1280x960.**

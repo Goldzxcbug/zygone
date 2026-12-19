@@ -343,6 +343,9 @@ void keyboard_key(struct server *server, uint32_t key, bool down);
 void keyboard_release_all(struct server *server);
 
 /* seat.c, output.c */
+/* No touchscreen, keyboard or mouse is read any more, and what was held is
+ * let go: they are Android's again. server_add_touch() brings one back. */
+void seat_drop(struct server *server);
 void seat_release_all(struct server *server);
 
 /* touchpad.c */

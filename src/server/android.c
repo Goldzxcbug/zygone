@@ -30,7 +30,7 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show, power, volume, touched;
+  jmethodID show, hide, power, volume, touched;
   long long active_at, touched_at; /* ms */
 };
 
@@ -196,6 +196,10 @@ static void control(int control_fd, void *data) {
     if (fd >= 0)
       server_add_gpu(screen->server, message.pid, fd);
     break;
+  case CONTROL_HIDE:
+    server_hide(screen->server);
+    call(screen, screen->hide, 0);
+    break;
   case CONTROL_SLEEP:
     server_sleep(screen->server);
     call(screen, screen->power, -1);
@@ -272,12 +276,13 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .env = env,
       .java = java,
       .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
+      .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
       .volume = (*env)->GetStaticMethodID(env, java, "volume", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
   };
-  if (!screen.window || !screen.show || !screen.power || !screen.volume ||
-      !screen.touched ||
+  if (!screen.window || !screen.show || !screen.hide || !screen.power ||
+      !screen.volume || !screen.touched ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;

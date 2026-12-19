@@ -189,6 +189,30 @@ static void send_devices(int screen_fd, struct input *input) {
 
 /* The screen process names the pid, and it reads what a guest sends. So only
  * for a process of the guest: with this file its GPU memory can be read. */
+/* Without a takeover: Android's UI shows again and has the touchscreen and the
+ * keys, while the guest stays connected, and still, as nothing is shown. */
+static void hide(int screen_fd, struct input *input, long long *floor_until) {
+  const struct control_message message = {.type = CONTROL_HIDE};
+  send_fd(screen_fd, &message, sizeof(message), -1);
+  input_close(input);
+  floor_release("");
+  *floor_until = 0;
+  printf("Android shows; `zygone show` brings the guest back\n");
+}
+
+/* As when the guest was shown first, with Android's UI still up. */
+static void show_again(int screen_fd, struct input *input) {
+  struct control_message message = {.type = CONTROL_SHOW, .backlight = -1};
+  if (input_open(input, true)) {
+    message.touch_max_x = input->max_x;
+    message.touch_max_y = input->max_y;
+  }
+  send_fd(screen_fd, &message, sizeof(message), input->touch);
+  send_mouse(screen_fd);
+  if (input->watch >= 0)
+    send_devices(screen_fd, input);
+}
+
 static void send_gpu(const struct session *session, int screen_fd, int pid) {
   const struct control_message message = {.type = CONTROL_GPU, .pid = pid};
   if (pid <= 0 || !target_has(&session->target, pid))
@@ -227,6 +251,7 @@ static enum end visit(const struct session *session,
   long long floor_until = 0; /* the GPU's floor, 0 when it is not held */
   int backlight = -1;
   bool ours = booted != NULL;
+  bool hidden = false; /* Android's UI shows, the guest stays: no takeover */
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
@@ -262,10 +287,10 @@ static enum end visit(const struct session *session,
       const struct pressed pressed = input_pressed(input.keys[i]);
       if (pressed.volume_down)
         held_since = now_ms();
-      if (pressed.volume_down_released && held_since && ours &&
-          now_ms() - held_since < HOLD_MS) {
-        held_since = 0;
-        volume(pair[0], -1);
+      if (pressed.volume_down_released) {
+        if (held_since && ours && now_ms() - held_since < HOLD_MS)
+          volume(pair[0], -1);
+        held_since = 0; /* without a takeover Android changed the volume */
       }
       /* With its UI up, Android does these itself. */
       if (pressed.volume_up && ours)
@@ -275,21 +300,35 @@ static enum end visit(const struct session *session,
         power(pair[0], !asleep, backlight);
       }
     }
-    /* Without a takeover nothing is lost by leaving, so one press does it. */
-    if (held_since && (!ours || now_ms() - held_since >= HOLD_MS)) {
+    /* Held, for when nothing else answers. Without a takeover Android's UI
+     * only shows again, over a guest that stays. */
+    if (held_since && now_ms() - held_since >= HOLD_MS) {
       printf("Volume Down\n");
-      end = END_VOLUME_DOWN;
-      done = true;
+      held_since = 0;
+      if (ours) {
+        end = END_VOLUME_DOWN;
+        done = true;
+      } else {
+        hide(pair[0], &input, &floor_until);
+        hidden = true;
+      }
     }
     if (fds[2].revents) {
       usleep(200000); /* a new node gets its name first, and then its owner */
       send_devices(pair[0], &input);
     }
     struct signalfd_siginfo info;
-    if (fds[1].revents &&
-        read(signal_fd, &info, sizeof(info)) == (ssize_t)sizeof(info) &&
-        info.ssi_signo == SIGUSR1) {
+    const bool signalled =
+        fds[1].revents &&
+        read(signal_fd, &info, sizeof(info)) == (ssize_t)sizeof(info);
+    if (signalled && info.ssi_signo == SIGUSR1) {
       send_mouse(pair[0]);
+    } else if (signalled && info.ssi_signo == SIGUSR2) {
+      if (hidden) { /* `zygone show` */
+        printf("showing the guest again\n");
+        show_again(pair[0], &input);
+        hidden = false;
+      }
     } else if (fds[1].revents) {
       end = END_STOPPED;
       done = true;
@@ -313,15 +352,24 @@ static enum end visit(const struct session *session,
     }
     if (message.type == SCREEN_LEAVE) {
       printf("Back to Android, from the menu\n");
-      end = END_VOLUME_DOWN; /* the same way back */
-      done = true;
+      if (ours) {
+        end = END_VOLUME_DOWN; /* the same way back */
+        done = true;
+      } else if (!hidden) {
+        hide(pair[0], &input, &floor_until);
+        hidden = true;
+      }
       continue;
     }
     if (message.type == SCREEN_ACTIVE) {
-      floor_hold("");
-      floor_until = now_ms() + FLOOR_MS;
+      if (!hidden) {
+        floor_hold("");
+        floor_until = now_ms() + FLOOR_MS;
+      }
       continue;
     }
+    if (hidden)
+      continue; /* only `zygone show` shows it again */
     struct control_message show = {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     if (session->takeover && !ours && takeover_allowed()) {
@@ -398,7 +446,7 @@ static bool rejoin(const struct session *session, struct guest_fds *guest,
     struct signalfd_siginfo info;
     if (fds[0].revents &&
         (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
-         info.ssi_signo != SIGUSR1))
+         (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2)))
       leave = true;
     for (int i = 0; i < input.key_count; i++) {
       if (!fds[1 + i].revents)
@@ -433,6 +481,7 @@ static int serve(const struct session *session, struct guest_fds *guest,
   sigaddset(&signals, SIGINT);
   sigaddset(&signals, SIGHUP);
   sigaddset(&signals, SIGUSR1);
+  sigaddset(&signals, SIGUSR2); /* `zygone show` */
   sigprocmask(SIG_BLOCK, &signals, &blocked);
   const int signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
   int status = 0;
@@ -463,7 +512,7 @@ static int serve(const struct session *session, struct guest_fds *guest,
     struct signalfd_siginfo info;
     if (fds[1].revents &&
         (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
-         info.ssi_signo != SIGUSR1))
+         (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2)))
       break;
     enum end end = END_GUEST;
     if (!restart) {
@@ -595,6 +644,7 @@ int session_start(const struct session *session) {
   sigset_t speed;
   sigemptyset(&speed);
   sigaddset(&speed, SIGUSR1);
+  sigaddset(&speed, SIGUSR2);
   sigprocmask(SIG_BLOCK, &speed, NULL);
   char pid[16];
   const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
@@ -646,6 +696,19 @@ static pid_t keep(const char *path, int number) {
     return -1;
   }
   return pid;
+}
+
+int session_show(void) {
+  const pid_t pid = running_pid();
+  if (pid <= 0) {
+    fprintf(stderr, "zygone is not running\n");
+    return 1;
+  }
+  if (kill(pid, SIGUSR2) < 0) {
+    perror("tell zygone");
+    return 1;
+  }
+  return 0;
 }
 
 int session_mouse(int percent) {

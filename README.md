@@ -4,7 +4,7 @@
 
 Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
 Linux container or chroot on the phone. Start any desktop there, and it appears on the phone's own screen,
-with touch. Volume Down brings Android back.
+with touch. Back to Android in its menu, or Volume Down held, brings Android back.
 
 - **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma, Plasma Mobile and Phosh ran so far, from a
   [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. Zygone turns and scales the picture
@@ -15,7 +15,7 @@ with touch. Volume Down brings Android back.
   mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone.
 - **The phone as a Linux computer.** With `--takeover` Android stops, the container boots with the phone's
   network to itself, and Android comes back after it.
-- **A way back.** `zygone check` changes nothing, Volume Down ends a visit, and a watcher brings
+- **A way back.** `zygone check` changes nothing, Volume Down held always gets Android back, and a watcher brings
   Android back if `zygone` dies during a takeover.
 
 ## How it works
@@ -31,7 +31,7 @@ and lets the vendor do the hard part:
    as it does an app's.
 2. **Touch and keys.** `zygone` reads the touchscreen and the phone's keys from the kernel, in `/dev/input`,
    and takes the touchscreen from Android while the guest is shown. The server sends touches to the desktop
-   as Wayland touch, or as a touchpad's pointer. Volume Down gives everything back.
+   as Wayland touch, or as a touchpad's pointer. Volume Down held gives everything back.
 3. **Sound.** The guest gets a pipe, `/run/zygone/speaker`. PulseAudio writes into it, and the server plays it
    through Android's AAudio.
 4. **Takeover.** `--takeover` stops `zygote`, and with it Android's apps and `system_server`. SurfaceFlinger

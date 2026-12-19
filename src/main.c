@@ -38,14 +38,17 @@ static void usage(FILE *to) {
       "100\n"
       "                                  at first. Below 100, smaller and "
       "sharper\n"
+      "  zygone show                     the guest again, after Back to "
+      "Android\n"
       "  zygone stop | status | help\n"
       "\n"
       "  -t, --takeover      stop Android's UI while the guest is shown. Open "
       "apps close.\n"
       "  -f, --foreground    do not go to the background\n"
       "\n"
-      "start waits until something in the guest connects. Volume Down ends the "
-      "visit.\n");
+      "start waits until something in the guest connects. Back to Android in "
+      "the\nmenu, or Volume Down held for 5 seconds, ends a takeover; without "
+      "one, Android\nshows again and the guest waits for zygone show.\n");
 }
 
 int main(int argc, char **argv) {
@@ -117,6 +120,8 @@ int main(int argc, char **argv) {
     return session_stop();
   if (!strcmp(command, "status"))
     return session_status();
+  if (!strcmp(command, "show"))
+    return session_show();
   if (mouse && extra && atoi(extra) >= MOUSE_LEAST && atoi(extra) <= MOUSE_MOST)
     return session_mouse(atoi(extra));
   if (touchpad && extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))

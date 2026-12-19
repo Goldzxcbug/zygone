@@ -177,6 +177,11 @@ void server_sleep(struct server *server) {
   menu_draw(server);
 }
 
+void server_hide(struct server *server) {
+  server_sleep(server);
+  seat_drop(server);
+}
+
 struct watch {
   void (*readable)(int fd, void *data);
   void *data;

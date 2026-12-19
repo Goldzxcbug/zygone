@@ -32,8 +32,12 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 3. The first window with a picture: the server sends `SCREEN_PICTURE`. `zygone` stops Android's UI if asked
    to, grabs the touchscreen, and answers with its descriptor. The layer becomes visible.
 4. The visit ends when no window has been there for 2 seconds (10 in a container that `--takeover` booted), on
-   Volume Down, or on `stop`. The touchscreen
-   and the UI go back first. Then `zygone` waits again.
+   `stop`, and in a takeover on Back to Android or Volume Down held. The touchscreen and the UI go back first.
+   Then `zygone` waits again. Without a takeover those two hide instead: `CONTROL_HIDE` makes the screen
+   process hide its layer, give up the touchscreen and the devices, and ask for no frames, while `zygone` lets
+   go of its grab; the guest stays connected. `zygone show` sends `SIGUSR2`, and the visit goes on with a new
+   grab and `CONTROL_SHOW`. Volume keys are only watched, never grabbed: on most phones Volume Down shares its
+   device with the power key, which Android needs.
 
 Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
 take the panel right back.

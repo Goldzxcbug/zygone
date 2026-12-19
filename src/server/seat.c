@@ -406,6 +406,21 @@ void server_touchpad(struct server *server, bool on) {
     menu_draw(server);
 }
 
+void seat_drop(struct server *server) {
+  seat_release_all(server);
+  struct device *device, *next;
+  wl_list_for_each_safe(device, next, &server->devices, link)
+      device_free(device);
+  struct touch_device *touch = server->touch_device;
+  if (touch) {
+    if (touch->source)
+      wl_event_source_remove(touch->source);
+    close(touch->fd);
+    free(touch);
+    server->touch_device = NULL;
+  }
+}
+
 void seat_release_all(struct server *server) {
   if (server->touch_device)
     lift_all(server->touch_device);

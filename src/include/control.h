@@ -53,6 +53,8 @@ enum control_type {
   CONTROL_TURN,     /* the picture turns on the glass */
   CONTROL_ZOOM,     /* the picture is shown larger or smaller */
   CONTROL_BUTTON,   /* where the menu's button was put */
+  CONTROL_HIDE,     /* Android's UI shows again; the guest stays, still. SHOW
+                       brings it back */
 };
 
 struct control_message {

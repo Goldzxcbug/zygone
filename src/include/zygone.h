@@ -118,6 +118,7 @@ struct session {
 int session_start(const struct session *session);
 int session_stop(void);
 int session_status(void);
+int session_show(void);          /* the guest again, after Back to Android */
 int session_mouse(int percent);  /* keeps it, and tells the running one */
 int session_touchpad(bool on);   /* the same */
 int session_rotate(int degrees); /* the same: 0, 90, 180 or 270 */

@@ -21,6 +21,7 @@
 #include <linux/input.h>
 #include <linux/udmabuf.h>
 #include <presentation-time-client-protocol.h>
+#include <signal.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -434,8 +435,10 @@ int main(int argc, char **argv) {
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
+             hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
-                          !turning && !viewport && !pixel && !liar && !menu,
+                          !turning && !viewport && !pixel && !liar && !menu &&
+                          !hidden,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -607,6 +610,39 @@ int main(int argc, char **argv) {
            panel_at(panel, width, 0, 0) == 0xff000000u,
            panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
            1);
+    return failed;
+  }
+
+  if (hidden) {
+    /* Back to Android without a takeover: the guest stays connected but gets
+     * no frame and no touch until it is shown again. argv[8] is the fake
+     * panel's pid, which hides and shows on SIGUSR2 as zygone's messages do. */
+    const pid_t panel_pid = (pid_t)atoi(argv[8]);
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    kill(panel_pid, SIGUSR2);
+    settle(display);
+    told_to_draw = false;
+    touch_x = -1;
+    wl_callback_add_listener(wl_surface_frame(surface), &frame_listener, NULL);
+    wl_surface_damage(surface, 0, 0, 1, 1);
+    wl_surface_commit(surface);
+    tap_at(argv[3], 300, 300);
+    for (int i = 0; i < 5; i++) {
+      usleep(100000);
+      settle(display);
+    }
+    expect("hidden: no frame", told_to_draw, 0, 0, 0);
+    expect("hidden: no touch", touch_x, 0, -1, 0);
+    kill(panel_pid, SIGUSR2);
+    for (int i = 0; i < 20 && !told_to_draw; i++)
+      settle(display);
+    expect("shown again: the frame", told_to_draw, 0, 1, 0);
+    tap_at(argv[3], 300, 300);
+    settle(display);
+    expect("shown again: the touch", touch_x, 0, 300, 0);
     return failed;
   }
 

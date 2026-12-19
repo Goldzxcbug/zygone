@@ -52,12 +52,15 @@ zygone stop | status | help
   on the phone's screen.
 - **A visit** begins with the first picture of a program in the guest. The phone's screen and touchscreen
   are the guest's from then on.
-- **A visit ends** when no window has been there for 2 seconds, on Volume Down, or on `zygone stop`. The
-  screen and the touchscreen go back to Android. During a takeover Volume Down has to be held for 5 seconds,
-  and in a container that `--takeover` booted a desktop has 10 seconds without a window. A program that
+- **A visit ends** when no window has been there for 2 seconds, or on `zygone stop`, and during a takeover also
+  on Back to Android in the menu or Volume Down held for 5 seconds. The screen and the touchscreen go back to
+  Android. In a container that `--takeover` booted a desktop has 10 seconds without a window. A program that
   connects while no window is there gets that time again, so a desktop that restarts is shown.
-- **After Volume Down** nobody can connect for 5 seconds, so a desktop that restarts itself does not take the
-  screen right back.
+- **Without a takeover**, Back to Android or Volume Down held for 5 seconds only hides the guest: Android's
+  screen, touchscreen and keys are its own again, and the desktop stays connected and waits. [`zygone
+  show`](#show) shows it again as it was. A short press of a volume key is Android's own volume.
+- **After a takeover ends on Volume Down** nobody can connect for 5 seconds, so a desktop that restarts itself
+  does not take the screen right back.
 - **One `zygone` runs at a time.** A second `start` or `clawd` says `zygone is already running, see 'zygone
   status'`.
 
@@ -180,6 +183,15 @@ Each line does what the command of the same name does, with the same numbers: th
 visit changes at once. A line written while `zygone` waits with nothing shown is read at the next visit. Anything
 else, a wrong word or a number out of range, is ignored without a message. Any user of the guest may write
 into it.
+
+## show
+
+```
+zygone show
+```
+
+Shows the guest again after Back to Android without a takeover: the same desktop, as it was, with the
+touchscreen. It does nothing while the guest is shown, during a takeover, or when `zygone` is not running.
 
 ## stop
 

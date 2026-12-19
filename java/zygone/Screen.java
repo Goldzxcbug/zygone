@@ -55,6 +55,13 @@ public final class Screen {
         System.err.println(way == null ? "no way to set the backlight" : "backlight " + backlight + ", " + way);
     }
 
+    /** Called by serve() when Android's UI shows again over a guest that stays: only with Android's UI up. */
+    private static void hide() {
+        new SurfaceControl.Transaction().setVisibility(layer, false).apply();
+        if (awake != null && awake.isHeld())
+            awake.release(); // Android turns the panel off again as it likes
+    }
+
     /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
     private static void power(int backlight) throws Exception {
         if (backlight < 0)
@@ -96,6 +103,10 @@ public final class Screen {
     /** Android gets no touches while the guest is shown, and would turn the panel off. */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {
+        if (awake != null) { // shown again after hide()
+            awake.acquire();
+            return;
+        }
         try {
             Looper.prepareMainLooper();
             Class<?> thread = Class.forName("android.app.ActivityThread");
@@ -103,7 +114,7 @@ public final class Screen {
             Context context = (Context) thread.getMethod("getSystemContext").invoke(main);
             awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE)).newWakeLock(
                     PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "zygone:screen");
-            awake.acquire(); // until this process ends
+            awake.acquire(); // until this process ends, or hide()
         } catch (ReflectiveOperationException | RuntimeException e) {
             System.err.println("the panel may turn itself off: " + e);
         }

@@ -40,6 +40,10 @@ void server_watch(struct server *server, int fd,
  */
 void server_settings(struct server *server, int fd);
 void server_show(struct server *server);
+/* Android's UI shows again while the guest stays connected: no frame is asked
+ * for, and no touchscreen, keyboard or mouse is read. server_show() and a new
+ * touchscreen bring it back. */
+void server_hide(struct server *server);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

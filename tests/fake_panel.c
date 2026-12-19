@@ -26,10 +26,12 @@
 #include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/sysmacros.h>
 #include <sys/timerfd.h>
@@ -161,6 +163,39 @@ static void menu(struct panel *panel, const uint32_t *image, int width,
 static void button(struct panel *panel, const uint32_t *image, int width,
                    int height, int x, int y, double density) {
   put(panel, &overlays[1], image, width, height, x, y, density);
+}
+
+/* SIGUSR2, as zygone's CONTROL_HIDE and then CONTROL_SHOW: Android's UI over a
+ * guest that stays, and back. While hidden the touchscreen is Android's: what
+ * comes then is thrown away. keeper holds the fifo open, so writers never wait
+ * for a reader. */
+static const char *touch_path;
+static int touch_keeper = -1, touch_max_x, touch_max_y;
+static bool hidden;
+
+static void hide_or_show(int fd, void *data) {
+  (void)data;
+  struct signalfd_siginfo info;
+  if (read(fd, &info, sizeof(info)) != (ssize_t)sizeof(info))
+    return;
+  hidden = !hidden;
+  if (hidden) {
+    server_hide(server);
+    return;
+  }
+  char drop[256];
+  while (touch_keeper >= 0 && read(touch_keeper, drop, sizeof(drop)) > 0) {
+  }
+  /* As on a phone: zygone grabs the touchscreen on a new descriptor, and the
+   * old one gets nothing then, so the new one has to be taken. */
+  const int touch =
+      touch_path ? open(touch_path, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
+  if (touch >= 0 &&
+      !server_add_touch(server, touch, touch_max_x, touch_max_y)) {
+    fprintf(stderr, "the touchscreen given again was refused\n");
+    exit(1);
+  }
+  server_show(server);
 }
 
 static void leave(void *data) {
@@ -354,6 +389,17 @@ int main(int argc, char **argv) {
       perror(argv[6]);
       return 1;
     }
+    touch_path = argv[6];
+    touch_keeper = open(argv[6], O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    touch_max_x = glass_w - 1;
+    touch_max_y = panel.top + glass_h - 1;
+  }
+  if (getenv("HIDE")) { /* server_watch() has room for one */
+    sigset_t usr2;
+    sigemptyset(&usr2);
+    sigaddset(&usr2, SIGUSR2);
+    sigprocmask(SIG_BLOCK, &usr2, NULL);
+    server_watch(server, signalfd(-1, &usr2, SFD_CLOEXEC), hide_or_show, NULL);
   }
   if (argc == 8 &&
       !server_add_device(server, open(argv[7], O_RDWR | O_NONBLOCK | O_CLOEXEC),

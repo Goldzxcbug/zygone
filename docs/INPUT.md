@@ -25,7 +25,7 @@ card opens beside it, like a monitor's own menu, with a tab for each setting:
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300, as [`zygone scale`](USAGE.md#scale) does |
 | Touch | Touchscreen or touchpad, below |
 | Speed | The [mouse's speed](#the-mouses-speed), a quarter slower or faster |
-| Android | Back to Android, as Volume Down does. It takes two taps, the tab and then the button |
+| Android | Back to Android, as Volume Down held for 5 seconds does: see [the phone's own keys](#the-phones-own-keys). It takes two taps, the tab and then the button |
 
 A tap anywhere beside the card closes it. To move the bar, hold a finger still on it for half a second, then drag
 it up or down, or across to the other edge. It stays where it was put the next time, and fades when it has not
@@ -87,9 +87,14 @@ keyboard's layout is always US. A desktop can set its own layout on top of that.
 
 | Key | Android's UI on | During `--takeover` |
 |---|---|---|
-| Volume Down | ends the visit | quieter. Held for 5 seconds: ends the visit, and Android comes back |
+| Volume Down | Android's own volume. Held for 5 seconds: Android's screen shows again, and the desktop waits for [`zygone show`](USAGE.md#show) | quieter. Held for 5 seconds: ends the visit, and Android comes back |
 | Volume Up | Android's own volume | louder |
 | Power | Android's own | turns the screen off and on |
+
+Without `--takeover`, Back to Android in the menu does what holding Volume Down does: Android's screen, its
+touchscreen and its keys are Android's again, while the desktop stays connected and waits, drawing nothing.
+Apps in the container go on running. Android may turn its screen off soon after, as it does when an app stops
+keeping it on.
 
 Zygone does not take the touchscreen on a phone without a Volume Down key, because there would be no way to
 get it back.
