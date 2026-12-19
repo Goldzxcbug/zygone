@@ -2,6 +2,7 @@
 
 <p align="center"><sub>KDE Plasma on a Galaxy A16 (front) and a Galaxy S10, both drawn by Zygone. The card on each screen is Zygone's own menu.</sub></p>
 
+[![Latest release](https://img.shields.io/github/v/release/ravindu644/zygone?label=Release&style=for-the-badge)](https://github.com/ravindu644/zygone/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](./LICENSE)
 
 # Zygone
