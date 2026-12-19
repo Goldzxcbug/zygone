@@ -106,11 +106,12 @@ struct dmabuf {
 
 /* A client's pixels, from attach until the surface shows something else. */
 struct buffer {
-  struct wl_shm_buffer *shm; /* one of these two */
+  struct wl_shm_buffer *shm; /* one of these two, or a single pixel */
   struct dmabuf *dmabuf;
-  bool synced; /* a dmabuf, since it was attached */
-  int fence;   /* until the client's GPU is done with it, or -1 */
-  int holds;   /* by the panel. It goes when they end. */
+  uint32_t pixel; /* ARGB, as wl_shm's */
+  bool synced;    /* a dmabuf, since it was attached */
+  int fence;      /* until the client's GPU is done with it, or -1 */
+  int holds;      /* by the panel. It goes when they end. */
   bool gone, release;
   bool opaque;
   struct wl_resource *resource; /* NULL once the client destroyed it */
@@ -274,6 +275,11 @@ void scene_presented(struct server *server, bool zero_copy);
 void viewporter_init(struct server *server);
 /* At a commit, with the buffer it will show. False when it ended the client. */
 bool viewport_check(const struct surface *surface, const struct buffer *buffer);
+
+/* single_pixel.c */
+void single_pixel_init(struct server *server);
+/* False if that wl_buffer is another kind. */
+bool single_pixel_get(struct wl_resource *buffer, uint32_t *pixel);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

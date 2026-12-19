@@ -11,12 +11,14 @@
  * of four, and has no fifth. With pad the server was started with TOUCHPAD, and
  * the fingers are a laptop's. With small it comes at a size of its own first,
  * as a desktop on wlroots does. With viewport [dmabuf] it is stretched and
- * cropped by wp_viewporter, as a nested KWin and Xwayland ask. */
+ * cropped by wp_viewporter, as a nested KWin and Xwayland ask. With pixel it
+ * is one pixel of one colour, stretched, with a see-through one on it. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
 #include <linux/udmabuf.h>
 #include <presentation-time-client-protocol.h>
+#include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +42,7 @@ static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_presentation *presentation;
 static struct wp_viewporter *viewporter;
+static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height, told_times;
@@ -66,6 +69,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
         wl_registry_bind(registry, name, &wp_presentation_interface, 1);
   else if (!strcmp(interface, wp_viewporter_interface.name))
     viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+  else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
+    pixels = wl_registry_bind(registry, name,
+                              &wp_single_pixel_buffer_manager_v1_interface, 1);
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -416,8 +422,9 @@ int main(int argc, char **argv) {
              turned = argc > 8 && !strcmp(argv[7], "turned"),
              turning = argc > 7 && !strcmp(argv[7], "turning"),
              viewport = argc > 7 && !strcmp(argv[7], "viewport"),
+             pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
-                          !turning && !viewport,
+                          !turning && !viewport && !pixel,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -589,6 +596,45 @@ int main(int argc, char **argv) {
            panel_at(panel, width, 0, 0) == 0xff000000u,
            panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
            1);
+    return failed;
+  }
+
+  if (pixel) {
+    if (!viewporter || !pixels) {
+      fprintf(stderr, "no wp_single_pixel_buffer_manager_v1\n");
+      return 1;
+    }
+    /* 0xXXXXXXXX is 0xXX of 0xff exactly. */
+    wl_surface_attach(
+        surface,
+        wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+            pixels, 0x20202020, 0x40404040, 0x60606060, 0xffffffff),
+        0, 0);
+    wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, surface),
+                                width, height);
+    /* Black at half, premultiplied, over 50x30 of it. */
+    struct wl_surface *child = wl_compositor_create_surface(compositor);
+    wl_subsurface_set_position(
+        wl_subcompositor_get_subsurface(subcompositor, child, surface), 100,
+        100);
+    wl_surface_attach(child,
+                      wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+                          pixels, 0, 0, 0, 0x80808080),
+                      0, 0);
+    wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, child),
+                                50, 30);
+    wl_surface_commit(child);
+    wl_surface_commit(surface);
+    settle(display);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    int wrong = 0;
+    for (int y = 0; y < height; y++)
+      for (int x = 0; x < width; x++) {
+        const bool under = x >= 100 && x < 150 && y >= 100 && y < 130;
+        wrong +=
+            panel_at(panel, width, x, y) != (under ? 0xff102030u : 0xff204060u);
+      }
+    expect("wrong pixels", wrong, 0, 0, 0);
     return failed;
   }
 

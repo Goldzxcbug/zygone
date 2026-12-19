@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/udmabuf.h>
+#include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -22,6 +23,7 @@ static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_viewporter *viewporter;
+static struct wp_single_pixel_buffer_manager_v1 *pixels;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -43,6 +45,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
   else if (!strcmp(interface, wp_viewporter_interface.name))
     viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+  else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
+    pixels = wl_registry_bind(registry, name,
+                              &wp_single_pixel_buffer_manager_v1_interface, 1);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -536,6 +541,43 @@ static void stretched(struct wl_display *display) {
   }
 }
 
+/* Colours that are not premultiplied, or nothing, or everything; one pixel as
+ * a window, stretched, as a cursor, and gone while it is shown. None of it is
+ * wrong enough to end the client. */
+static void odd_pixels(struct wl_display *display) {
+  static const uint32_t colours[][4] = {
+      {0xffffffff, 0xffffffff, 0xffffffff, 0},
+      {0, 0, 0, 0},
+      {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff},
+      {1, 0x7fffffff, 0x80000000, 0x00ffffff}};
+  struct wl_surface *surface;
+  struct wp_viewport *view = viewed(display, &surface);
+  struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+  for (int i = 0; i < 20; i++) {
+    const uint32_t *c = colours[i % 4];
+    struct wl_buffer *pixel =
+        wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+            pixels, c[0], c[1], c[2], c[3]);
+    wl_surface_attach(surface, pixel, 0, 0);
+    wp_viewport_set_destination(view, i & 1 ? 2147483647 : -1, i & 1 ? 1 : -1);
+    wl_surface_damage(surface, 0, 0, 2147483647, 2147483647);
+    wl_surface_commit(surface);
+    struct wl_surface *cursor = wl_compositor_create_surface(compositor);
+    wl_surface_attach(cursor, pixel, 0, 0);
+    wl_surface_commit(cursor);
+    wl_pointer_set_cursor(pointer, 0, cursor, 0, 0);
+    if (i % 3 == 0)
+      wl_buffer_destroy(pixel);
+    if (i == 19) /* its buffers stay */
+      wp_single_pixel_buffer_manager_v1_destroy(pixels);
+    if (wl_display_roundtrip(display) < 0) {
+      fail("single pixels ended the client");
+      return;
+    }
+    usleep(10000);
+  }
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
       far,        narrow,       roles,        joined,     joined_popups,
@@ -544,7 +586,7 @@ int main(int argc, char **argv) {
       huge,       negative,     planes,       formats,    nothing_added,
       pulled,     minus_source, empty_source, half_unset, half_pixels,
       far_source, empty_dest,   minus_dest,   huge_scale, cached_out,
-      two_views,  orphan,       stretched};
+      two_views,  orphan,       stretched,    odd_pixels};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
@@ -556,7 +598,7 @@ int main(int argc, char **argv) {
     compositor = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base || !dmabuf || !viewporter)
+        !shm || !base || !dmabuf || !viewporter || !pixels)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);

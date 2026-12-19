@@ -76,7 +76,7 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     wl_shm_buffer_begin_access(buffer->shm);
     source = wl_shm_buffer_get_data(buffer->shm);
     source_stride = wl_shm_buffer_get_stride(buffer->shm);
-  } else {
+  } else if (buffer->dmabuf) {
     if (buffer->fence >= 0) {
       struct pollfd done = {.fd = buffer->fence, .events = POLLIN};
       poll(&done, 1, FENCE_MS);
@@ -88,6 +88,9 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     buffer->synced = true;
     source = buffer->dmabuf->pixels;
     source_stride = buffer->dmabuf->stride;
+  } else {
+    source = (const uint8_t *)&buffer->pixel;
+    source_stride = 4;
   }
   for (int y = area.y1; y < area.y2; y++) {
     const int64_t row = viewed

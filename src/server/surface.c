@@ -89,6 +89,8 @@ static struct buffer *buffer_create(struct server *server,
                                     struct wl_resource *resource) {
   struct wl_shm_buffer *shm = wl_shm_buffer_get(resource);
   struct dmabuf *dmabuf = shm ? NULL : dmabuf_get(resource);
+  uint32_t pixel = 0;
+  const bool single = !shm && !dmabuf && single_pixel_get(resource, &pixel);
   /* libwayland only wants a stride of one byte for each pixel, and render()
    * would read four times as far as the client's memory goes. */
   if (shm && wl_shm_buffer_get_stride(shm) / 4 < wl_shm_buffer_get_width(shm)) {
@@ -98,7 +100,8 @@ static struct buffer *buffer_create(struct server *server,
                            wl_shm_buffer_get_width(shm));
     return NULL;
   }
-  struct buffer *buffer = shm || dmabuf ? calloc(1, sizeof(*buffer)) : NULL;
+  struct buffer *buffer =
+      shm || dmabuf || single ? calloc(1, sizeof(*buffer)) : NULL;
   if (!buffer) {
     wl_resource_post_no_memory(resource);
     return NULL;
@@ -109,6 +112,10 @@ static struct buffer *buffer_create(struct server *server,
     buffer->width = wl_shm_buffer_get_width(shm);
     buffer->height = wl_shm_buffer_get_height(shm);
     buffer->opaque = wl_shm_buffer_get_format(shm) == WL_SHM_FORMAT_XRGB8888;
+  } else if (single) {
+    buffer->pixel = pixel;
+    buffer->width = buffer->height = 1;
+    buffer->opaque = pixel >> 24 == 0xff;
   } else {
     dmabuf->refs++;
     buffer->dmabuf = dmabuf;
