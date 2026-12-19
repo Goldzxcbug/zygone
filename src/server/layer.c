@@ -363,25 +363,13 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   return pixels;
 }
 
-/* On a thread of Android's. context is the picture that was shown before. */
-static void posted_done(void *context, ASurfaceTransactionStats *stats) {
-  const int before = (int)(intptr_t)context;
-  wait_fence(
-      ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, pixels_layer));
-  if (before < 0)
-    return;
-  pthread_mutex_lock(&ring_mutex);
-  ring_back(&ring, before);
-  pthread_cond_signal(&ring_freed);
-  pthread_mutex_unlock(&ring_mutex);
-}
-
 /* Android shows the newest picture it has when a refresh starts, and one that
  * came before it in the same refresh is never seen. Its own windows hold a
- * picture back until the one before was taken, and so do we. */
-static void (*set_on_commit)(ASurfaceTransaction *t, void *context,
-                             on_complete taken); /* Android 12 and newer */
-static int given = -1;                           /* the last one Android got */
+ * picture back until the one before was taken, and so do we, until the answer
+ * that the one before was shown. Not ASurfaceTransaction_setOnCommit(): its
+ * answer is waited for under a lock a screenshot needs, and a screenshot then
+ * froze SurfaceFlinger for good (findings.md, 20 Dec). */
+static int given = -1;   /* the last one Android got */
 static int held = -1;    /* drawn, and waiting for Android to take that one */
 static int64_t given_ms; /* 0 once Android took it */
 
@@ -391,7 +379,31 @@ static int64_t ms(void) {
   return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static void taken(void *context, ASurfaceTransactionStats *stats);
+static void give(int which, int before, const struct panel *first);
+
+/* On a thread of Android's. context is the picture that was shown before. */
+static void posted_done(void *context, ASurfaceTransactionStats *stats) {
+  const int before = (int)(intptr_t)context;
+  /* First the held one, which may go at once: the release below comes a
+   * refresh later. */
+  pthread_mutex_lock(&ring_mutex);
+  const int which = held, last = given;
+  held = -1;
+  given_ms = which < 0 ? 0 : ms();
+  if (which >= 0)
+    given = which;
+  pthread_mutex_unlock(&ring_mutex);
+  if (which >= 0)
+    give(which, last, NULL);
+  wait_fence(
+      ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, pixels_layer));
+  if (before < 0)
+    return;
+  pthread_mutex_lock(&ring_mutex);
+  ring_back(&ring, before);
+  pthread_cond_signal(&ring_freed);
+  pthread_mutex_unlock(&ring_mutex);
+}
 
 /* Without the mutex: this talks to Android. */
 static void give(int which, int before, const struct panel *first) {
@@ -409,25 +421,8 @@ static void give(int which, int before, const struct panel *first) {
     ASurfaceTransaction_setVisibility(t, pixels_layer, true);
   }
   ASurfaceTransaction_setOnComplete(t, (void *)(intptr_t)before, posted_done);
-  if (set_on_commit)
-    set_on_commit(t, NULL, taken);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
-}
-
-/* On a thread of Android's: it took the last one. */
-static void taken(void *context, ASurfaceTransactionStats *stats) {
-  (void)context;
-  (void)stats;
-  pthread_mutex_lock(&ring_mutex);
-  const int which = held, before = given;
-  held = -1;
-  given_ms = which < 0 ? 0 : ms();
-  if (which >= 0)
-    given = which;
-  pthread_mutex_unlock(&ring_mutex);
-  if (which >= 0)
-    give(which, before, NULL);
 }
 
 static void post(struct panel *panel) {
@@ -437,8 +432,7 @@ static void post(struct panel *panel) {
   pthread_mutex_lock(&ring_mutex);
   /* An answer that is this late does not come any more. And the first one
    * after a GPU's picture has to bring the layer back, so it goes at once. */
-  const bool wait =
-      pixels_shown && set_on_commit && given_ms && ms() - given_ms < TAKEN_MS;
+  const bool wait = pixels_shown && given_ms && ms() - given_ms < TAKEN_MS;
   const int before = given;
   if (wait) {
     if (held >= 0) { /* never shown: the client was faster than the panel */
@@ -572,8 +566,6 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
   window = on;
   the_panel = panel;
   pixels_layer = ASurfaceControl_createFromWindow(window, "zygone pixels");
-  set_on_commit = (void (*)(ASurfaceTransaction *, void *, on_complete))dlsym(
-      RTLD_DEFAULT, "ASurfaceTransaction_setOnCommit");
   if (pixels_layer && own_init(panel)) {
     panel->lock = lock;
     panel->post = post;

@@ -117,8 +117,10 @@ phone with a render node.
   remembers what it missed while the others were shown (`ring.c`). They are memory that is "written rarely", which
   the phones here do not keep in the CPU's cache. The window's own buffer is cached on the Galaxy M14, and Android
   made it agree with the cache at each lock and each post: 16 of the 22 ms a frame took there.
-- Android shows the newest picture it has when a refresh starts. So a drawn picture is held back until Android took
-  the one before (`layer.c`), as Android's own windows do. Given at once, 47 of 1,075 were never seen.
+- Android shows the newest picture it has when a refresh starts. So a drawn picture is held back until Android says
+  the one before was shown (`layer.c`), as Android's own windows do. Given at once, 47 of 1,075 were never seen.
+  Never with `ASurfaceTransaction_setOnCommit()`: SurfaceFlinger waits for that answer under a lock its screenshots
+  need, and a screenshot then froze it (`findings.md`, 20 Dec).
 - A client hears that it may draw its next picture before this one is copied, so both work at the same time.
 - The panel gives the pace. One frame goes out for each of its refreshes, and with it the answers that let a client
   draw the next (`server.c`). Android says when a refresh starts (`AChoreographer`, on a thread of its own in
