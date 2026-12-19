@@ -24,6 +24,19 @@ are on [Desktops](DESKTOPS.md).
 | Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz |
 | Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand |
 | Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU, Android's UI on | | | | used by hand |
+| Plasma 6.3.6 on Mali through PanVK and Zink, Android's UI on | used by hand | | used by hand | |
+| Plasma 6.3.6 on Mali, `--takeover` | used by hand, 90 Hz | | | |
+| Zygone's menu: the edge handle (tap, swipe, hold and move), every tab, back to Android | used by hand, turned 90 | | used by hand | pixels, upright and turned |
+| A guest rebooted during `--takeover` comes back after the splash | | | | pixels |
+| XFCE on Xwayland without `-fullscreen`, at the panel's own size | | | | pixels |
+
+## The edges of a curved glass
+
+Galaxy S10, 19 December 2026, 60 seconds of touches along both curved sides and into the corners, read raw from
+the touchscreen with Zygone stopped. Its range is 0 to 4095 on both axes. The best touches reached 9 pixels from
+the left side and 7 from the right, out of 1080; a typical one on the curve, 16 to 26 pixels in (about 2 mm).
+Nothing on a side was dropped. So a finger aimed at the very edge lands about 2 mm in, and a desktop's last 20
+pixels are hard to hit there. The A16's flat glass does not show it.
 
 ## Half an hour
 
