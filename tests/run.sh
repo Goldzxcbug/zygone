@@ -67,6 +67,12 @@ check "the server ends after it" ended
 server
 check "a window that comes at its own size is told the panel's again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H small
 check "the server ends after it" ended
+for turn in 0 90 180 270; do
+    TURN=$turn server
+    if [ $((turn % 180)) = 0 ]; then size="$W $H"; else size="$H $W"; fi
+    check "turned $turn: the size told, and where a finger lands" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $size turned $turn
+    check "the server ends after it" ended
+done
 
 # A desktop that restarts: the new one connects while the old one's grace runs, and shows a window later.
 server

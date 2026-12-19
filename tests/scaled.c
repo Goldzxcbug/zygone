@@ -392,7 +392,8 @@ int main(int argc, char **argv) {
   const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
              small = argc > 7 && !strcmp(argv[7], "small"),
              late = argc > 7 && !strcmp(argv[7], "late"),
-             gpu_memory = argc > 7 && !pad && !small && !late,
+             turned = argc > 8 && !strcmp(argv[7], "turned"),
+             gpu_memory = argc > 7 && !pad && !small && !late && !turned,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -425,6 +426,36 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+
+  if (turned) {
+    /* The panel is turned by Zygone: the window is told the turned size, and
+     * a finger on the touchscreen, which does not turn, lands turned too. */
+    const int turn = atoi(argv[8]);
+    const int panel_w = turn % 180 ? height : width,
+              panel_h = turn % 180 ? width : height;
+    wl_surface_attach(surface, buffer(width, height, 0, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    const struct input_event at[] = {
+        {.type = EV_ABS, .code = ABS_MT_SLOT, .value = 0},
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 1},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 401},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = 601},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(argv[3], at, sizeof(at));
+    settle(display);
+    const double x = turn == 90    ? 601
+                     : turn == 180 ? panel_w - 401
+                     : turn == 270 ? panel_h - 601
+                                   : 401;
+    const double y = turn == 90    ? panel_w - 401
+                     : turn == 180 ? panel_h - 601
+                     : turn == 270 ? 401
+                                   : 601;
+    expect("a finger on a turned panel", touch_x, touch_y, x, y);
+    return failed;
+  }
 
   if (small) {
     /* wlroots loses the first size and shows its own 1280x720. */

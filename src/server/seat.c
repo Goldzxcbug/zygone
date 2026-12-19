@@ -104,12 +104,23 @@ static void end_packet(struct touch_device *device) {
     if (!finger->changed)
       continue;
     finger->changed = false;
-    const double x =
-        (double)finger->x * server->panel->width / (device->max_x + 1);
-    const double y = (double)finger->y *
-                         (server->panel->height + server->panel->top) /
-                         (device->max_y + 1) -
-                     server->panel->top;
+    /* Where on the glass, below the camera's lines, and then turned as the
+     * picture is: the touchscreen does not turn. */
+    const struct panel *panel = server->panel;
+    const int glass_w = panel->turn % 180 ? panel->height : panel->width,
+              glass_h = panel->turn % 180 ? panel->width : panel->height;
+    const double gx = (double)finger->x * glass_w / (device->max_x + 1);
+    const double gy =
+        (double)finger->y * (glass_h + panel->top) / (device->max_y + 1) -
+        panel->top;
+    const double x = panel->turn == 90    ? gy
+                     : panel->turn == 180 ? glass_w - gx
+                     : panel->turn == 270 ? glass_h - gy
+                                          : gx;
+    const double y = panel->turn == 90    ? glass_w - gx
+                     : panel->turn == 180 ? glass_h - gy
+                     : panel->turn == 270 ? gx
+                                          : gy;
     if (finger->id >= 0 && finger->touching) {
       dx += x - finger->panel_x;
       dy += y - finger->panel_y;

@@ -168,6 +168,7 @@ int main(int argc, char **argv) {
       .height = atoi(argv[3]),
       .hz = atoi(argv[4]),
       .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
+      .turn = getenv("TURN") ? atoi(getenv("TURN")) : 0,
       .width_mm = 70,
       .height_mm = 150,
       .gpu = makedev(226, 128),
@@ -175,6 +176,12 @@ int main(int argc, char **argv) {
       .post = post,
       .vsync = vsync,
       .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
+  /* WIDTH and HEIGHT are the glass's; the guest sees them turned. */
+  const int glass_w = panel.width, glass_h = panel.height;
+  if (panel.turn % 180) {
+    panel.width = glass_h;
+    panel.height = glass_w;
+  }
   int ends[2];
   if (getenv("DIRECT") && pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0) {
     panel.adopt = adopt;
@@ -215,8 +222,8 @@ int main(int argc, char **argv) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */
     const int touch = open(argv[6], O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (touch < 0 || !server_add_touch(server, touch, panel.width - 1,
-                                       panel.top + panel.height - 1)) {
+    if (touch < 0 || !server_add_touch(server, touch, glass_w - 1,
+                                       panel.top + glass_h - 1)) {
       perror(argv[6]);
       return 1;
     }

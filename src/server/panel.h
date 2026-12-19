@@ -13,7 +13,10 @@ struct rect {
 /* Where the picture goes: a SurfaceFlinger layer on a phone, a file in the
  * tests. */
 struct panel {
-  int width, height, hz;
+  int width, height, hz; /* of the picture as the guest sees it, turned */
+  /* How far that picture is turned clockwise on the glass: 0, 90, 180 or 270.
+   * The camera's lines stay on top of the glass whatever the turn. */
+  int turn;
   int top; /* lines above the picture that the camera hides. The touchscreen
             * covers them. */
   int width_mm, height_mm;
