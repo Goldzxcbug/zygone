@@ -170,7 +170,7 @@ S10 5G with XFCE at 75, 100 and 150, taps included.
 
 ## From inside the guest
 
-The four settings above are also in [Zygone's menu](INPUT.md#zygones-menu), behind the bar on the screen's edge. From a terminal in the desktop, with no root and no `adb`, write one line into the pipe
+The four settings above, the screen's brightness, and the camera area are also in [Zygone's menu](INPUT.md#zygones-menu), behind the bar on the screen's edge. From a terminal in the desktop, with no root and no `adb`, write one line into the pipe
 `/run/zygone/control`:
 
 ```
@@ -178,9 +178,11 @@ echo "touchpad on" > /run/zygone/control       # or off
 echo "mouse 60" > /run/zygone/control
 echo "rotate 90" > /run/zygone/control
 echo "scale 150" > /run/zygone/control
+echo "brightness 70" > /run/zygone/control     # 1 to 100, as Android's slider
+echo "cutout on" > /run/zygone/control         # the desktop gets the camera's strip, or off
 ```
 
-Each line does what the command of the same name does, with the same numbers: the choice is kept, and a running
+Each line does what the command or the menu's row of the same name does, with the same numbers: the choice is kept, and a running
 visit changes at once. A line written while `zygone` waits with nothing shown is read at the next visit. Anything
 else, a wrong word or a number out of range, is ignored without a message. Any user of the guest may write
 into it.

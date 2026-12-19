@@ -30,7 +30,7 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show, hide, power, pin, touched;
+  jmethodID show, hide, power, pin, touched, brightness;
   long long active_at, touched_at; /* ms */
 };
 
@@ -74,12 +74,30 @@ static void gpu_user(void *data, int pid) {
   send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
 }
 
+/* Sets the panel's brightness in percent, or with 0 only reads it, and tells
+ * the menu. Java answers 0 when it cannot, and the visit goes on. */
+static void brightness(struct screen *screen, int percent) {
+  JNIEnv *env = screen->env;
+  const jint now = (*env)->CallStaticIntMethod(env, screen->java,
+                                               screen->brightness, percent);
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
+    return;
+  }
+  server_brightness(screen->server, now);
+}
+
 /* zygone keeps it, as its commands would, and sends it back like those. A guest
  * that floods the pipe loses settings here: waiting would stop us reading
  * zygone's answers while zygone waits for us to read them, and zygone stuck
  * there would not hear Volume Down. */
 static void setting(void *data, int kind, int value) {
-  const struct screen *screen = data;
+  struct screen *screen = data;
+  if (kind == CONTROL_BRIGHTNESS) { /* Android keeps it, or nobody needs to */
+    brightness(screen, value);
+    return;
+  }
   const struct screen_message message = {
       .type = SCREEN_SETTING, .setting = kind, .value = value};
   send(screen->control_fd, &message, sizeof(message),
@@ -160,6 +178,7 @@ static void control(int control_fd, void *data) {
                                      message.touch_max_y))
       close(fd);
     call(screen, screen->show, message.backlight);
+    brightness(screen, 0);
     server_show(screen->server);
     break;
   case CONTROL_DEVICE:
@@ -188,6 +207,14 @@ static void control(int control_fd, void *data) {
     break;
   case CONTROL_BUTTON:
     server_menu_place(screen->server, message.button);
+    break;
+  case CONTROL_CUTOUT:
+    if (screen->panel.camera > 0 &&
+        (message.cutout != 0) != (screen->panel.top == 0)) {
+      panel_camera(&screen->panel, message.cutout != 0);
+      layer_view(&screen->panel, screen->panel.turn, screen->panel.zoom);
+      server_resized(screen->server);
+    }
     break;
   case CONTROL_VOLUME:
     server_volume(screen->server, message.louder > 0);
@@ -263,13 +290,12 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
     jint empty_ms, jint top, jint speaker_fd, jint turn, jint zoom,
-    jint settings_fd) {
+    jint settings_fd, jint cutout) {
   struct stat gpu;
   struct screen screen = {
-      .panel = {.glass = {width, height - top, width_mm,
-                          height_mm * (height - top) / height},
+      .panel = {.glass = {width, height, width_mm, height_mm},
                 .hz = hz,
-                .top = top,
+                .camera = top,
                 .gpu = stat("/dev/dri/renderD128", &gpu) == 0 ? gpu.st_rdev : 0,
                 .lock = lock,
                 .post = post,
@@ -283,9 +309,11 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
       .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
+      .brightness = (*env)->GetStaticMethodID(env, java, "brightness", "(I)I"),
   };
+  panel_camera(&screen.panel, cutout != 0 || top <= 0);
   if (!screen.window || !screen.show || !screen.hide || !screen.power ||
-      !screen.pin || !screen.touched ||
+      !screen.pin || !screen.touched || !screen.brightness ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;

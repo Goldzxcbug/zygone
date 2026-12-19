@@ -17,7 +17,7 @@ static inline double menu_u(int width, int height) {
 
 #define MENU_EDGE 12 /* from the glass's edges: curved ones lose touches */
 #define MENU_CARD_W 332
-#define MENU_CARD_H 206
+#define MENU_CARD_H 232
 
 /* The handle on the glass's side: a bar, and a wider and taller place behind it
  * that a finger may land on. Distances are inward from that side. */
@@ -39,7 +39,7 @@ enum menu_tab {
   MENU_ZOOM,
   MENU_TOUCH,
   MENU_SPEED,
-  MENU_ANDROID,
+  MENU_MORE,
   MENU_TABS
 };
 
@@ -50,12 +50,22 @@ static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_TAB_H 60
 /* The stage below the tabs. */
 #define MENU_STAGE_X 12
-#define MENU_STAGE_Y 76
+#define MENU_STAGE_Y 89 /* the 118u stages, in the 144u under the tabs */
 /* Round keys on Rotate, Zoom and Speed, 64 across, in stage coordinates. */
 #define MENU_KEY_Y 59
 #define MENU_KEY_LEFT 36
 #define MENU_KEY_RIGHT 272
 #define MENU_KEY_D 64
+/* More's list: rows of 48 in a window of 308 by 144. In a row, from its top
+ * left: the brightness keys' middles, 28 across, each taking 44 by 48. */
+#define MENU_LIST_X 12
+#define MENU_LIST_Y 76
+#define MENU_LIST_W 308
+#define MENU_LIST_H 144
+#define MENU_ROW_H 48
+#define MENU_DIMMER_X 194
+#define MENU_BRIGHTER_X 282
+#define MENU_BRIGHTNESS_LEAST 10 /* the menu never blacks the panel out */
 
 /* The handle's middle where it was put: on the left or the right side, place
  * of 1000 of the way down what it can reach. */

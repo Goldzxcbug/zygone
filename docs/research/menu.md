@@ -511,3 +511,241 @@ frames that exist. In `menu.c` and `menu.h`:
 - A second finger landing while one is in the zone (a palm and a thumb) could cancel the handle. Left out: the
   seat hands fingers to the menu one at a time and has no hook for it, and "hold then lift does nothing" already
   covers a still palm.
+
+---
+
+# Part 3: More, a small settings list
+
+> [!NOTE]
+> Written on 19 December 2026 by the same design agent, from Ravindu's own sketch, and built as written, except:
+> scrolling (section 6) waits for a fourth row, as the spec allows, so `draw_picture()` is not in `draw.c`; and
+> before the screen process has read the brightness, its value reads "-" with both keys off. Part 2's Android tab
+> is gone: its button is the list's Return. Its first two attempts, a second tab row and a taller More card, are in
+> the canvas's history.
+
+Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr. Section "B5" is at the top:
+
+- "B5. More as a list: live" can be played. Tap the bar on the right, then More, and drag the list. The Tweaks turn
+  the placeholder rows off and take the cutout away.
+- "Every state" shows the other tabs at the new size.
+- "Rows and hit zones" is drawn at 2x, with the touch areas dashed.
+- "Landscape" shows turn 90/270.
+
+Canvas source: the B5 section of `gen.py` next to this file. 1 CSS px = 1u.
+
+This is the pick, from Ravindu's sketch. It replaces SPEC-3 and SPEC-4. Built on what is in the tree:
+`src/server/menu.c`, `menu.h`, `draw.c`. Everything not named here stays as built: the edge handle, the colours, the
+Rotate, Zoom, Touch and Speed stages, act-on-lift, a tap outside closes.
+
+## 1. The card: 332u x 232u, on every tab
+
+- **Width stays 332u.** The rows fit in the 308u inside with room to spare: the widest, "Use the camera area" and its
+  switch, leaves about 80u of air. A portrait panel has 360u, so 336u is the most it could ever be.
+- **Height grows from 206u to 232u, on every tab**, so that three rows of 48u fit under the tabs:
+  `12 + 60 + 4 + 3 x 48 + 12 = 232`. The card is the same size on every tab, so switching tabs moves nothing.
+- **Landscape fits**: 232u of the 336u there is (360u less 12u at each end).
+
+In `menu.h`:
+
+```c
+#define MENU_CARD_H 232   /* was 206 */
+#define MENU_STAGE_Y 89   /* was 76: the 118u stages, centred in the 144u under the tabs */
+```
+
+Rotate, Zoom, Touch and Speed draw exactly as now, 13u lower: their coordinates are all from `MENU_STAGE_Y`.
+`menu_card_at()` already uses `MENU_CARD_H`, so it places the taller card as it is (`y = hy - 116u`, clamped
+12u from the glass).
+
+If 26u more is too much: the rows could be 40u and the card stay 206u. That puts the rows under Android's 48dp
+touch height on some phones (40u is about 7 to 8 mm), so I did not take it.
+
+## 2. The tab row
+
+As built. Slot 4, Android's place, becomes **More**: glyph `sliders`, label "More". It is an ordinary tab: chosen,
+it is drawn as a chosen tab, and the card reopens on it if it was the last one used.
+
+## 3. Type, colours, grid
+
+**Type** (Cantarell regular, the 48 px masks; at 3 to 4 px per u, 14u is about the masks' own size, so it stays
+sharp):
+
+| Size | Used for | Colour |
+|---|---|---|
+| 11u | tab labels | LABEL, KEY on the chosen tab (as built) |
+| 12u | the Return button's word | INK, #000000 pressed |
+| 14u | row labels, the brightness value | INK |
+
+Nothing on this tab is larger than 14u: no big value glyphs.
+
+**Colours**: the ones in `menu.c`, plus:
+
+| Name | Hex | Alpha | Premultiplied RGBA | Used for |
+|---|---|---|---|---|
+| divider | #f2f2f2 | 0.12 | 29,29,29,31 | hairlines (the sheet edge's colour) |
+| return-edge | #f2f2f2 | 0.40 | 96,96,96,102 | the Return button's 1u line |
+| row-pressed | #262626 | 0.60 | 22,22,22,153 | the Camera row under a finger |
+| thumb | #f2f2f2 | 0.30 | 73,73,73,77 | the scroll bar |
+
+**Grid** (row coordinates, origin at the row's top left; every number a multiple of 4 except the controls'
+own sizes):
+
+| Column | x | What |
+|---|---|---|
+| icon | 12 to 32 | a 20u glyph box, LABEL grey, centred on y 24 |
+| label | from 44 | 14u, INK, left-aligned, centred on y 24 |
+| controls | end at 296 | 12u from the right, as the icon is 12u from the left |
+
+Left-aligned text: `draw_text(cx = x + min(draw_text_width(14u, s), room) / 2, ...)`.
+
+## 4. The list
+
+| Part | Card coordinates | |
+|---|---|---|
+| window | x 12 to 320, y 76 to 220: **308u x 144u** | the list is drawn only inside it |
+| top line | x 12 to 320, y 76, 1u | divider |
+| scroll bar | x 323 to 326 | only when the list is longer than the window (section 6) |
+
+Row `i` (from 0) lies at list y `48 x i` to `48 x i + 48`. Between two rows, a 1u divider at the lower row's top,
+from row x 44 to 296: under the labels, not under the icons, as phone settings lists do.
+
+### Brightness (row 0)
+
+| Part | Shape | Row coordinates | Look |
+|---|---|---|---|
+| icon | `sun`, 20u box | top left (12, 14) | LABEL |
+| label | "Brightness" | from x 44, y 24 | 14u INK |
+| dimmer key | circle d 28u, glyph `minus` in a 14u box | centre (194, 24) | KEY + INK; pressed INK + #000000; off at 10% (KEY 0.40, INK 0.25) |
+| value | "60%", centred | centre (238, 24), room 40u | 14u INK |
+| brighter key | circle d 28u, glyph `plus` in a 14u box | centre (282, 24) | as the dimmer; off at 100% |
+
+Hit zones: **44u x 48u** round each key, x 172 to 216 and x 260 to 304, the row's full height. Between them the
+value (x 218 to 258) is not a target, so the two never touch.
+
+Steps of 10 on the tens, from 10 to 100 (10 is the floor, so the menu cannot black the panel out):
+
+```
+brighter:  min(100, floor(p / 10) x 10 + 10)        dimmer:  max(10, ceil(p / 10) x 10 - 10)
+```
+
+### Camera (row 1)
+
+| Part | Shape | Row coordinates | Look |
+|---|---|---|---|
+| icon | `notch`, 20u box | top left (12, 14) | LABEL |
+| label | "Use the camera area" | from x 44, y 24 | 14u INK |
+| switch track | rounded rect 40u x 24u, radius 12u | x 256 to 296, y 12 to 36 | off: KEY. On: INK |
+| switch knob | circle d 18u | centre (268, 24) off, (284, 24) on | off: LABEL. On: #000000 |
+| pressed | rounded rect 308u x 48u, radius 10u, under the rest | the whole row | row-pressed |
+
+- **Hit zone: the whole row**, 308u x 48u. A tap flips it.
+- On means the guest gets the whole panel, under the camera too (`cutout` 1). Off keeps it below the camera, as
+  today (`cutout` 0).
+- **No cutout on this phone** (`screen->top` is 0): the label reads "No camera cutout" in LABEL, track KEY 0.40,
+  knob INK 0.25. The row is not a target.
+
+### Android (row 2)
+
+| Part | Shape | Row coordinates | Look |
+|---|---|---|---|
+| icon | `android`, 20u box | top left (12, 14) | LABEL; its eyes are holes, drawn in the sheet's colour (#000000 at 0.88) |
+| label | "Android" | from x 44, y 24 | 14u INK |
+| Return button | rounded rect 72u x 28u, radius 14u, 1u line | x 224 to 296, y 10 to 38 | line return-edge, no fill; pressed: filled INK, line INK |
+| its word | "Return" | centre (260, 24), room 60u | 12u INK; pressed #000000 |
+
+Hit zone: **88u x 48u**, x 216 to 304, the row's full height. Leaving stays two taps: More, then Return.
+
+The Android head keeps its attribution comment, as it has in `glyph()` now.
+
+## 5. Targets and what each tap sends
+
+On lift, on the same target it went down on, and only if it never became a scroll (section 6).
+
+| Target | Hit zone (list coordinates) | Sends |
+|---|---|---|
+| `DIMMER` | x 172 to 216, y 0 to 48, unless at 10% | `brightness` = dimmer value |
+| `BRIGHTER` | x 260 to 304, y 0 to 48, unless at 100% | `brightness` = brighter value |
+| `CUTOUT` | x 0 to 308, y 48 to 96, if the phone has a cutout | `cutout` = 1 - current |
+| `LEAVE` | x 216 to 304, y 96 to 144 | leave, as built (`events.leave`) |
+| a tab | as built | nothing; the menu changes tab (More also sets `scroll` to 0) |
+| outside the card | | nothing; the card closes |
+
+A point is a list target only inside the window (card y 76 to 220). List y = card y - 76 + `scroll`.
+
+As with zoom, the menu draws what comes back, not what it asked for. The server needs:
+
+- the panel's brightness in percent;
+- the current `cutout`;
+- whether there is a cutout at all.
+
+It redraws when any of them changes. `cutout` changes the panel's size, so the card and the handle are placed again
+after it, as after a zoom.
+
+## 6. Scrolling
+
+**Today's three rows fill the 144u window exactly, so nothing scrolls**, and this section can be built with the
+fourth row. It is specified now so that row costs nothing to add.
+
+`scroll` is in u, `0 <= scroll <= most`, `most = max(0, 48 x rows - 144)`.
+
+| When | What |
+|---|---|
+| finger down in the window | the target under it shows pressed at once. Remember `scroll0` and where it went down |
+| moved more than **8u** (`MENU_SLOP`) from there, any direction | **a scroll**: the press goes away, the target becomes `SCROLL`, and nothing acts on lift. A drag that starts on the dimmer key does not dim |
+| while scrolling | `scroll = clamp(scroll0 - (dy - 8u x sign(dy)), 0, most)`, with `dy` the vertical travel since down. The 8u taken off keeps it from jumping. Horizontal travel is ignored |
+| the finger leaves the window or the card | it keeps scrolling: the touch is the menu's until it lifts |
+| lift | nothing. **No fling.** A lift outside the card after a scroll does **not** close it |
+| at either end | it holds there. **No bounce** |
+
+**Scroll bar**, only when `most > 0`:
+
+- 3u wide, radius 1.5u, thumb colour, at card x 323 to 326.
+- Length `max(24u, 144 x 144 / (48 x rows))`, top at `76 + (144 - length) x scroll / most`.
+
+**Back to the top** (`scroll = 0`) when the card opens and when More is tapped. A value change keeps it.
+
+**Clipping**: draw the list into its own canvas, 308u x (48 x rows), and put rows `scroll` to `scroll + 144` of it on
+the card. A scroll step then copies and draws no shapes. `draw.c` gains one function for that:
+
+```c
+/* src's rows from src_y, rows of them, over c at x, y: premultiplied, as the shapes are. */
+void draw_picture(const struct canvas *c, const struct canvas *src, int x, int y, int src_y, int rows);
+```
+
+Until a fourth row exists the list can be drawn straight onto the card, and `draw_picture` is not needed.
+
+## 7. Glyphs
+
+24u grid, scaled to the box, round caps, stroke 1.75u unless said, with `LINE` and `OUTLINE` as in `glyph()`.
+
+| Name | Construction |
+|---|---|
+| `sliders` (More tab) | `LINE` (4,8)-(20,8) and (4,16)-(20,16); filled circles r 3 at (15,8) and (9,16) |
+| `sun` (Brightness) | `draw_ring` centre (12,12) r 3.5; rays (12,3.5)-(12,6), (12,18)-(12,20.5), (3.5,12)-(6,12), (18,12)-(20.5,12), (6,6)-(7.75,7.75), (16.25,16.25)-(18,18), (18,6)-(16.25,7.75), (7.75,16.25)-(6,18) |
+| `notch` (Camera) | `OUTLINE(6, 2, 18, 22, 3, 1.75)`; filled rounded rect x 9.5..14.5, y 2..5, radius 1.5 (the notch hanging from the top edge) |
+| `android` | as built |
+| `minus`, `plus` | as built, in a 14u box on the 28u keys |
+| switch | not a glyph: the rounded rect and the circle of section 4 |
+
+`draw.c` gains nothing for these. No new big glyphs. New Cantarell strings, all ASCII: More, Brightness, Use the
+camera area, No camera cutout, Android, Return.
+
+## 8. In menu.c
+
+- `MENU_CARD_H`, `MENU_STAGE_Y`: section 1.
+- `enum menu_tab`: `MENU_ANDROID` becomes `MENU_MORE`; its stage is the list.
+- `card_target()`: on More, section 5's zones. `act()`: `DIMMER`/`BRIGHTER` and `CUTOUT` call `ask()` with the new
+  settings; `LEAVE` as now.
+- With a fourth row: `scroll`, `scroll0` and the `SCROLL` target in `server->menu`, and the move handling of
+  section 6 in `menu_finger()`, which today ignores moves of card targets (`if (down) return;`).
+
+## 9. Not decided here
+
+- **The 26u taller card.** Every tab is a little taller, and Rotate, Zoom, Touch and Speed get 13u more air above
+  and below their stage. The alternative (40u rows, no change) is in section 1.
+- **Brightness without takeover.** Android's own brightness, auto-brightness included, may set the panel again
+  behind Zygone's back. Whether the old level comes back on leaving is for whoever maps `brightness` to the
+  backlight.
+- **The percent-to-backlight curve.** Linear is the simple answer, and the low steps will look bigger than the high
+  ones.
+- **"Use the camera area"** is my wording for the switch. "Full screen" was the other candidate, but it does not say
+  which part of the screen is new.

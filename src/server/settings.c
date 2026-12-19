@@ -40,6 +40,12 @@ static void apply(struct server *server, const char *line) {
   } else if (!strncmp(line, "scale ", 6) &&
              number(line + 6, ZOOM_LEAST, ZOOM_MOST, &value)) {
     kind = CONTROL_ZOOM;
+  } else if (!strncmp(line, "brightness ", 11) &&
+             number(line + 11, 1, 100, &value)) {
+    kind = CONTROL_BRIGHTNESS;
+  } else if (!strcmp(line, "cutout on") || !strcmp(line, "cutout off")) {
+    kind = CONTROL_CUTOUT;
+    value = !strcmp(line, "cutout on");
   }
   if (kind >= 0 && server->events.setting)
     server->events.setting(server->events.data, kind, value);

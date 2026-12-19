@@ -49,6 +49,14 @@ same name and ids, so the same key layout. The copy's `phys` is `zygone`, and `i
 uinput: the keys stay Android's, and there are two volumes as before. Headphones are not pinned, since
 Android's hearing limit for them is in `AudioService`.
 
+The menu's brightness never goes through `zygone`. The screen process sets it itself through Java's
+`Screen.brightness()`: with Android's UI up through `IDisplayManager.setBrightness()`, so Android keeps it as its
+own setting and its brightness controller does not undo it; during a takeover straight to the panel with
+`Backlight.set()`, and the power key's wake uses that level. The menu's percent is on Android's own slider curve
+(`BrightnessUtils`' hybrid log-gamma), so 94 percent in the menu is 94 percent in Android's slider. The camera
+area is a setting like zoom: `zygone` keeps it in `cutout`, passes it at start, and `CONTROL_CUTOUT` makes
+`panel_camera()` give the glass the camera's lines or take them back, followed by the same resize a zoom makes.
+
 Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
 take the panel right back.
 

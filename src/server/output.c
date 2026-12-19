@@ -68,6 +68,17 @@ void panel_view(struct panel *panel, int turn, int zoom) {
   panel->height_mm = side ? panel->glass.width_mm : panel->glass.height_mm;
 }
 
+void panel_camera(struct panel *panel, bool under) {
+  const int top = under ? 0 : panel->camera,
+            height = panel->glass.height + panel->top - top;
+  /* Rounded to the nearest, so going back and forth keeps the size. */
+  panel->glass.height_mm =
+      (panel->glass.height_mm * height + panel->glass.height / 2) /
+      panel->glass.height;
+  panel->glass.height = height;
+  panel->top = top;
+}
+
 void server_resized(struct server *server) {
   struct wl_resource *resource;
   wl_resource_for_each(resource, &server->outputs)

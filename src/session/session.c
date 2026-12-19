@@ -29,6 +29,7 @@
 #define TURN ZG_DIR "/turn"         /* degrees the picture is turned */
 #define ZOOM ZG_DIR "/zoom"         /* percent it is shown larger */
 #define BUTTON ZG_DIR "/button"     /* where the menu's button was put */
+#define CUTOUT ZG_DIR "/cutout"     /* 1: the picture goes under the camera */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -83,6 +84,7 @@ static bool keep_setting(int kind, int value) {
           ? TURN
       : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST ? ZOOM
       : kind == CONTROL_BUTTON && value >= 0 && value < 2000 ? BUTTON
+      : kind == CONTROL_CUTOUT && (value == 0 || value == 1) ? CUTOUT
                                                              : NULL;
   return path && keep_number(path, value);
 }
@@ -93,10 +95,11 @@ static pid_t start_screen(const struct screen_info *screen,
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[13][12];
-  int32_t turn = 0, zoom = 100;
+  char numbers[14][12];
+  int32_t turn = 0, zoom = 100, cutout = 0;
   kept(TURN, &turn);
   kept(ZOOM, &zoom);
+  kept(CUTOUT, &cutout);
   /* Out of the way first: one of these may be 3 to 6 itself. */
   const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10),
@@ -118,15 +121,16 @@ static pid_t start_screen(const struct screen_info *screen,
                         5,
                         turn,
                         zoom,
-                        6};
-  for (int i = 0; i < 13; i++)
+                        6,
+                        cutout};
+  for (int i = 0; i < 14; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   /* It reads messages from a guest we may not trust, so it is not root. */
   exec_java(7, (const char *const[]){
                    "zygone.Screen", PAYLOAD_LIB, numbers[0], numbers[1],
                    numbers[2], numbers[3], numbers[4], numbers[5], numbers[6],
                    numbers[7], numbers[8], numbers[9], numbers[10], numbers[11],
-                   numbers[12], NULL});
+                   numbers[12], numbers[13], NULL});
   return -1;
 }
 
@@ -162,7 +166,8 @@ static void send_mouse(int screen_fd) {
                          pad = {.type = CONTROL_TOUCHPAD},
                          turn = {.type = CONTROL_TURN},
                          zoom = {.type = CONTROL_ZOOM},
-                         button = {.type = CONTROL_BUTTON};
+                         button = {.type = CONTROL_BUTTON},
+                         cutout = {.type = CONTROL_CUTOUT};
   if (kept(MOUSE, &speed.speed))
     send_fd(screen_fd, &speed, sizeof(speed), -1);
   if (kept(TOUCHPAD, &pad.touchpad))
@@ -173,6 +178,8 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &zoom, sizeof(zoom), -1);
   if (kept(BUTTON, &button.button))
     send_fd(screen_fd, &button, sizeof(button), -1);
+  if (kept(CUTOUT, &cutout.cutout))
+    send_fd(screen_fd, &cutout, sizeof(cutout), -1);
 }
 
 static void send_devices(int screen_fd, struct input *input) {

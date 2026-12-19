@@ -47,6 +47,8 @@ void server_hide(struct server *server);
 /* A tap of the phone's Volume Up or Down for the window with the keyboard: its
  * desktop sets its own volume, and shows it. */
 void server_volume(struct server *server, bool up);
+/* The panel's brightness in percent, 10 to 100, as the menu shows it. */
+void server_brightness(struct server *server, int percent);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x

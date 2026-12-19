@@ -491,11 +491,12 @@ int main(int argc, char **argv) {
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
+             more = argc > 7 && !strcmp(argv[7], "more"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
-                          !hidden && !volume,
+                          !more && !hidden && !volume,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -794,6 +795,36 @@ int main(int argc, char **argv) {
     finger_at(argv[3], 0, -1, 0, true);
     settle(display);
     expect("no touch reached the window", touch_x, 0, -1, 0);
+    return failed;
+  }
+
+  if (more) {
+    /* The menu's More list, on a phone whose camera takes the TOP lines above
+     * the glass: Brightness's plus asks for 10 more, and "Use the camera area"
+     * gives the window those lines. Touches are on the touchscreen, which
+     * covers the camera's lines too. */
+    const int top = atoi(argv[8]);
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    tap_at(argv[3], (int)bx, (int)by + top);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u),
+           (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u) + top);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (MENU_LIST_X + MENU_BRIGHTER_X) * u),
+           (int)(cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u) + top);
+    settle(display);
+    tap_at(argv[3], (int)(cx + (MENU_LIST_X + 100) * u),
+           (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u) + top);
+    for (int i = 0; i < 30 && told_height == height; i++)
+      settle(display);
+    expect("Use the camera area: the size told", told_width, told_height, width,
+           height + top);
     return failed;
   }
 

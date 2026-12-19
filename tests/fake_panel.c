@@ -97,6 +97,15 @@ static void setting(void *data, int kind, int value) {
     view(panel, panel->turn, value);
   if (kind == CONTROL_BUTTON)
     server_menu_place(server, value);
+  if (kind == CONTROL_BRIGHTNESS) { /* the panel's own, which zygone sets */
+    printf("brightness %d\n", value);
+    fflush(stdout);
+    server_brightness(server, value);
+  }
+  if (kind == CONTROL_CUTOUT) {
+    panel_camera(panel, value);
+    view(panel, panel->turn, panel->zoom);
+  }
 }
 
 /* MENU: Zygone's menu and its button, laid over the picture as SurfaceFlinger
@@ -330,6 +339,7 @@ int main(int argc, char **argv) {
   struct panel panel = {
       .hz = atoi(argv[4]),
       .top = getenv("TOP") ? atoi(getenv("TOP")) : 0,
+      .camera = getenv("TOP") ? atoi(getenv("TOP")) : 0,
       .glass = {atoi(argv[2]), atoi(argv[3]), 70, 150},
       .gpu = makedev(226, 128),
       .lock = lock,
@@ -391,6 +401,8 @@ int main(int argc, char **argv) {
                                                  .empty_ms = 2000});
   if (!server)
     return 1;
+  if (getenv("MENU"))
+    server_brightness(server, 60);
   if (argc >= 7) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */

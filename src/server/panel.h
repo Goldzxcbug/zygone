@@ -22,8 +22,10 @@ struct panel {
    * and how many percent larger it is shown: at 150 the guest sees a panel two
    * thirds of the glass's size. The camera's lines stay on top of the glass. */
   int turn, zoom;
-  int top; /* lines above the picture that the camera hides. The touchscreen
-            * covers them. */
+  int top;    /* lines above the picture that the camera hides. The touchscreen
+               * covers them. */
+  int camera; /* the lines the camera sits in, whether top leaves them out or
+               * the picture goes under it: panel_camera() */
   int width_mm, height_mm;
   uint64_t gpu; /* device number of the render node, 0 if there is none */
   /* Returns the pixels, RGBA in memory order. Everything inside *damage must be
@@ -69,5 +71,8 @@ struct panel {
 
 /* Sets the size the guest sees from the glass, the turn and the zoom. */
 void panel_view(struct panel *panel, int turn, int zoom);
+/* Whether the picture goes under the camera too. The glass grows or shrinks by
+ * the camera's lines; panel_view() then sets the size the guest sees. */
+void panel_camera(struct panel *panel, bool under);
 
 #endif

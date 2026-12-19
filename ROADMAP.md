@@ -57,6 +57,8 @@ it on the panel**.
 - [x] USB mouse, plugged in while the desktop runs
 - [x] USB keyboard, the same way: a Galaxy S10 that acted as one
 - [x] The desktop starts below the camera notch, on the A16
+- [x] The menu's More list: brightness on Android's slider curve, the camera's strip for the desktop, and Back to
+  Android; also as `brightness` and `cutout` lines in the control pipe (A01, 19 December)
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
 - [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
 - [x] The volume keys are the desktop's while it is shown, with Android's media volume held at its top, and
@@ -98,7 +100,5 @@ The screen turning by itself, from the phone's sensors.
   and Volume Up with Down is Samsung's accessibility shortcut.
 - **Both at once:** the guest on another Android display (DeX, an external monitor) while Android keeps the
   phone's own panel.
-- **Brightness from the menu and the control pipe**, through the Android path `Backlight.java` already uses
-  (SurfaceControl, then the lights HAL), and through Android's own setting while its UI is up, so its
-  auto-brightness does not fight it. A desktop's own brightness slider is the guest's business: on the A16
-  KDE showed one that moved nothing, to be looked at in the rootfs builder.
+- **A desktop's own brightness slider** is the guest's business: on the A16 KDE showed one that moved nothing, to
+  be looked at in the rootfs builder. Zygone's menu sets the phone's (done, 19 December).

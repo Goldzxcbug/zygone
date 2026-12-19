@@ -32,6 +32,7 @@ are on [Desktops](DESKTOPS.md).
 | glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | |
 | foot 1.16, a Wayland terminal on its own, in that container | | pixels | | |
 | Without a takeover: volume keys the desktop's, Power through a uinput copy, media volume held at the top and put back on hide | Plasma's volume went 87 to 92 %, seen; Power slept and woke; 6 held at 15, back to 6 | Power through `qpnp_pon`'s copy slept and woke; 0 held at 15, back to 0. Keys in the guest not looked at | | |
+| The menu's More, without a takeover: brightness through Android's display service, and the camera's strip | | 94 % read from Android's 187; + gave 255, − twice 148 and 87, each also Android's own setting; the camera's 59 lines went to foot and back, seen | | |
 
 ## Hidden
 

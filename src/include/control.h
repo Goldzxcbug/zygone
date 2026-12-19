@@ -36,8 +36,8 @@ enum screen_type {
 struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
-  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM or
-                      _BUTTON, from the control pipe or the menu */
+  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM,
+                      _BUTTON or _CUTOUT, from the control pipe or the menu */
   int32_t value;   /* SETTING: in that one's own field's range */
 };
 
@@ -46,17 +46,20 @@ enum control_type {
   CONTROL_DEVICE, /* with the descriptor of a keyboard or a mouse */
   CONTROL_SLEEP,  /* the panel goes off */
   CONTROL_WAKE,
-  CONTROL_MOUSE,    /* a new speed */
-  CONTROL_VOLUME,   /* a tap of Volume Up or Down for the guest */
-  CONTROL_GPU,      /* with that program's own descriptor of the GPU */
-  CONTROL_TOUCHPAD, /* the touchscreen moves the mouse, or is one again */
-  CONTROL_TURN,     /* the picture turns on the glass */
-  CONTROL_ZOOM,     /* the picture is shown larger or smaller */
-  CONTROL_BUTTON,   /* where the menu's button was put */
-  CONTROL_HIDE,     /* Android's UI shows again; the guest stays, still. SHOW
-                       brings it back */
-  CONTROL_PIN,      /* Android's media volume on the speaker held at its top,
-                       or put back */
+  CONTROL_MOUSE,      /* a new speed */
+  CONTROL_VOLUME,     /* a tap of Volume Up or Down for the guest */
+  CONTROL_GPU,        /* with that program's own descriptor of the GPU */
+  CONTROL_TOUCHPAD,   /* the touchscreen moves the mouse, or is one again */
+  CONTROL_TURN,       /* the picture turns on the glass */
+  CONTROL_ZOOM,       /* the picture is shown larger or smaller */
+  CONTROL_BUTTON,     /* where the menu's button was put */
+  CONTROL_HIDE,       /* Android's UI shows again; the guest stays, still. SHOW
+                         brings it back */
+  CONTROL_PIN,        /* Android's media volume on the speaker held at its top,
+                         or put back */
+  CONTROL_CUTOUT,     /* the picture goes under the camera too, or not */
+  CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
+                         itself, in percent */
 };
 
 struct control_message {
@@ -67,6 +70,7 @@ struct control_message {
   int32_t speed;                    /* MOUSE: in percent */
   int32_t louder;                   /* VOLUME: 1 or -1 */
   int32_t pin;                      /* PIN: 1 to hold it, 0 to put it back */
+  int32_t cutout;                   /* CUTOUT: 1 under the camera too, or 0 */
   int32_t pid;                      /* GPU */
   int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
   int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */

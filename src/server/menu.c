@@ -36,6 +36,9 @@ enum target {
   TOUCHSCREEN,
   TOUCHPAD,
   LEAVE,
+  DIMMER, /* More's list */
+  BRIGHTER,
+  CUTOUT,
 };
 
 /* What a finger on the handle is doing. */
@@ -58,6 +61,9 @@ enum glyph {
   SCREEN, /* a phone with a finger on it */
   PAD,    /* a laptop's touchpad */
   ANDROID,
+  SLIDERS, /* More */
+  SUN,
+  NOTCH, /* a phone with its camera's notch */
 };
 
 /* A glyph drawn on a 24 by 24 grid, the box's top left at x, y. ground is the
@@ -143,6 +149,23 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     draw_circle(c, x + 15.4 * s, y + 14.1 * s, 1.15 * s, ground);
     LINE(7.4, 10.7, 5.1, 7.4, 1.5);
     LINE(16.6, 10.7, 18.9, 7.4, 1.5);
+    break;
+  case SLIDERS:
+    LINE(4, 8, 20, 8, 1.75);
+    LINE(4, 16, 20, 16, 1.75);
+    draw_circle(c, x + 15 * s, y + 8 * s, 3 * s, ink);
+    draw_circle(c, x + 9 * s, y + 16 * s, 3 * s, ink);
+    break;
+  case SUN:
+    draw_ring(c, x + 12 * s, y + 12 * s, 3.5 * s, 1.75 * s, ink);
+    for (int i = 0; i < 8; i++) { /* rays from 6 to 8.5 out, every 45 degrees */
+      const double a = i * 45 * DEG, dx = cos(a), dy = sin(a);
+      LINE(12 + 6 * dx, 12 + 6 * dy, 12 + 8.5 * dx, 12 + 8.5 * dy, 1.75);
+    }
+    break;
+  case NOTCH:
+    OUTLINE(6, 2, 18, 22, 3, 1.75);
+    draw_round_rect(c, x + 9.5 * s, y + 2 * s, 5 * s, 3 * s, 1.5 * s, ink);
     break;
   }
 #undef LINE
@@ -264,6 +287,86 @@ static void value_bar(const struct canvas *c, double u, double x, double y,
                     draw_colour(FILL, 1));
 }
 
+/* One line of text, its left end at x and its middle at y, in u. */
+static void text_from(const struct canvas *c, double u, double x, double y,
+                      double size, double room, uint32_t colour,
+                      const char *line) {
+  const double wide = fmin(draw_text_width(size * u, line), room * u);
+  draw_text(c, x * u + wide / 2, y * u, size * u, room * u, colour, line);
+}
+
+static bool has_camera(const struct panel *panel) { return panel->camera > 0; }
+static bool under_camera(const struct panel *panel) {
+  return has_camera(panel) && panel->top == 0;
+}
+
+/* The brightness keys' next values: steps of 10, on the tens. */
+static int brighter(int percent) {
+  return percent / 10 * 10 + 10 > 100 ? 100 : percent / 10 * 10 + 10;
+}
+static int dimmer(int percent) {
+  const int next = (percent + 9) / 10 * 10 - 10;
+  return next < MENU_BRIGHTNESS_LEAST ? MENU_BRIGHTNESS_LEAST : next;
+}
+
+/* More's rows, the window's top left at 12, 76 in the card. Each row: an icon,
+ * its name, and a small control at its right. */
+static void more_stage(const struct canvas *c, const struct server *server,
+                       double u, int target) {
+  const struct panel *panel = server->panel;
+  const double l = MENU_LIST_X, w = MENU_LIST_W, rh = MENU_ROW_H;
+  const uint32_t divider = draw_colour(INK, 0.12), sheet = draw_colour(0, 0.88);
+  draw_round_rect(c, l * u, MENU_LIST_Y * u, w * u, u, 0, divider);
+  for (int i = 1; i < 3; i++)
+    draw_round_rect(c, (l + 44) * u, (MENU_LIST_Y + rh * i) * u, 252 * u, u, 0,
+                    divider);
+
+  double t = MENU_LIST_Y; /* the row's top */
+  const int percent = server->menu.brightness;
+  char value[16];
+  snprintf(value, sizeof(value), percent > 0 ? "%d%%" : "-", percent);
+  glyph(c, SUN, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
+        sheet);
+  text_from(c, u, l + 44, t + 24, 14, 130, draw_colour(INK, 1), "Brightness");
+  key(c, u, l + MENU_DIMMER_X, t + 24, 28, MINUS, 14, target == DIMMER,
+      percent <= MENU_BRIGHTNESS_LEAST);
+  draw_text(c, (l + 238) * u, (t + 24) * u, 14 * u, 40 * u, draw_colour(INK, 1),
+            value);
+  key(c, u, l + MENU_BRIGHTER_X, t + 24, 28, PLUS, 14, target == BRIGHTER,
+      percent <= 0 || percent >= 100);
+
+  t += rh;
+  const bool camera = has_camera(panel), on = under_camera(panel);
+  if (target == CUTOUT)
+    draw_round_rect(c, l * u, t * u, w * u, rh * u, 10 * u,
+                    draw_colour(KEY, 0.60));
+  glyph(c, NOTCH, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
+        sheet);
+  text_from(c, u, l + 44, t + 24, 14, 200, draw_colour(camera ? INK : LABEL, 1),
+            camera ? "Use the camera area" : "No camera cutout");
+  draw_round_rect(c, (l + 256) * u, (t + 12) * u, 40 * u, 24 * u, 12 * u,
+                  !camera ? draw_colour(KEY, 0.40)
+                  : on    ? draw_colour(INK, 1)
+                          : draw_colour(KEY, 1));
+  draw_circle(c, (l + (on ? 284 : 268)) * u, (t + 24) * u, 9 * u,
+              !camera ? draw_colour(INK, 0.25)
+              : on    ? draw_colour(0, 1)
+                      : draw_colour(LABEL, 1));
+
+  t += rh;
+  const bool pressed = target == LEAVE;
+  glyph(c, ANDROID, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
+        sheet);
+  text_from(c, u, l + 44, t + 24, 14, 130, draw_colour(INK, 1), "Android");
+  if (pressed)
+    draw_round_rect(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u,
+                    draw_colour(INK, 1));
+  draw_round_frame(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u, u,
+                   draw_colour(INK, pressed ? 1 : 0.40));
+  draw_text(c, (l + 260) * u, (t + 24) * u, 12 * u, 60 * u,
+            draw_colour(pressed ? 0 : INK, 1), "Return");
+}
+
 static int mouse_percent(const struct server *server) {
   return (int)lround(server->pointer.speed * 100);
 }
@@ -297,9 +400,9 @@ static void draw_card(struct server *server) {
                    draw_colour(INK, 0.12));
 
   static const char *const names[MENU_TABS] = {"Rotate", "Zoom", "Touch",
-                                               "Speed", "Android"};
+                                               "Speed", "More"};
   static const enum glyph marks[MENU_TABS] = {ROTATE, ZOOM, TOUCH, SPEED,
-                                              ANDROID};
+                                              SLIDERS};
   for (int i = 0; i < MENU_TABS; i++) {
     const bool lit = i == tab || target == TAB + i;
     const double x = menu_tab_x(i);
@@ -356,14 +459,7 @@ static void draw_card(struct server *server) {
                 draw_colour(chosen || pressed ? KEY : LABEL, 1), hints[i]);
     }
   } else {
-    const bool pressed = target == LEAVE;
-    const uint32_t ground = draw_colour(pressed ? INK : KEY, 1),
-                   on = draw_colour(pressed ? 0 : INK, 1);
-    draw_round_rect(&c, (sx + 34) * u, (sy + 27) * u, 240 * u, 64 * u, 32 * u,
-                    ground);
-    glyph(&c, ANDROID, (sx + 71) * u, (sy + 44) * u, 30 * u, on, ground);
-    draw_text(&c, (sx + 175) * u, (sy + 59) * u, 17 * u, 130 * u, on,
-              "Back to Android");
+    more_stage(&c, server, u, target);
   }
   double x, y;
   card_corner(server, &x, &y);
@@ -419,6 +515,14 @@ void menu_destroy(struct server *server) {
   server->menu.idle_timer = server->menu.hold_timer = NULL;
 }
 
+void server_brightness(struct server *server, int percent) {
+  if (percent < 1 || percent > 100 || percent == server->menu.brightness)
+    return;
+  server->menu.brightness = percent;
+  if (server->menu.open)
+    menu_draw(server);
+}
+
 void server_menu_place(struct server *server, int place) {
   if (place < 0 || place >= 2000)
     return;
@@ -457,8 +561,25 @@ static int card_target(const struct server *server, double x, double y) {
       return TOUCHSCREEN;
     if (y >= 15 && y <= 103 && x >= 158 && x <= 304)
       return TOUCHPAD;
-  } else if (x >= 34 && x <= 274 && y >= 27 && y <= 91) {
-    return LEAVE;
+  } else {
+    /* More's list, in row coordinates. The keys and Return take the row's
+     * height, the camera's switch the whole row. */
+    x += MENU_STAGE_X - MENU_LIST_X;
+    y += MENU_STAGE_Y - MENU_LIST_Y;
+    if (x < 0 || x > MENU_LIST_W || y < 0 || y > MENU_LIST_H)
+      return -1;
+    const int row = (int)(y / MENU_ROW_H);
+    const int percent = server->menu.brightness;
+    if (row == 0 && fabs(x - MENU_DIMMER_X) <= 22 &&
+        percent > MENU_BRIGHTNESS_LEAST)
+      return DIMMER;
+    if (row == 0 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
+        percent < 100)
+      return BRIGHTER;
+    if (row == 1 && has_camera(server->panel))
+      return CUTOUT;
+    if (row == 2 && x >= 216 && x <= 304)
+      return LEAVE;
   }
   return -1;
 }
@@ -523,6 +644,12 @@ static void act(void *data) {
   if (action == LEAVE) {
     if (server->events.leave)
       server->events.leave(server->events.data);
+  } else if (action == DIMMER || action == BRIGHTER) {
+    const int now = server->menu.brightness;
+    ask(server, CONTROL_BRIGHTNESS,
+        action == DIMMER ? dimmer(now) : brighter(now));
+  } else if (action == CUTOUT) {
+    ask(server, CONTROL_CUTOUT, !under_camera(panel));
   } else if (action == TOUCHSCREEN || action == TOUCHPAD) {
     if (server->pad.on != (action == TOUCHPAD))
       ask(server, CONTROL_TOUCHPAD, action == TOUCHPAD);

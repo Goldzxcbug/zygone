@@ -25,7 +25,17 @@ card opens beside it, like a monitor's own menu, with a tab for each setting:
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300, as [`zygone scale`](USAGE.md#scale) does |
 | Touch | Touchscreen or touchpad, below |
 | Speed | The [mouse's speed](#the-mouses-speed), a quarter slower or faster |
-| Android | Back to Android, as Volume Down held for 5 seconds does: see [the phone's own keys](#the-phones-own-keys). It takes two taps, the tab and then the button |
+| More | A list of the smaller settings, below |
+
+More has a row for each:
+
+- **Brightness** of the phone's screen, 10 percent dimmer or brighter, on the same scale as Android's own
+  slider. With Android's UI on, Android keeps it as its own brightness, so it is still set when you go back.
+  During `--takeover` it lasts until Android comes back.
+- **Use the camera area** lets the desktop have the strip beside the camera too. Off, as at first, the screen
+  begins below the camera, and the strip stays black. Phones without a cutout show the row dimmed.
+- **Android** and its Return button: back to Android, as Volume Down held for 5 seconds does. See [the
+  phone's own keys](#the-phones-own-keys). It takes two taps, More and then Return.
 
 A tap anywhere beside the card closes it. To move the bar, hold a finger still on it for half a second, then drag
 it up or down, or across to the other edge. It stays where it was put the next time, and fades when it has not

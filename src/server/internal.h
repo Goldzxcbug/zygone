@@ -89,6 +89,7 @@ struct server {
     double last_x, last_y;   /* where it is now */
     double grab_x, grab_y;   /* the handle's middle less the finger, held */
     int action;              /* what act() does */
+    int brightness;          /* the panel's, in percent: 0 for not known */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;

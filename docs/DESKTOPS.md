@@ -12,7 +12,8 @@ pipe `speaker` for [sound](SOUND.md), and the pipe `control` for
 [settings](USAGE.md#from-inside-the-guest). A desktop then sees this:
 
 - **One screen,** with the phone's own size, its refresh rate, and its real size in millimetres. Desktops
-  pick their scale from that. On a phone with a camera notch, the screen begins below the notch.
+  pick their scale from that. On a phone with a camera notch, the screen begins below the notch, unless
+  "Use the camera area" is on in [Zygone's menu](INPUT.md#zygones-menu).
 - **One window fills it.** Every window gets the whole screen, so a desktop is one window.
 - **Whole scales.** A desktop may draw at a scale of 1 to 8, in whole numbers. Scales in between are not
   there yet.
