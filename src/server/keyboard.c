@@ -95,6 +95,9 @@ void keyboard_focus(struct server *server, struct surface *surface) {
   struct wl_resource *k;
   if (surface == keyboard->focus)
     return;
+  const struct wl_client *had =
+      keyboard->focus ? wl_resource_get_client(keyboard->focus->resource)
+                      : NULL;
   if (keyboard->focus) {
     const uint32_t serial = wl_display_next_serial(server->display);
     FOR_EACH_KEYBOARD(k, keyboard)
@@ -104,6 +107,11 @@ void keyboard_focus(struct server *server, struct surface *surface) {
   keyboard->focus = surface;
   if (surface) {
     wl_signal_add(&surface->destroyed, &keyboard->focus_gone);
+    /* Before the enter, says the protocol, and not again for another window of
+     * the same client. After a focused window is gone, that client hears it
+     * once more, which costs it one offer. */
+    if (wl_resource_get_client(surface->resource) != had)
+      data_send_selection(server);
     FOR_EACH_KEYBOARD(k, keyboard) send_enter(server, k);
   }
 }

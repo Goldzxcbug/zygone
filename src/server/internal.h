@@ -19,6 +19,7 @@
 #define MAX_LEAVING 2
 
 struct surface;
+struct data_source;
 
 struct pointer {
   struct wl_list resources; /* wl_pointer */
@@ -91,7 +92,9 @@ struct server {
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;
-  struct wl_list touches; /* wl_touch resources */
+  struct wl_list data_devices;   /* wl_data_device resources */
+  struct data_source *selection; /* what a paste gets, or NULL */
+  struct wl_list touches;        /* wl_touch resources */
   struct touch_device *touch_device;
 
   int format_table;         /* for dmabuf.c, -1 if there is no GPU */
@@ -303,6 +306,11 @@ bool single_pixel_get(struct wl_resource *buffer, uint32_t *pixel);
 
 /* constraints.c */
 void constraints_init(struct server *server);
+
+/* data.c */
+void data_init(struct server *server);
+/* To the client with the keyboard. */
+void data_send_selection(struct server *server);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

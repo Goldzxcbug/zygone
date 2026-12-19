@@ -46,7 +46,8 @@ it on the panel**.
 - [x] `wp_single_pixel_buffer_manager_v1`, which a nested KWin 6.5 also asks for. Not on a phone yet.
 - [x] `zwp_pointer_constraints_v1`, the last one a nested KWin 6.5 asks for. Locks and confinements are made
       and never turned on. Not on a phone yet.
-- [ ] A clipboard
+- [x] A clipboard, `wl_data_device_manager`, which foot needs to start. Copy and paste, no drag and drop. Tested on
+      this machine with test clients, not with foot or on a phone yet.
 - [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,
       one desktop on the S10, and one from a plain chroot
 

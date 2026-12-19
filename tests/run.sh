@@ -63,6 +63,10 @@ check "the server ends cleanly" ended
 kill $MOUSE
 
 server
+check "copy in one client, paste in the other when it has the keyboard" timeout 20 "$BIN/clipboard" "$T/socket"
+check "the server ends after them" ended
+
+server
 check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
 check "the server ends after it" ended
 

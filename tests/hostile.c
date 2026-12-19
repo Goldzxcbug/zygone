@@ -26,6 +26,7 @@ static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_viewporter *viewporter;
 static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static struct zwp_pointer_constraints_v1 *constraints;
+static struct wl_data_device_manager *manager;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -53,6 +54,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, zwp_pointer_constraints_v1_interface.name))
     constraints = wl_registry_bind(registry, name,
                                    &zwp_pointer_constraints_v1_interface, 1);
+  else if (!strcmp(interface, wl_data_device_manager_interface.name))
+    manager =
+        wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -647,17 +651,339 @@ static void constrained(struct wl_display *display) {
     fail("a second constraint on a surface");
 }
 
+/* The clipboard. An attack shows a window first, so it has the keyboard and is
+ * offered its own selection. */
+static const char *socket_path;
+static int offers, longest, sends, cancels;
+static struct wl_data_offer *selected;
+
+static void offered(void *data, struct wl_data_offer *offer, const char *mime) {
+  (void)data;
+  (void)offer;
+  offers++;
+  if ((int)strlen(mime) > longest)
+    longest = (int)strlen(mime);
+}
+static const struct wl_data_offer_listener offer_listener = {.offer = offered};
+
+static void data_offer(void *data, struct wl_data_device *device,
+                       struct wl_data_offer *offer) {
+  (void)data;
+  (void)device;
+  offers = longest = 0;
+  wl_data_offer_add_listener(offer, &offer_listener, NULL);
+}
+static void selection(void *data, struct wl_data_device *device,
+                      struct wl_data_offer *offer) {
+  (void)data;
+  (void)device;
+  selected = offer; /* the old ones stay, to be used when they are stale */
+}
+static const struct wl_data_device_listener device_listener = {
+    .data_offer = data_offer, .selection = selection};
+
+static void target(void *data, struct wl_data_source *source,
+                   const char *mime) {
+  (void)data;
+  (void)source;
+  (void)mime;
+}
+static void send_data(void *data, struct wl_data_source *source,
+                      const char *mime, int fd) {
+  (void)data;
+  (void)source;
+  (void)mime;
+  sends++;
+  close(fd); /* a write could raise SIGPIPE: the reader may be gone */
+}
+static void cancelled(void *data, struct wl_data_source *source) {
+  (void)data;
+  (void)source;
+  cancels++;
+}
+static const struct wl_data_source_listener source_listener = {
+    .target = target, .send = send_data, .cancelled = cancelled};
+
+/* A window on top, and a data device. */
+static struct wl_data_device *focused(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("focused", 0);
+  if (fd >= 0 && ftruncate(fd, 64 * 64 * 4) == 0)
+    wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  struct wl_data_device *device =
+      wl_data_device_manager_get_data_device(manager, seat);
+  wl_data_device_add_listener(device, &device_listener, NULL);
+  selected = NULL;
+  wl_display_roundtrip(display);
+  sends = cancels = 0;
+  return device;
+}
+
+static struct wl_data_source *data_source(const char *mime) {
+  struct wl_data_source *source =
+      wl_data_device_manager_create_data_source(manager);
+  wl_data_source_add_listener(source, &source_listener, NULL);
+  if (mime)
+    wl_data_source_offer(source, mime);
+  return source;
+}
+
+/* What came through a pipe whose writing end went to a receive: 0 when it was
+ * closed with nothing in it. -1 when it is still open somewhere. */
+static int pasted(struct wl_display *display, int fds[2]) {
+  close(fds[1]);
+  wl_display_roundtrip(display);
+  char got[8];
+  const int n = fcntl(fds[0], F_SETFL, O_NONBLOCK) < 0
+                    ? -1
+                    : (int)read(fds[0], got, sizeof(got));
+  close(fds[0]);
+  return n;
+}
+
+/* Mime types too long and too many: the paste sees the ones that fit. */
+static void mimes(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_data_source *source = data_source(NULL);
+  char mime[2000];
+  memset(mime, 'x', sizeof(mime) - 1);
+  mime[sizeof(mime) - 1] = 0;
+  wl_data_source_offer(source, mime);
+  wl_data_source_offer(source, "");
+  for (int i = 0; i < 200; i++) {
+    snprintf(mime, sizeof(mime), "text/plain;n=%d", i);
+    wl_data_source_offer(source, mime);
+  }
+  wl_data_device_set_selection(device, source, 0);
+  if (wl_display_roundtrip(display) < 0) {
+    fail("many mime types ended the client");
+    return;
+  }
+  if (!selected || offers != 64 || longest > 255)
+    fail("the paste was offered all the types, or none");
+  int fds[2];
+  if (!selected || pipe(fds) < 0)
+    return;
+  memset(mime, 'x', sizeof(mime) - 1);
+  wl_data_offer_receive(selected, mime, fds[1]);
+  if (pasted(display, fds) != 0 || sends)
+    fail("a paste of a type never offered reached the source");
+}
+
+static void reused(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_data_source *source = data_source("text/plain");
+  wl_data_device_set_selection(device, source, 0);
+  wl_data_device_set_selection(device, NULL, 0);
+  wl_data_device_set_selection(device, source, 0);
+  const struct wl_interface *interface;
+  uint32_t id;
+  if (wl_display_roundtrip(display) >= 0 ||
+      wl_display_get_protocol_error(display, &interface, &id) !=
+          WL_DATA_DEVICE_ERROR_USED_SOURCE)
+    fail("a source was the selection twice");
+}
+
+/* Offers of a selection that was replaced, cleared, or whose source is gone
+ * get nothing, and their pipe is closed. */
+static void stale(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_data_offer *old[3];
+  struct wl_data_source *source = data_source("text/plain");
+  wl_data_device_set_selection(device, source, 0);
+  wl_display_roundtrip(display);
+  old[0] = selected;
+  wl_data_device_set_selection(device, data_source("text/plain"), 0);
+  wl_display_roundtrip(display);
+  old[1] = selected;
+  wl_data_device_set_selection(device, NULL, 0);
+  wl_display_roundtrip(display);
+  wl_data_device_set_selection(device, source = data_source("text/plain"), 0);
+  wl_display_roundtrip(display);
+  old[2] = selected;
+  wl_data_source_destroy(source);
+  for (int i = 0; i < 3; i++) {
+    int fds[2];
+    if (!old[i] || pipe(fds) < 0) {
+      fail("a selection was not offered");
+      return;
+    }
+    wl_data_offer_receive(old[i], "text/plain", fds[1]);
+    if (pasted(display, fds) != 0)
+      fail("a stale offer's pipe was kept open, or written to");
+  }
+  if (sends || cancels != 2 || selected)
+    fail("a stale offer reached its source, or a selection did not end");
+}
+
+/* Drag and drop is not here: the source is cancelled, and used up. */
+static void dragged(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_surface *origin = wl_compositor_create_surface(compositor),
+                    *icon = wl_compositor_create_surface(compositor);
+  wl_data_device_start_drag(device, NULL, origin, icon, 0);
+  struct wl_data_source *source = data_source("text/plain");
+  wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+  wl_data_device_start_drag(device, source, origin, icon, 0);
+  wl_surface_destroy(icon);
+  if (wl_display_roundtrip(display) < 0 || cancels != 1) {
+    fail("a drag was not cancelled");
+    return;
+  }
+  wl_data_device_start_drag(device, source, origin, NULL, 0);
+  refused(display, "a source was dragged twice");
+}
+
+static void drag_selection(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_data_source *source = data_source("text/plain");
+  wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
+  wl_data_device_set_selection(device, source, 0);
+  refused(display, "a drag source as the selection");
+}
+
+static void actions(struct wl_display *display) {
+  wl_data_source_set_actions(data_source(NULL), 0xffffffff);
+  refused(display, "unknown drag actions");
+}
+
+static void actions_twice(struct wl_display *display) {
+  struct wl_data_source *source = data_source(NULL);
+  wl_data_source_set_actions(source, 0);
+  wl_data_source_set_actions(source, 0);
+  refused(display, "drag actions set twice");
+}
+
+static void finished(struct wl_display *display) {
+  wl_data_device_set_selection(focused(display), data_source("text/plain"), 0);
+  wl_display_roundtrip(display);
+  if (!selected) {
+    fail("a selection was not offered");
+    return;
+  }
+  wl_data_offer_finish(selected);
+  refused(display, "finish on a selection");
+}
+
+static void offer_actions(struct wl_display *display) {
+  wl_data_device_set_selection(focused(display), data_source("text/plain"), 0);
+  wl_display_roundtrip(display);
+  if (!selected) {
+    fail("a selection was not offered");
+    return;
+  }
+  wl_data_offer_set_actions(selected, 1, 1);
+  refused(display, "drag actions on a selection");
+}
+
+/* Gone in odd orders: the source while it is the selection, the device before
+ * its offer, the seat before the device. */
+static void odd_order(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  struct wl_data_source *source = data_source("text/plain");
+  wl_data_device_set_selection(device, source, 0);
+  wl_data_source_destroy(source);
+  wl_data_device_set_selection(device, source = data_source("text/plain"), 0);
+  wl_display_roundtrip(display);
+  struct wl_data_offer *offer = selected;
+  wl_data_device_release(device);
+  wl_data_source_destroy(source);
+  device = wl_data_device_manager_get_data_device(manager, seat);
+  wl_data_device_add_listener(device, &device_listener, NULL);
+  wl_seat_release(seat);
+  wl_data_device_set_selection(device, data_source("text/plain"), 0);
+  for (int i = 0; i < 5; i++) {
+    if (wl_display_roundtrip(display) < 0) {
+      fail("destroying the clipboard in odd orders ended the client");
+      return;
+    }
+  }
+  if (offer)
+    wl_data_offer_destroy(offer);
+  wl_data_device_release(device);
+  if (wl_display_roundtrip(display) < 0 || !selected)
+    fail("a selection was lost with a seat, or a device could not go");
+}
+
+/* Another client, whose globals replace this one's. */
+static struct wl_display *another(void) {
+  struct wl_display *display = wl_display_connect(socket_path);
+  if (display) {
+    wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
+    wl_display_roundtrip(display);
+  }
+  return display;
+}
+
+/* A paste whose source client leaves before it answers, and one whose reader
+ * leaves before the source answers. */
+static void vanishing(struct wl_display *display) {
+  (void)display;
+  struct wl_display *copier = another();
+  if (!copier)
+    return;
+  wl_data_device_set_selection(focused(copier), data_source("text/plain"), 0);
+  wl_display_roundtrip(copier);
+  struct wl_display *paster = another();
+  if (!paster)
+    return;
+  struct wl_data_device *device = focused(paster);
+  int fds[2];
+  if (!selected || pipe(fds) < 0) {
+    fail("the client with the keyboard was not offered the selection");
+    return;
+  }
+  wl_data_offer_receive(selected, "text/plain", fds[1]);
+  close(fds[1]);
+  wl_display_roundtrip(paster);
+  wl_display_disconnect(copier); /* with the pipe unread in its socket */
+  for (int i = 0; i < 100 && selected; i++) {
+    wl_display_roundtrip(paster);
+    usleep(10000);
+  }
+  char got[8];
+  if (selected || read(fds[0], got, sizeof(got)) != 0)
+    fail("the selection or its pipe stayed after the source's client left");
+  close(fds[0]);
+
+  wl_data_device_set_selection(device, data_source("text/plain"), 0);
+  wl_display_roundtrip(paster);
+  struct wl_display *reader = another();
+  if (!reader)
+    return;
+  focused(reader);
+  if (!selected || pipe(fds) < 0) {
+    fail("the reader was not offered the selection");
+    return;
+  }
+  wl_data_offer_receive(selected, "text/plain", fds[1]);
+  close(fds[1]);
+  close(fds[0]);
+  /* A client that hangs up is ended before what it sent last is read. */
+  wl_display_roundtrip(reader);
+  wl_display_disconnect(reader);
+  if (wl_display_roundtrip(paster) < 0 || sends != 1)
+    fail("a paste whose reader left did not reach the source once");
+  wl_display_disconnect(paster);
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      far,        narrow,       roles,        joined,     joined_popups,
-      shrink,     numbers,      nested,       popups,     cursors,
-      posing,     asking,       tall,         wide,       shifted,
-      huge,       negative,     planes,       formats,    nothing_added,
-      pulled,     minus_source, empty_source, half_unset, half_pixels,
-      far_source, empty_dest,   minus_dest,   huge_scale, cached_out,
-      two_views,  orphan,       stretched,    odd_pixels, constrained};
+      far,        narrow,        roles,        joined,        joined_popups,
+      shrink,     numbers,       nested,       popups,        cursors,
+      posing,     asking,        tall,         wide,          shifted,
+      huge,       negative,      planes,       formats,       nothing_added,
+      pulled,     minus_source,  empty_source, half_unset,    half_pixels,
+      far_source, empty_dest,    minus_dest,   huge_scale,    cached_out,
+      two_views,  orphan,        stretched,    odd_pixels,    constrained,
+      mimes,      reused,        stale,        dragged,       drag_selection,
+      actions,    actions_twice, finished,     offer_actions, odd_order,
+      vanishing};
   if (argc != 2)
     return 2;
+  socket_path = argv[1];
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
     struct wl_display *display = wl_display_connect(argv[1]);
     if (!display) {
@@ -665,9 +991,11 @@ int main(int argc, char **argv) {
       return 1;
     }
     compositor = NULL;
+    manager = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base || !dmabuf || !viewporter || !pixels || !constraints)
+        !shm || !base || !dmabuf || !viewporter || !pixels || !constraints ||
+        !manager)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);

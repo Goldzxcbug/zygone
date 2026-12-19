@@ -52,11 +52,17 @@ the kept settings to the screen process, which applies them at once.
 
 `src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
 `xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
-`touchpad.c`), one `wl_output` 4, `wp_presentation`, and `zwp_linux_dmabuf_v1` 4 on a phone with a render node.
+`touchpad.c`), one `wl_output` 4, `wp_presentation`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a
+phone with a render node.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's
   own scale setting works, in whole numbers.
+- Copy and paste works between clients (`data.c`): the client whose window has the keyboard is offered the
+  selection, and the bytes go through a pipe from one client to the other. Drag and drop does not: each window has
+  the whole panel, so a drag has no other client's window to land on, and a desktop drags between its own windows
+  itself. A source given to `start_drag` is cancelled at once. A source keeps at most 64 mime types of up to 255
+  bytes, and the rest are not offered.
 - The mouse's cursor is shown at its own scale, not the window's: a desktop that scales itself draws it for that
   scale already.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
