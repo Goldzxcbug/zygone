@@ -13,6 +13,16 @@ MUSL_CC32 ?= $(firstword $(shell command -v arm-linux-musleabihf-gcc) $(HOME)/to
 # ZG_VERSION in zygone.h is the one place the version lives; `make bump` rewrites it
 VERSION := $(shell sed -n 's/^\#define ZG_VERSION "\(.*\)"/\1/p' src/include/zygone.h)
 
+# The commit the build came from, for `zygone help`, as Droidspaces has it. A fixed length, because
+# git's default grows with the object count.
+GIT_REV := $(or $(shell git rev-parse --short=12 HEAD 2>/dev/null),unknown)
+# The help's "Built on" is __DATE__ and __TIME__, which the compilers take from SOURCE_DATE_EPOCH, in
+# UTC, when it is set. The commit's time makes one commit always give the same file.
+SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null)
+ifneq ($(SOURCE_DATE_EPOCH),)
+  export SOURCE_DATE_EPOCH
+endif
+
 WARN := -Wall -Wextra -Werror
 CFLAGS ?= -O2 -g
 
@@ -155,7 +165,7 @@ $(OUT)/$(1)/ext/%.o: %.c $(GENERATED) $(OUT)/$(1)/libffi.a
 
 $(OUT)/$(1)/our/%.o: %.c $(GENERATED) $(OUT)/$(1)/libffi.a
 	@mkdir -p $$(dir $$@)
-	$(CC_$(1)) $(CFLAGS) $(WARN) $(FLAGS_$(1)) -MMD -MP -D_GNU_SOURCE $$(INC_$(1)) -c $$< -o $$@
+	$(CC_$(1)) $(CFLAGS) $(WARN) $(FLAGS_$(1)) -MMD -MP -D_GNU_SOURCE -DZG_GIT_REV='"$(GIT_REV)"' $$(INC_$(1)) -c $$< -o $$@
 
 -include $(shell find $(OUT)/$(1)/our -name '*.d' 2>/dev/null)
 endef
@@ -189,7 +199,14 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
 	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/clawd/clawd.c src/clawd/splash.c
 
+# A change of flags is not tracked, so a stamp that is written only when the commit changes makes
+# main.o, the one that prints GIT_REV, build again
+$(OUT)/git-rev: FORCE
+	@mkdir -p $(OUT) && echo $(GIT_REV) | cmp -s - $@ || echo $(GIT_REV) > $@
+FORCE:
+
 define zygone
+$(call our,$(1),src/main.c): $(OUT)/git-rev
 $(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
 $(2): $(call our,$(1),$(ZYGONE_SRCS)) $(call ext,$(1),$(CLIENT_LIB))
 	$(CC_$(1)) $(CFLAGS) -static $$^ $(OUT)/$(1)/libffi.a -lm -o $$@
@@ -198,7 +215,7 @@ endef
 $(eval $(call zygone,static64,$(OUT)/zygone))
 $(eval $(call zygone,static32,$(OUT)/zygone-armhf))
 
-.PHONY: zygone armhf all-tarball
+.PHONY: zygone armhf all-tarball FORCE
 zygone: $(OUT)/zygone
 armhf: $(OUT)/zygone-armhf
 

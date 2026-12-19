@@ -14,10 +14,17 @@
 #define OWN_ROOT ZG_DIR "/root"
 
 static void usage(FILE *to) {
+  /* __DATE__ pads a day below 10 with a space, "Dec  3 2026": that one goes */
+  fprintf(to,
+          "Zygone v" ZG_VERSION " - a phone's screen as a Wayland socket\n"
+          "by ravindu644\n"
+          "\n"
+          "https://github.com/ravindu644/zygone\n"
+          "Built on: %.4s%s %s (%s)\n"
+          "\n",
+          __DATE__, __DATE__ + 4 + (__DATE__[4] == ' '), __TIME__, ZG_GIT_REV);
   fprintf(
       to,
-      "zygone " ZG_VERSION ": a phone's screen as a Wayland socket\n"
-      "\n"
       "  zygone check                    can this phone do it? changes "
       "nothing\n"
       "  zygone start -n NAME            for a running Droidspaces container\n"
