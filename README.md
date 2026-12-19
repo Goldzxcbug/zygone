@@ -68,11 +68,12 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
    [what you need](docs/INSTALL.md#what-you-need).
 2. Put `zygone` on the phone: `aarch64/zygone` from the tarball on the
    [releases page](https://github.com/ravindu644/zygone/releases), or `output/zygone` built with `make`.
-   Then ask it as root:
+   Copy it to `/data/local/tmp`, with `adb push zygone /data/local/tmp/`, and not to `/data/local/zygone`,
+   which is the folder Zygone keeps its settings in. Then ask it as root, in `/data/local/tmp`:
 
    ```
-   zygone check     # can this phone do it? changes nothing
-   zygone clawd     # shows Clawd, the test program, for 15 seconds
+   ./zygone check   # can this phone do it? changes nothing
+   ./zygone clawd   # shows Clawd, the test program, for 15 seconds
    ```
 
 3. Start it for your guest, and then the desktop inside the guest. The guest here is a
@@ -80,7 +81,7 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
    running. With `--takeover` it may be stopped, as Zygone boots it then:
 
    ```
-   zygone start -n "Debian 13"     # on the phone, as root. Waits for a desktop
+   ./zygone start -n "Debian 13"   # on the phone, as root. Waits for a desktop
    . /run/zygone/env               # in the guest. Then start a Wayland desktop, or Xwayland
    ```
 

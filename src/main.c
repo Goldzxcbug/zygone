@@ -168,6 +168,16 @@ int main(int argc, char **argv) {
     cli_error("zygone needs root");
     return 1;
   }
+  /* Every command keeps something in that folder. The program itself put there,
+   * by the same name, takes its place: "lock: Not a directory" otherwise. */
+  struct stat dir;
+  if (stat(ZG_DIR, &dir) == 0 && !S_ISDIR(dir.st_mode)) {
+    cli_error(
+        "%s is a file, and Zygone keeps its own folder by that name. If it "
+        "is zygone itself, move it: /data/local/tmp/zygone, for one",
+        ZG_DIR);
+    return 1;
+  }
   if (!strcmp(command, "check"))
     return check();
   if (!strcmp(command, "stop"))
