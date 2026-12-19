@@ -63,7 +63,11 @@ struct server {
   bool frame_pending;
   bool sent; /* a frame went out in this refresh of the panel's */
   struct wl_event_source *vsync_source, *late_timer, *empty_timer;
-  struct wl_event_source *watched; /* server_watch()'s */
+  struct wl_event_source *watched;  /* server_watch()'s */
+  struct wl_event_source *settings; /* the guest's control pipe */
+  char setting[16];                 /* its line so far, "touchpad off" fits */
+  size_t setting_used;
+  bool setting_bad; /* too long, or a byte no setting has: wait for the next */
   struct wl_listener client_created;
 
   struct wl_list seats;   /* wl_seat resources */

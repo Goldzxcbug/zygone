@@ -11,12 +11,15 @@
  *
  * With TOUCHPAD set the touchscreen moves the mouse, as a laptop's does.
  *
+ * CONTROL names a fifo that is read as a guest's control pipe.
+ *
  * VSYNC_MS makes its clock tick that many milliseconds apart, whatever HZ says,
  * and never if it is 0.
  *
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
  * It reads each one until 8 ms after the next is there, or RELEASE_MS, and
  * complains when somebody draws into it before that. */
+#include "../src/include/control.h"
 #include "../src/server/ring.h"
 #include "../src/server/server.h"
 
@@ -51,17 +54,34 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   return drawn < 0 ? NULL : pictures[drawn];
 }
 
+static void view(struct panel *panel, int turn, int zoom) {
+  panel_view(panel, turn, zoom);
+  pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
+  ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
+  drawn = posted = -1;
+  server_resized(server);
+}
+
 /* TURN_TO: the panel turns half a second after the start, as a phone would. */
 static void turn_now(int fd, void *data) {
   struct panel *panel = data;
   uint64_t expired;
   if (read(fd, &expired, sizeof(expired)) < 0)
     return;
-  panel_view(panel, atoi(getenv("TURN_TO")), panel->zoom);
-  pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
-  ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
-  drawn = posted = -1;
-  server_resized(server);
+  view(panel, atoi(getenv("TURN_TO")), panel->zoom);
+}
+
+/* What zygone does on a phone for a line in the guest's control pipe. */
+static void setting(void *data, int kind, int value) {
+  struct panel *panel = data;
+  if (kind == CONTROL_MOUSE)
+    server_mouse_speed(server, value);
+  if (kind == CONTROL_TOUCHPAD)
+    server_touchpad(server, value);
+  if (kind == CONTROL_TURN)
+    view(panel, value, panel->zoom);
+  if (kind == CONTROL_ZOOM)
+    view(panel, panel->turn, value);
 }
 
 static void post(struct panel *panel) {
@@ -198,10 +218,13 @@ int main(int argc, char **argv) {
     panel.released_fd = ends[0];
     released_write = ends[1];
   }
-  /* Room for either way round when the panel will turn. */
-  const int most = panel.width > panel.height ? panel.width : panel.height;
+  /* Room for either way round when the panel will turn, and for the smallest
+   * zoom when a pipe may ask for it. */
+  int most = panel.width > panel.height ? panel.width : panel.height;
+  if (getenv("CONTROL"))
+    most = most * 100 / ZOOM_LEAST;
   const size_t size =
-      getenv("TURN_TO")
+      getenv("TURN_TO") || getenv("CONTROL")
           ? (size_t)(most + PAD) * (size_t)most * 4
           : (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
   pixels_size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
@@ -225,9 +248,11 @@ int main(int argc, char **argv) {
     perror(argv[1]);
     return 1;
   }
-  server = server_create(
-      fd, &panel,
-      &(struct server_events){.picture = picture, .empty_ms = 2000});
+  server = server_create(fd, &panel,
+                         &(struct server_events){.picture = picture,
+                                                 .setting = setting,
+                                                 .data = &panel,
+                                                 .empty_ms = 2000});
   if (!server)
     return 1;
   if (argc >= 7) {
@@ -245,6 +270,15 @@ int main(int argc, char **argv) {
                          true, true)) {
     perror(argv[7]);
     return 1;
+  }
+  if (getenv("CONTROL")) {
+    const int control =
+        open(getenv("CONTROL"), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (control < 0) {
+      perror(getenv("CONTROL"));
+      return 1;
+    }
+    server_settings(server, control);
   }
   if (getenv("SPEED"))
     server_mouse_speed(server, atoi(getenv("SPEED")));

@@ -258,6 +258,8 @@ void server_destroy(struct server *server) {
   wl_event_source_remove(server->empty_timer);
   if (server->watched)
     wl_event_source_remove(server->watched);
+  if (server->settings)
+    wl_event_source_remove(server->settings);
   wl_display_destroy(server->display);
   free(server);
 }

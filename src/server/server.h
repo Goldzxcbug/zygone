@@ -17,6 +17,10 @@ struct server_events {
   /* The guest is in use: a frame reached the panel, or a finger touched it.
    * Often, every frame. May be NULL. */
   void (*active)(void *data, bool touch);
+  /* The guest asked for a setting through its control pipe. kind is
+   * CONTROL_MOUSE, CONTROL_TOUCHPAD, CONTROL_TURN or CONTROL_ZOOM, and value is
+   * in its range already. May be NULL. */
+  void (*setting)(void *data, int kind, int value);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */
@@ -29,6 +33,10 @@ struct server *server_create(int listen_fd, struct panel *panel,
                              const struct server_events *events);
 void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data);
+/* Reads lines such as "rotate 90" from fd, the guest's control pipe, and hands
+ * each one that is a setting to events.setting. fd stays open while it runs.
+ */
+void server_settings(struct server *server, int fd);
 void server_show(struct server *server);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);

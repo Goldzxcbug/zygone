@@ -10,17 +10,23 @@
  *
  * The screen sends one SCREEN_PICTURE when a guest has something to show.
  * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
- * after that. Only CONTROL_GPU can come any time, as the answer to SCREEN_GPU.
+ * after that. CONTROL_GPU can come any time, as the answer to SCREEN_GPU, and
+ * so can the settings, MOUSE to ZOOM: a command or the guest may change them.
  */
 enum screen_type {
   SCREEN_PICTURE,
-  SCREEN_GPU,    /* this guest program draws with the GPU */
-  SCREEN_ACTIVE, /* a frame or a touch, at most every ACTIVE_MS */
+  SCREEN_GPU,     /* this guest program draws with the GPU */
+  SCREEN_ACTIVE,  /* a frame or a touch, at most every ACTIVE_MS */
+  SCREEN_SETTING, /* the guest asked for one through its control pipe */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
  */
 #define ACTIVE_MS 100
+
+/* What zygone mouse takes, in percent. */
+#define MOUSE_LEAST 10
+#define MOUSE_MOST 1000
 
 /* What zygone scale takes, in percent. */
 #define ZOOM_LEAST 50
@@ -28,7 +34,9 @@ enum screen_type {
 
 struct screen_message {
   int32_t type;
-  int32_t pid; /* GPU */
+  int32_t pid;     /* GPU */
+  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN or _ZOOM */
+  int32_t value;   /* SETTING: in that one's own field's range */
 };
 
 enum control_type {

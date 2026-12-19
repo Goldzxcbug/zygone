@@ -9,7 +9,7 @@ trap cleanup EXIT
 export ASAN_OPTIONS=detect_leaks=0
 
 server() { # runs until its last window is gone
-    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device"
+    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device" "$T/control"
     ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" ${DEVICE:+"$T/device"} >"$T/log" 2>&1 & SERVER=$!
     for _ in $(seq 50); do [ -S "$T/socket" ] && return; sleep 0.1; done
 }
@@ -93,6 +93,28 @@ check "the server ends after it" ended
 
 TOUCHPAD=1 server
 check "the touchscreen as a touchpad: move, click, scroll, drag, and back" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pad
+check "the server ends after it" ended
+
+# The guest's control pipe. What is not a setting, however it comes, changes nothing: a rotation or another
+# mouse speed would break the touchpad's test after it.
+CONTROL=$T/control server
+check "garbage in the control pipe, and 'touchpad on' in two parts" timeout 10 python3 -c '
+import sys, time
+with open(sys.argv[1], "wb", buffering=0) as pipe:
+    for line in (b"rotate 45", b"rotate 900", b"rotate -90", b"rotate 90 ", b"rotate 90\r", b"ROTATE 90",
+                 b"rotate 90\0", b"mouse 1000\0x", b"mouse 5", b"mouse 99999999999", b"mouse 0x99",
+                 b"scale 5000", b"scale 10", b"scale", b"touchpad maybe", b"\xff\xfe\x00\x01\x7f",
+                 b"x" * 1048576 + b"rotate 90", b"mouse 1000" + b" " * 1048576):
+        pipe.write(line + b"\n")
+    pipe.write(b"touch")
+    time.sleep(0.3)
+    pipe.write(b"pad on\nrotate 90") # the last without its newline: never a setting
+' "$T/control"
+check "the touchscreen as a touchpad, from the pipe" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pad
+check "the server ends after it" ended
+CONTROL=$T/control server
+(sleep 0.5; echo "rotate 90" >"$T/control") &
+check "'rotate 90' in the control pipe turns the panel under a window" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H turning
 check "the server ends after it" ended
 
 if [ -w /dev/udmabuf ]; then
