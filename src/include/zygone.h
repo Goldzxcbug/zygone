@@ -92,6 +92,11 @@ void floor_release(const char *root);      /* what was there before */
 struct input {
   int touch, max_x, max_y;       /* touch is grabbed, -1 for none */
   int keys[MAX_KEYS], key_count; /* the phone's own buttons */
+  /* While the guest has the volume keys: for each grabbed button device with
+   * other keys on it, a uinput copy that passes those to Android. -1 for
+   * none. */
+  int clones[MAX_KEYS];
+  bool keys_taken;
   struct {
     char path[32];
     int fd;
@@ -100,6 +105,11 @@ struct input {
 };
 bool input_open(struct input *input, bool grab);
 void input_close(struct input *input);
+/* The volume keys are the guest's: each button device with one is grabbed, and
+ * what else it carries, Power on most phones, goes on to Android through a
+ * uinput copy. False, and nothing taken, where a copy cannot be made. */
+bool input_take_keys(struct input *input);
+void input_give_keys(struct input *input);
 /* Finds one keyboard or mouse that is new, and forgets those that are gone.
  * False when there is none. Call it again until then. */
 bool input_new_device(struct input *input, int *fd, bool *keyboard,
@@ -107,7 +117,9 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard,
 struct pressed {
   bool volume_up, volume_down, volume_down_released, power;
 };
-struct pressed input_pressed(int key_fd); /* reads what is there */
+/* Reads keys[index]. What is not a volume key goes on to its copy, if any. */
+struct pressed input_pressed(struct input *input,
+                             int index); /* reads what is there */
 
 /* session/session.c */
 struct session {

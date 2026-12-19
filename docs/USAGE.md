@@ -58,7 +58,8 @@ zygone stop | status | help
   connects while no window is there gets that time again, so a desktop that restarts is shown.
 - **Without a takeover**, Back to Android or Volume Down held for 5 seconds only hides the guest: Android's
   screen, touchscreen and keys are its own again, and the desktop stays connected and waits. [`zygone
-  show`](#show) shows it again as it was. A short press of a volume key is Android's own volume.
+  show`](#show) shows it again as it was. While it is shown a short press of a volume key is the desktop's
+  volume, and Android's media volume waits at its top. See [Sound](SOUND.md#how-loud).
 - **After a takeover ends on Volume Down** nobody can connect for 5 seconds, so a desktop that restarts itself
   does not take the screen right back.
 - **One `zygone` runs at a time.** A second `start` or `clawd` says `zygone is already running, see 'zygone

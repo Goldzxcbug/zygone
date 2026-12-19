@@ -36,8 +36,18 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
    Then `zygone` waits again. Without a takeover those two hide instead: `CONTROL_HIDE` makes the screen
    process hide its layer, give up the touchscreen and the devices, and ask for no frames, while `zygone` lets
    go of its grab; the guest stays connected. `zygone show` sends `SIGUSR2`, and the visit goes on with a new
-   grab and `CONTROL_SHOW`. Volume keys are only watched, never grabbed: on most phones Volume Down shares its
-   device with the power key, which Android needs.
+   grab and `CONTROL_SHOW`.
+
+While the guest is shown its desktop owns the volume. The volume keys reach it as `KEY_VOLUMEUP` and
+`KEY_VOLUMEDOWN` taps on its `wl_keyboard`, which the seat offers even with no keyboard plugged in, and
+`CONTROL_PIN` has the screen process set Android's media volume on the speaker to its top step through
+`AudioSystem`, and put back what was there on hide and at the end. So the desktop's 100 % is the phone's,
+and nothing goes past what Android allows. Without a takeover the keys are taken from Android:
+`input_take_keys()` grabs each button device with a volume key, and what else that device carries (on most
+phones the power key shares a chip with Volume Down) goes on to Android through a `/dev/uinput` copy with the
+same name and ids, so the same key layout. The copy's `phys` is `zygone`, and `input_open()` skips it. No
+uinput: the keys stay Android's, and there are two volumes as before. Headphones are not pinned, since
+Android's hearing limit for them is in `AudioService`.
 
 Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
 take the panel right back.

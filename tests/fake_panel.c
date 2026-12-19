@@ -198,6 +198,17 @@ static void hide_or_show(int fd, void *data) {
   server_show(server);
 }
 
+/* VOLUME: the phone's volume keys tapped 1.5 seconds in, as zygone's
+ * CONTROL_VOLUME does. */
+static void volume_taps(int fd, void *data) {
+  (void)data;
+  uint64_t expired;
+  if (read(fd, &expired, sizeof(expired)) < 0)
+    return;
+  server_volume(server, true);
+  server_volume(server, false);
+}
+
 static void leave(void *data) {
   (void)data;
   puts("leave");
@@ -393,6 +404,14 @@ int main(int argc, char **argv) {
     touch_keeper = open(argv[6], O_RDWR | O_NONBLOCK | O_CLOEXEC);
     touch_max_x = glass_w - 1;
     touch_max_y = panel.top + glass_h - 1;
+  }
+  if (getenv("VOLUME")) { /* after the window is there */
+    const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
+    timerfd_settime(
+        timer, 0,
+        &(struct itimerspec){.it_value = {.tv_sec = 1, .tv_nsec = 500000000}},
+        NULL);
+    server_watch(server, timer, volume_taps, NULL);
   }
   if (getenv("HIDE")) { /* server_watch() has room for one */
     sigset_t usr2;

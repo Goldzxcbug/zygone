@@ -137,6 +137,12 @@ void keyboard_key(struct server *server, uint32_t key, bool down) {
   }
 }
 
+void server_volume(struct server *server, bool up) {
+  const uint32_t key = up ? KEY_VOLUMEUP : KEY_VOLUMEDOWN;
+  keyboard_key(server, key, true);
+  keyboard_key(server, key, false);
+}
+
 void keyboard_release_all(struct server *server) {
   for (uint32_t key = 0; key < KEYS; key++)
     keyboard_key(server, key, false);

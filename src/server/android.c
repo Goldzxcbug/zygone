@@ -30,7 +30,7 @@ struct screen {
   int control_fd;
   JNIEnv *env;
   jclass java;
-  jmethodID show, hide, power, volume, touched;
+  jmethodID show, hide, power, pin, touched;
   long long active_at, touched_at; /* ms */
 };
 
@@ -190,7 +190,10 @@ static void control(int control_fd, void *data) {
     server_menu_place(screen->server, message.button);
     break;
   case CONTROL_VOLUME:
-    call(screen, screen->volume, message.louder);
+    server_volume(screen->server, message.louder > 0);
+    break;
+  case CONTROL_PIN:
+    call(screen, screen->pin, message.pin);
     break;
   case CONTROL_GPU:
     if (fd >= 0)
@@ -278,11 +281,11 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
       .show = (*env)->GetStaticMethodID(env, java, "show", "(I)V"),
       .hide = (*env)->GetStaticMethodID(env, java, "hide", "()V"),
       .power = (*env)->GetStaticMethodID(env, java, "power", "(I)V"),
-      .volume = (*env)->GetStaticMethodID(env, java, "volume", "(I)V"),
+      .pin = (*env)->GetStaticMethodID(env, java, "pin", "(I)V"),
       .touched = (*env)->GetStaticMethodID(env, java, "touched", "()V"),
   };
   if (!screen.window || !screen.show || !screen.hide || !screen.power ||
-      !screen.volume || !screen.touched ||
+      !screen.pin || !screen.touched ||
       ANativeWindow_setBuffersGeometry(screen.window, width, height,
                                        WINDOW_FORMAT_RGBA_8888) != 0)
     return JNI_FALSE;
@@ -308,6 +311,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);
+  call(&screen, screen.pin, 0); /* Android's media volume as it was */
   server_destroy(screen.server);
   ANativeWindow_release(screen.window);
   return JNI_TRUE;

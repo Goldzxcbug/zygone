@@ -342,6 +342,62 @@ static void tap(const char *path, int fingers) {
     finger_at(path, i, -1, 0, i == fingers - 1);
 }
 
+/* The keys a wl_keyboard got, as pressed and released. */
+static uint32_t keys_got[8];
+static int keys_count;
+static void keymap(void *data, struct wl_keyboard *keyboard, uint32_t format,
+                   int fd, uint32_t size) {
+  (void)data;
+  (void)keyboard;
+  (void)format;
+  (void)size;
+  close(fd);
+}
+static void key_enter(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+                      struct wl_surface *surface, struct wl_array *keys) {
+  (void)data;
+  (void)keyboard;
+  (void)serial;
+  (void)surface;
+  (void)keys;
+}
+static void key_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+                      struct wl_surface *surface) {
+  (void)data;
+  (void)keyboard;
+  (void)serial;
+  (void)surface;
+}
+static void key(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+                uint32_t time, uint32_t code, uint32_t state) {
+  (void)data;
+  (void)keyboard;
+  (void)serial;
+  (void)time;
+  if (keys_count < 8)
+    keys_got[keys_count++] = code * 2 + state; /* the code, and down or up */
+}
+static void modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+                      uint32_t depressed, uint32_t latched, uint32_t locked,
+                      uint32_t group) {
+  (void)data;
+  (void)keyboard;
+  (void)serial;
+  (void)depressed;
+  (void)latched;
+  (void)locked;
+  (void)group;
+}
+static void repeat_info(void *data, struct wl_keyboard *keyboard, int32_t rate,
+                        int32_t delay) {
+  (void)data;
+  (void)keyboard;
+  (void)rate;
+  (void)delay;
+}
+static const struct wl_keyboard_listener keyboard_listener = {
+    keymap, key_enter, key_leave, key, modifiers, repeat_info};
+
 static void is_free(void *data, struct wl_buffer *which) {
   (void)which;
   *(bool *)data = true;
@@ -436,9 +492,10 @@ int main(int argc, char **argv) {
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
+             volume = argc > 7 && !strcmp(argv[7], "volume"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
-                          !hidden,
+                          !hidden && !volume,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -610,6 +667,26 @@ int main(int argc, char **argv) {
            panel_at(panel, width, 0, 0) == 0xff000000u,
            panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
            1);
+    return failed;
+  }
+
+  if (volume) {
+    /* The phone's volume keys, while the guest is shown: a press and a release
+     * of each for the window with the keyboard, on a phone with no keyboard of
+     * its own. The fake panel taps Volume Up and then Down 1.5 seconds in. */
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
+                             NULL);
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    for (int i = 0; i < 60 && keys_count < 4; i++) {
+      usleep(50000);
+      settle(display);
+    }
+    expect("taps heard", keys_count, 0, 4, 0);
+    expect("Volume Up, down and up", keys_got[0], keys_got[1],
+           KEY_VOLUMEUP * 2 + 1, KEY_VOLUMEUP * 2);
+    expect("Volume Down, down and up", keys_got[2], keys_got[3],
+           KEY_VOLUMEDOWN * 2 + 1, KEY_VOLUMEDOWN * 2);
     return failed;
   }
 

@@ -530,7 +530,8 @@ static void seat_bind(struct wl_client *client, void *data, uint32_t version,
 }
 
 void seat_init(struct server *server) {
-  server->capabilities = WL_SEAT_CAPABILITY_TOUCH;
+  /* The phone's volume keys are a keyboard, with no keyboard plugged in. */
+  server->capabilities = WL_SEAT_CAPABILITY_TOUCH | WL_SEAT_CAPABILITY_KEYBOARD;
   pointer_init(server);
   keyboard_init(server);
   wl_global_create(server->display, &wl_seat_interface, 7, server, seat_bind);

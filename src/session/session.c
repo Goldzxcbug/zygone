@@ -191,9 +191,29 @@ static void send_devices(int screen_fd, struct input *input) {
  * for a process of the guest: with this file its GPU memory can be read. */
 /* Without a takeover: Android's UI shows again and has the touchscreen and the
  * keys, while the guest stays connected, and still, as nothing is shown. */
+static void pin(int screen_fd, bool on) {
+  const struct control_message message = {.type = CONTROL_PIN, .pin = on};
+  send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
+/* The volume keys are the guest's while it is shown, and Android's media volume
+ * on the speaker waits at its top, so the guest's volume is the one. In a
+ * takeover nobody else reads the keys; without one they are taken from
+ * Android, and a phone that cannot pass its power key on keeps today's two
+ * volumes. */
+static bool guest_keys(int screen_fd, struct input *input, bool takeover) {
+  const bool keys = takeover || input_take_keys(input);
+  if (keys)
+    pin(screen_fd, true);
+  else
+    printf("the volume keys stay Android's: no /dev/uinput to pass Power on\n");
+  return keys;
+}
+
 static void hide(int screen_fd, struct input *input, long long *floor_until) {
   const struct control_message message = {.type = CONTROL_HIDE};
   send_fd(screen_fd, &message, sizeof(message), -1);
+  pin(screen_fd, false);
   input_close(input);
   floor_release("");
   *floor_until = 0;
@@ -201,7 +221,7 @@ static void hide(int screen_fd, struct input *input, long long *floor_until) {
 }
 
 /* As when the guest was shown first, with Android's UI still up. */
-static void show_again(int screen_fd, struct input *input) {
+static bool show_again(int screen_fd, struct input *input) {
   struct control_message message = {.type = CONTROL_SHOW, .backlight = -1};
   if (input_open(input, true)) {
     message.touch_max_x = input->max_x;
@@ -211,6 +231,7 @@ static void show_again(int screen_fd, struct input *input) {
   send_mouse(screen_fd);
   if (input->watch >= 0)
     send_devices(screen_fd, input);
+  return guest_keys(screen_fd, input, false);
 }
 
 static void send_gpu(const struct session *session, int screen_fd, int pid) {
@@ -252,6 +273,7 @@ static enum end visit(const struct session *session,
   int backlight = -1;
   bool ours = booted != NULL;
   bool hidden = false; /* Android's UI shows, the guest stays: no takeover */
+  bool keys = false;   /* the volume keys are the guest's */
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
@@ -284,16 +306,16 @@ static enum end visit(const struct session *session,
     for (int i = 0; i < input.key_count; i++) {
       if (!fds[3 + i].revents)
         continue;
-      const struct pressed pressed = input_pressed(input.keys[i]);
+      const struct pressed pressed = input_pressed(&input, i);
       if (pressed.volume_down)
         held_since = now_ms();
       if (pressed.volume_down_released) {
-        if (held_since && ours && now_ms() - held_since < HOLD_MS)
+        if (held_since && keys && now_ms() - held_since < HOLD_MS)
           volume(pair[0], -1);
         held_since = 0; /* without a takeover Android changed the volume */
       }
       /* With its UI up, Android does these itself. */
-      if (pressed.volume_up && ours)
+      if (pressed.volume_up && keys)
         volume(pair[0], 1);
       if (pressed.power && ours) {
         asleep = !asleep;
@@ -311,6 +333,7 @@ static enum end visit(const struct session *session,
       } else {
         hide(pair[0], &input, &floor_until);
         hidden = true;
+        keys = false;
       }
     }
     if (fds[2].revents) {
@@ -326,7 +349,7 @@ static enum end visit(const struct session *session,
     } else if (signalled && info.ssi_signo == SIGUSR2) {
       if (hidden) { /* `zygone show` */
         printf("showing the guest again\n");
-        show_again(pair[0], &input);
+        keys = show_again(pair[0], &input);
         hidden = false;
       }
     } else if (fds[1].revents) {
@@ -358,6 +381,7 @@ static enum end visit(const struct session *session,
       } else if (!hidden) {
         hide(pair[0], &input, &floor_until);
         hidden = true;
+        keys = false;
       }
       continue;
     }
@@ -376,6 +400,7 @@ static enum end visit(const struct session *session,
       ours = true;
       show.backlight = take_over(NULL);
     }
+    input_close(&input); /* a grab must never outlive its descriptor */
     if (input_open(&input, true)) {
       show.touch_max_x = input.max_x;
       show.touch_max_y = input.max_y;
@@ -391,6 +416,7 @@ static enum end visit(const struct session *session,
     send_mouse(pair[0]);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
+    keys = guest_keys(pair[0], &input, ours);
   }
   floor_release("");
   if (asleep) {
@@ -451,7 +477,7 @@ static bool rejoin(const struct session *session, struct guest_fds *guest,
     for (int i = 0; i < input.key_count; i++) {
       if (!fds[1 + i].revents)
         continue;
-      const struct pressed pressed = input_pressed(input.keys[i]);
+      const struct pressed pressed = input_pressed(&input, i);
       if (pressed.volume_down)
         held_since = now_ms();
       if (pressed.volume_down_released)

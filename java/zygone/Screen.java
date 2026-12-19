@@ -72,26 +72,34 @@ public final class Screen {
     }
 
     private static final int STREAM_MUSIC = 3;
-    /** AudioSystem.DEVICE_OUT_: the speaker, a headset, headphones, and a headset on USB. */
-    private static final int[] OUTPUTS = {0x2, 0x4, 0x8, 0x4000000};
+    private static final int SPEAKER = 0x2; // AudioSystem.DEVICE_OUT_SPEAKER
+    private static int pinnedFrom = -1;     // the speaker's step before pin(1)
 
     /**
-     * Called by serve() for the volume keys, while Android's UI is gone: one step louder or quieter.
-     * AudioService did this, and it was in system_server. audioserver refuses a step past either end.
+     * Called by serve() while the guest's desktop has the volume keys: Android's media volume on the speaker is
+     * held at its top step, so the desktop's own volume is the only one, and its 100% is the phone's. 0 puts back
+     * what was there. Through AudioSystem, which works without system_server and saves nothing: AudioService
+     * puts its own level back at the next change if this process dies. Headphones are left alone, as Android's
+     * hearing limit is in AudioService.
      */
-    private static void volume(int step) {
+    private static void pin(int on) {
         try {
             Class<?> audio = Class.forName("android.media.AudioSystem");
             java.lang.reflect.Method get = audio.getMethod("getStreamVolumeIndex", int.class, int.class);
             java.lang.reflect.Method set = audio.getMethod("setStreamVolumeIndexAS", int.class, int.class, int.class);
-            for (int output : OUTPUTS) {
-                int index = (Integer) get.invoke(null, STREAM_MUSIC, output) + step;
-                if (index >= 0)
-                    set.invoke(null, STREAM_MUSIC, index, output);
+            if (on != 0 && pinnedFrom < 0) {
+                pinnedFrom = (Integer) get.invoke(null, STREAM_MUSIC, SPEAKER);
+                int step = pinnedFrom;
+                while (step < 100 && (Integer) set.invoke(null, STREAM_MUSIC, step + 1, SPEAKER) == 0)
+                    step++; // audioserver refuses a step past the top
+                System.err.println("media volume on the speaker: " + pinnedFrom + " held at " + step);
+            } else if (on == 0 && pinnedFrom >= 0) {
+                set.invoke(null, STREAM_MUSIC, pinnedFrom, SPEAKER);
+                System.err.println("media volume on the speaker: back to " + pinnedFrom);
+                pinnedFrom = -1;
             }
-            System.err.println("volume " + get.invoke(null, STREAM_MUSIC, OUTPUTS[0]));
         } catch (ReflectiveOperationException e) {
-            System.err.println("the volume keys do not work here: " + e); // and the rest goes on
+            System.err.println("Android's media volume is left as it is: " + e); // two volumes then, as before
         }
     }
 

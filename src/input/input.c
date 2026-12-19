@@ -4,6 +4,7 @@
 
 #include <fcntl.h>
 #include <linux/input.h>
+#include <linux/uinput.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/inotify.h>
@@ -42,8 +43,23 @@ static bool is_mouse(const struct abilities *a) {
          has_bit(a->key, BTN_LEFT);
 }
 
+/* Zygone's own copies of a button device are not the phone's. */
+#define CLONE "zygone"
+
+static bool is_clone(int fd) {
+  char phys[32] = {0};
+  return ioctl(fd, EVIOCGPHYS(sizeof(phys) - 1), phys) >= 0 &&
+         !strcmp(phys, CLONE);
+}
+
+static void no_clones(struct input *input) {
+  for (int i = 0; i < MAX_KEYS; i++)
+    input->clones[i] = -1;
+}
+
 bool input_open(struct input *input, bool grab) {
   *input = (struct input){.touch = -1, .watch = -1};
+  no_clones(input);
   bool volume_down = false;
   for (int i = 0; i < 64; i++) {
     char path[32];
@@ -51,6 +67,10 @@ bool input_open(struct input *input, bool grab) {
     const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
       continue;
+    if (is_clone(fd)) {
+      close(fd);
+      continue;
+    }
     const struct abilities a = abilities(fd);
     struct input_absinfo x, y;
     const bool direct = has_bit(a.prop, INPUT_PROP_DIRECT);
@@ -122,7 +142,66 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard,
   return false;
 }
 
+/* A device as Android knows it: the same name and ids, so the same key layout,
+ * with its keys but the volume keys. -1 if there is no uinput. */
+static int clone_of(int fd, const struct abilities *a) {
+  const int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+  if (u < 0)
+    return -1;
+  struct uinput_setup setup = {0};
+  ioctl(fd, EVIOCGID, &setup.id);
+  ioctl(fd, EVIOCGNAME(sizeof(setup.name) - 1), setup.name);
+  bool ok =
+      ioctl(u, UI_SET_EVBIT, EV_KEY) == 0 && ioctl(u, UI_SET_PHYS, CLONE) == 0;
+  for (unsigned int k = 0; ok && k < KEY_CNT; k++)
+    if (has_bit(a->key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN)
+      ok = ioctl(u, UI_SET_KEYBIT, k) == 0;
+  if (!ok || ioctl(u, UI_DEV_SETUP, &setup) < 0 ||
+      ioctl(u, UI_DEV_CREATE) < 0) {
+    close(u);
+    return -1;
+  }
+  return u;
+}
+
+void input_give_keys(struct input *input) {
+  for (int i = 0; i < input->key_count && input->keys_taken; i++) {
+    /* Gone, a copy has the kernel lift whatever it held down. */
+    if (input->clones[i] >= 0) {
+      ioctl(input->clones[i], UI_DEV_DESTROY);
+      close(input->clones[i]);
+    }
+    ioctl(input->keys[i], EVIOCGRAB, 0);
+  }
+  no_clones(input);
+  input->keys_taken = false;
+}
+
+bool input_take_keys(struct input *input) {
+  if (input->keys_taken)
+    return true;
+  input->keys_taken = true; /* so input_give_keys() undoes a half */
+  for (int i = 0; i < input->key_count; i++) {
+    const struct abilities a = abilities(input->keys[i]);
+    if (!has_bit(a.key, KEY_VOLUMEUP) && !has_bit(a.key, KEY_VOLUMEDOWN))
+      continue;
+    bool others = false;
+    for (unsigned int k = 0; k < KEY_CNT && !others; k++)
+      others = has_bit(a.key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN;
+    if (others && (input->clones[i] = clone_of(input->keys[i], &a)) < 0) {
+      input_give_keys(input);
+      return false;
+    }
+    if (ioctl(input->keys[i], EVIOCGRAB, 1) < 0) {
+      input_give_keys(input);
+      return false;
+    }
+  }
+  return true;
+}
+
 void input_close(struct input *input) {
+  input_give_keys(input);
   if (input->touch >= 0) {
     ioctl(input->touch, EVIOCGRAB,
           0); /* the screen process may still hold a copy */
@@ -137,13 +216,22 @@ void input_close(struct input *input) {
   if (input->watch >= 0)
     close(input->watch);
   *input = (struct input){.touch = -1, .watch = -1};
+  no_clones(input);
 }
 
-struct pressed input_pressed(int key_fd) {
+struct pressed input_pressed(struct input *input, int index) {
   struct pressed pressed = {0};
   struct input_event events[16];
-  const ssize_t size = read(key_fd, events, sizeof(events));
+  const int clone = input->clones[index];
+  const ssize_t size = read(input->keys[index], events, sizeof(events));
   for (size_t i = 0; size > 0 && i < (size_t)size / sizeof(events[0]); i++) {
+    const bool volume =
+        events[i].type == EV_KEY &&
+        (events[i].code == KEY_VOLUMEUP || events[i].code == KEY_VOLUMEDOWN);
+    if (clone >= 0 && !volume &&
+        write(clone, &events[i], sizeof(events[i])) < 0) {
+      /* a full copy loses that key, as a busy device would */
+    }
     if (events[i].type != EV_KEY)
       continue;
     const bool press = events[i].value == 1;

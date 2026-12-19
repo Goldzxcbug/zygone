@@ -87,12 +87,15 @@ keyboard's layout is always US. A desktop can set its own layout on top of that.
 
 | Key | Android's UI on | During `--takeover` |
 |---|---|---|
-| Volume Down | Android's own volume. Held for 5 seconds: Android's screen shows again, and the desktop waits for [`zygone show`](USAGE.md#show) | quieter. Held for 5 seconds: ends the visit, and Android comes back |
-| Volume Up | Android's own volume | louder |
+| Volume Down | the desktop's volume down. Held for 5 seconds: Android's screen shows again, and the desktop waits for [`zygone show`](USAGE.md#show) | the desktop's volume down. Held for 5 seconds: ends the visit, and Android comes back |
+| Volume Up | the desktop's volume up | the desktop's volume up |
 | Power | Android's own | turns the screen off and on |
 
+The volume keys are the desktop's while it is shown, so it shows its own volume as it changes. How loud
+that is: see [Sound](SOUND.md#how-loud).
+
 Without `--takeover`, Back to Android in the menu does what holding Volume Down does: Android's screen, its
-touchscreen and its keys are Android's again, while the desktop stays connected and waits, drawing nothing.
+touchscreen, its keys and its media volume are Android's again, while the desktop stays connected and waits, drawing nothing.
 Apps in the container go on running. Android may turn its screen off soon after, as it does when an app stops
 keeping it on.
 

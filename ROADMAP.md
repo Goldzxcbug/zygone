@@ -59,6 +59,8 @@ it on the panel**.
 - [x] The desktop starts below the camera notch, on the A16
 - [x] Sound, through a pipe and `audioserver`. Heard on the A16 during `--takeover`.
 - [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
+- [x] The volume keys are the desktop's while it is shown, with Android's media volume held at its top, and
+  the power key passed on through uinput (A16, A01; 19 December)
 - [x] The touchscreen as a touchpad, for desktops made for a mouse
 - [x] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
 - [x] Settings on the phone itself: the pipe `/run/zygone/control` in the guest, and Zygone's menu behind a
@@ -92,8 +94,8 @@ The screen turning by itself, from the phone's sensors.
 
 - **Back to the guest in one tap.** Without a takeover, Back to Android hides the guest and `zygone show` brings
   it back (done, 19 December). From Android itself that wants a button or a Quick Settings tile in the
-  Droidspaces app that runs `zygone show`. Not a volume-key gesture: Android owns the keys then, and Volume Up
-  with Down is Samsung's accessibility shortcut.
+  Droidspaces app that runs `zygone show`. Not a volume-key gesture: Android owns the keys while the guest is hidden,
+  and Volume Up with Down is Samsung's accessibility shortcut.
 - **Both at once:** the guest on another Android display (DeX, an external monitor) while Android keeps the
   phone's own panel.
 - **Brightness from the menu and the control pipe**, through the Android path `Backlight.java` already uses

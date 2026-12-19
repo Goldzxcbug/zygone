@@ -54,7 +54,7 @@ ExecCondition=/bin/sh -c "! ip rule | grep -q '^32000:.*unreachable'"
 
 ## Keys, touch and sound
 
-Volume Up is louder, a short press of Volume Down is quieter, and the power key turns the screen off and on.
+The volume keys change the desktop's volume, and the power key turns the screen off and on.
 There is no Android shell to type in, so a tap with three fingers switches the touchscreen to a touchpad and
 back. See [Touch, mouse and keyboard](INPUT.md) and [Sound](SOUND.md).
 

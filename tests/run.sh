@@ -79,6 +79,9 @@ check "the server ends after it" ended
 server
 check "single pixels, stretched: one opaque, one see-through on it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pixel
 check "the server ends after them" ended
+VOLUME=1 server
+check "the phone's volume keys: a tap of each for the window, with no keyboard plugged in" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H volume
+check "the server ends after it" ended
 HIDE=1 server
 check "Back to Android without a takeover: no frame, no touch, and both again after show" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H hidden $SERVER
 check "the server ends after it" ended

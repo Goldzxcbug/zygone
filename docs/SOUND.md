@@ -24,8 +24,16 @@ PulseAudio does not start by itself for root.
 
 ## How loud
 
-The volume keys change how loud the phone is, like in Android. During `--takeover` Zygone does that itself:
-Volume Up is louder, and a short press of Volume Down is quieter.
+While the desktop is shown, its own volume is the only one. Android's media volume on the speaker is held at
+its top, so the desktop's 100 % is as loud as Android goes and never louder, and the volume keys change the
+desktop's volume, which it shows. When Android's screen comes back, its media volume is what it was.
+
+- Headphones keep Android's volume as well as the desktop's, since Android's hearing limit for them is in
+  the part of Android that Zygone leaves alone.
+- A desktop's setting to go past 100 %, such as Plasma's "Raise maximum volume", makes the sound louder in
+  the desktop and can make it crackle.
+- A phone without `/dev/uinput` cannot pass its power key on to Android while it takes the volume keys. There
+  they stay Android's when Android's UI is on, and the two volumes stack.
 
 ## Plasma's volume applet finds no device
 
