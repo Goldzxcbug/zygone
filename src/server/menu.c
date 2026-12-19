@@ -155,6 +155,11 @@ static double u_of(const struct panel *panel) {
   return menu_u(panel->width, panel->height);
 }
 
+/* The glass's pixels to the panel's one: the menu is drawn at that. */
+static double density(const struct panel *panel) {
+  return (panel->zoom > 0 ? panel->zoom : 100) / 100.0;
+}
+
 /* The handle's middle, where it was put. */
 static void handle_middle(const struct server *server, double *x, double *y) {
   const struct panel *panel = server->panel;
@@ -173,13 +178,13 @@ static void card_corner(const struct server *server, double *x, double *y) {
 static void put_handle(struct server *server, const uint32_t *pixels,
                        bool moving, double x, double y) {
   struct panel *panel = server->panel;
-  const double u = u_of(panel);
-  const int w = (int)ceil(MENU_LAYER_W * u), h = (int)ceil(MENU_LAYER_H * u);
-  const double left = moving              ? x - w / 2.0
+  const double u = u_of(panel), k = density(panel);
+  const double w = MENU_LAYER_W * u, h = MENU_LAYER_H * u;
+  const double left = moving              ? x - w / 2
                       : server->menu.left ? 0
                                           : panel->width - w;
-  panel->button(panel, pixels, w, h, (int)lround(left),
-                (int)lround(y - h / 2.0));
+  panel->button(panel, pixels, (int)ceil(w * k), (int)ceil(h * k),
+                (int)lround(left), (int)lround(y - h / 2), k);
 }
 
 /* A bar with round ends, wide by tall, its outer side at d from the layer's
@@ -193,7 +198,7 @@ static void bar(const struct canvas *c, const struct server *server, double u,
 
 static void draw_handle(struct server *server) {
   struct panel *panel = server->panel;
-  const double u = u_of(panel);
+  const double u = u_of(panel) * density(panel); /* in the glass's pixels */
   const int w = (int)ceil(MENU_LAYER_W * u), h = (int)ceil(MENU_LAYER_H * u);
   struct canvas c = {calloc((size_t)w * (size_t)h, 4), w, h};
   if (!c.pixels)
@@ -280,7 +285,7 @@ static void keys_stage(const struct canvas *c, double u, int target,
 
 static void draw_card(struct server *server) {
   struct panel *panel = server->panel;
-  const double u = u_of(panel);
+  const double u = u_of(panel) * density(panel); /* in the glass's pixels */
   const int w = (int)ceil(MENU_CARD_W * u), h = (int)ceil(MENU_CARD_H * u);
   struct canvas c = {calloc((size_t)w * (size_t)h, 4), w, h};
   if (!c.pixels)
@@ -362,7 +367,8 @@ static void draw_card(struct server *server) {
   }
   double x, y;
   card_corner(server, &x, &y);
-  panel->menu(panel, c.pixels, w, h, (int)lround(x), (int)lround(y));
+  panel->menu(panel, c.pixels, w, h, (int)lround(x), (int)lround(y),
+              density(panel));
   free(c.pixels);
 }
 
@@ -392,8 +398,8 @@ void menu_draw(struct server *server) {
   if (!panel->menu || !panel->button)
     return;
   if (!server->shown) {
-    panel->menu(panel, NULL, 0, 0, 0, 0);
-    panel->button(panel, NULL, 0, 0, 0, 0);
+    panel->menu(panel, NULL, 0, 0, 0, 0, 1);
+    panel->button(panel, NULL, 0, 0, 0, 0, 1);
     return;
   }
   if (!server->menu.idle_timer)
@@ -401,7 +407,7 @@ void menu_draw(struct server *server) {
   if (server->menu.open)
     draw_card(server);
   else
-    panel->menu(panel, NULL, 0, 0, 0, 0);
+    panel->menu(panel, NULL, 0, 0, 0, 0, 1);
   draw_handle(server);
 }
 

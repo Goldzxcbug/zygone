@@ -56,13 +56,15 @@ struct panel {
    * NULL for the same as before. No width means no cursor. */
   void (*cursor)(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y);
-  /* Above everything: Zygone's menu. The same as cursor(), and NULL where the
-   * panel cannot show it. */
+  /* Above everything: Zygone's menu. As cursor(), but drawn at density pixels
+   * to the panel's one, the zoom, so a zoomed panel does not enlarge it: width
+   * and height are the picture's, x and y the panel's. NULL where the panel
+   * cannot show it. */
   void (*menu)(struct panel *panel, const uint32_t *pixels, int width,
-               int height, int x, int y);
-  /* Above that: the button that opens the menu. NULL where menu is. */
+               int height, int x, int y, double density);
+  /* Above that: the handle that opens the menu. NULL where menu is. */
   void (*button)(struct panel *panel, const uint32_t *pixels, int width,
-                 int height, int x, int y);
+                 int height, int x, int y, double density);
 };
 
 /* Sets the size the guest sees from the glass, the turn and the zoom. */

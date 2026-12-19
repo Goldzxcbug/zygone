@@ -478,7 +478,7 @@ static bool own_init(struct panel *panel) {
  * the menu above that. Moving it moves the layer, and nothing is drawn. */
 static void overlay(ASurfaceControl *layer, bool *shown, int z,
                     struct panel *panel, const uint32_t *pixels, int width,
-                    int height, int x, int y) {
+                    int height, int x, int y, double density) {
   const bool visible = width > 0 && height > 0;
   AHardwareBuffer *buffer = NULL;
   if (!visible && !*shown)
@@ -508,12 +508,16 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
   /* Only the part on the panel. Given a place past the glass's edge, a turned
    * layer was squeezed onto the glass instead of cut, on the A16: a mouse's
    * cursor stopped short of the bottom of a panel turned 90. */
+  const int w = (int)lround(width / density), h = (int)lround(height / density);
   const int x1 = x < 0 ? 0 : x, y1 = y < 0 ? 0 : y,
-            x2 = x + width > panel->width ? panel->width : x + width,
-            y2 = y + height > panel->height ? panel->height : y + height;
+            x2 = x + w > panel->width ? panel->width : x + w,
+            y2 = y + h > panel->height ? panel->height : y + h;
   const bool seen = visible && x1 < x2 && y1 < y2;
   if (seen) {
-    const ARect from = {x1 - x, y1 - y, x2 - x, y2 - y},
+    const ARect from = {(int)lround((x1 - x) * density),
+                        (int)lround((y1 - y) * density),
+                        (int)lround((x2 - x) * density),
+                        (int)lround((y2 - y) * density)},
                 to = on_glass(panel, x1, y1, x2, y2);
     ASurfaceTransaction_setGeometry(t, layer, &from, &to, transform(panel));
     ASurfaceTransaction_setBufferTransparency(t, layer, TRANSLUCENT);
@@ -529,17 +533,20 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
 
 static void cursor(struct panel *panel, const uint32_t *pixels, int width,
                    int height, int x, int y) {
-  overlay(cursor_layer, &cursor_shown, 2, panel, pixels, width, height, x, y);
+  overlay(cursor_layer, &cursor_shown, 2, panel, pixels, width, height, x, y,
+          1);
 }
 
 static void menu(struct panel *panel, const uint32_t *pixels, int width,
-                 int height, int x, int y) {
-  overlay(menu_layer, &menu_shown, 3, panel, pixels, width, height, x, y);
+                 int height, int x, int y, double density) {
+  overlay(menu_layer, &menu_shown, 3, panel, pixels, width, height, x, y,
+          density);
 }
 
 static void button(struct panel *panel, const uint32_t *pixels, int width,
-                   int height, int x, int y) {
-  overlay(button_layer, &button_shown, 4, panel, pixels, width, height, x, y);
+                   int height, int x, int y, double density) {
+  overlay(button_layer, &button_shown, 4, panel, pixels, width, height, x, y,
+          density);
 }
 
 void layer_view(struct panel *panel, int turn, int zoom) {

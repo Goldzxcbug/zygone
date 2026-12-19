@@ -24,6 +24,7 @@
 #include "../src/server/server.h"
 
 #include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,18 +101,23 @@ static void setting(void *data, int kind, int value) {
  * would, the button on top. */
 struct overlay {
   uint32_t *image;
-  int width, height, x, y;
+  int width, height, x, y; /* the picture's size, the panel's place */
+  double density;          /* the picture's pixels to the panel's one */
 };
 static struct overlay overlays[2]; /* the menu, the button */
 
 static void lay(const struct panel *panel, const struct overlay *o) {
   const int stride = panel->width + PAD;
-  for (int row = 0; row < o->height; row++)
-    for (int i = 0; i < o->width; i++) {
+  const int w = (int)lround(o->width / o->density),
+            h = (int)lround(o->height / o->density);
+  for (int row = 0; row < h; row++)
+    for (int i = 0; i < w; i++) {
       const int x = o->x + i, y = o->y + row;
-      if (x < 0 || y < 0 || x >= panel->width || y >= panel->height)
+      const int sx = (int)(i * o->density), sy = (int)(row * o->density);
+      if (x < 0 || y < 0 || x >= panel->width || y >= panel->height ||
+          sx >= o->width || sy >= o->height)
         continue;
-      const uint32_t over = o->image[row * o->width + i], a = over >> 24;
+      const uint32_t over = o->image[sy * o->width + sx], a = over >> 24;
       uint32_t *under = &pixels[y * stride + x], out = 0;
       for (int shift = 0; shift < 32; shift += 8) /* premultiplied */
         out |= ((over >> shift & 0xff) +
@@ -128,7 +134,7 @@ static void lay_menu(const struct panel *panel) {
 
 /* As SurfaceFlinger takes a layer: new pixels, the same ones moved, or none. */
 static void put(struct panel *panel, struct overlay *o, const uint32_t *image,
-                int width, int height, int x, int y) {
+                int width, int height, int x, int y, double density) {
   if (image || !width) {
     free(o->image);
     *o = (struct overlay){0};
@@ -141,19 +147,20 @@ static void put(struct panel *panel, struct overlay *o, const uint32_t *image,
   }
   o->x = x;
   o->y = y;
+  o->density = density > 0 ? density : 1;
   if (posted >= 0)
     memcpy(pixels, pictures[posted], pixels_size);
   lay_menu(panel);
 }
 
 static void menu(struct panel *panel, const uint32_t *image, int width,
-                 int height, int x, int y) {
-  put(panel, &overlays[0], image, width, height, x, y);
+                 int height, int x, int y, double density) {
+  put(panel, &overlays[0], image, width, height, x, y, density);
 }
 
 static void button(struct panel *panel, const uint32_t *image, int width,
-                   int height, int x, int y) {
-  put(panel, &overlays[1], image, width, height, x, y);
+                   int height, int x, int y, double density) {
+  put(panel, &overlays[1], image, width, height, x, y, density);
 }
 
 static void leave(void *data) {
