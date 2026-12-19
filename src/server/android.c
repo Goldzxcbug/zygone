@@ -153,6 +153,13 @@ static void control(int control_fd, void *data) {
   case CONTROL_TOUCHPAD:
     server_touchpad(screen->server, message.touchpad != 0);
     break;
+  case CONTROL_TURN:
+    if (message.turn % 90 == 0 && message.turn >= 0 && message.turn < 360 &&
+        message.turn != screen->panel.turn) {
+      layer_turn(&screen->panel, message.turn);
+      server_resized(screen->server);
+    }
+    break;
   case CONTROL_VOLUME:
     call(screen, screen->volume, message.louder);
     break;
@@ -219,7 +226,7 @@ static bool vsync_init(struct panel *panel) {
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
-    jint empty_ms, jint top, jint speaker_fd) {
+    jint empty_ms, jint top, jint speaker_fd, jint turn) {
   struct stat gpu;
   struct screen screen = {
       .panel = {.width = width,
@@ -251,6 +258,8 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     return JNI_FALSE;
   }
   layer_init(&screen.panel, screen.window);
+  if (turn == 90 || turn == 180 || turn == 270)
+    layer_turn(&screen.panel, turn);
   screen.server = server_create(listen_fd, &screen.panel,
                                 &(struct server_events){.picture = picture,
                                                         .gpu_user = gpu_user,

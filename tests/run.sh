@@ -73,6 +73,9 @@ for turn in 0 90 180 270; do
     check "turned $turn: the size told, and where a finger lands" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $size turned $turn
     check "the server ends after it" ended
 done
+TURN_TO=90 server
+check "the panel turns under a window: the new size is told" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H turning
+check "the server ends after it" ended
 
 # A desktop that restarts: the new one connects while the old one's grace runs, and shows a window later.
 server

@@ -63,9 +63,11 @@ struct server {
   bool frame_pending;
   bool sent; /* a frame went out in this refresh of the panel's */
   struct wl_event_source *vsync_source, *late_timer, *empty_timer;
+  struct wl_event_source *watched; /* server_watch()'s */
   struct wl_listener client_created;
 
   struct wl_list seats;   /* wl_seat resources */
+  struct wl_list outputs; /* wl_output resources */
   uint32_t capabilities;  /* of the seat, they come with the devices */
   struct wl_list devices; /* struct device.link: keyboards and mice */
   struct pointer pointer;
@@ -210,6 +212,7 @@ const struct placed *placed_at(struct server *server, double x, double y);
 
 /* shell.c */
 void shell_init(struct server *server);
+void shell_resized(struct server *server); /* tells each window the new size */
 void xdg_surface_committed(struct xdg_surface *xdg);
 void xdg_surface_gone(
     struct xdg_surface *xdg); /* its wl_surface was destroyed */

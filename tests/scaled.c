@@ -393,7 +393,9 @@ int main(int argc, char **argv) {
              small = argc > 7 && !strcmp(argv[7], "small"),
              late = argc > 7 && !strcmp(argv[7], "late"),
              turned = argc > 8 && !strcmp(argv[7], "turned"),
-             gpu_memory = argc > 7 && !pad && !small && !late && !turned,
+             turning = argc > 7 && !strcmp(argv[7], "turning"),
+             gpu_memory =
+                 argc > 7 && !pad && !small && !late && !turned && !turning,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   const int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -426,6 +428,31 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+
+  if (turning) {
+    /* The panel turns while the window is shown: it is told the new size, and
+     * a finger afterwards lands turned. */
+    wl_surface_attach(surface, buffer(width, height, 0, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    for (int i = 0; i < 30 && told_width != height; i++)
+      settle(display);
+    expect("the size told after the turn", told_width, told_height, height,
+           width);
+    wl_surface_attach(surface, buffer(height, width, 0, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const struct input_event at[] = {
+        {.type = EV_ABS, .code = ABS_MT_SLOT, .value = 0},
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 1},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 401},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = 601},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(argv[3], at, sizeof(at));
+    settle(display);
+    expect("a finger after the turn", touch_x, touch_y, 601, width - 401);
+    return failed;
+  }
 
   if (turned) {
     /* The panel is turned by Zygone: the window is told the turned size, and

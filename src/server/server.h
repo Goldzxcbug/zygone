@@ -30,6 +30,8 @@ struct server *server_create(int listen_fd, struct panel *panel,
 void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data);
 void server_show(struct server *server);
+/* The panel's size or turn changed: windows and outputs are told. */
+void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x
  * and max_y. */
 bool server_add_touch(struct server *server, int fd, int max_x, int max_y);

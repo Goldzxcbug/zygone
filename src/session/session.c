@@ -26,6 +26,7 @@
 #define LOG ZG_DIR "/log"
 #define MOUSE ZG_DIR "/mouse"       /* its speed in percent */
 #define TOUCHPAD ZG_DIR "/touchpad" /* 1 if the touchscreen moves it */
+#define TURN ZG_DIR "/turn"         /* degrees the picture is turned */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -53,13 +54,23 @@
 
 static sigset_t blocked;
 
+static bool kept(const char *path, int32_t *number) {
+  FILE *file = fopen(path, "re");
+  const bool found = file && fscanf(file, "%d", number) == 1;
+  if (file)
+    fclose(file);
+  return found;
+}
+
 static pid_t start_screen(const struct screen_info *screen,
                           const struct guest_fds *guest, int control_fd,
                           int empty_ms) {
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[10][12];
+  char numbers[11][12];
+  int32_t turn = 0;
+  kept(TURN, &turn);
   /* Out of the way first: one of these may be 3, 4 or 5 itself. */
   const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10),
@@ -76,14 +87,15 @@ static pid_t start_screen(const struct screen_info *screen,
                         screen->height_mm,
                         empty_ms,
                         screen->top,
-                        5};
-  for (int i = 0; i < 10; i++)
+                        5,
+                        turn};
+  for (int i = 0; i < 11; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   /* It reads messages from a guest we may not trust, so it is not root. */
-  exec_java(6, (const char *const[]){"zygone.Screen", PAYLOAD_LIB, numbers[0],
-                                     numbers[1], numbers[2], numbers[3],
-                                     numbers[4], numbers[5], numbers[6],
-                                     numbers[7], numbers[8], numbers[9], NULL});
+  exec_java(6, (const char *const[]){
+                   "zygone.Screen", PAYLOAD_LIB, numbers[0], numbers[1],
+                   numbers[2], numbers[3], numbers[4], numbers[5], numbers[6],
+                   numbers[7], numbers[8], numbers[9], numbers[10], NULL});
   return -1;
 }
 
@@ -113,22 +125,17 @@ static void power(int screen_fd, bool on, int backlight) {
   send_fd(screen_fd, &message, sizeof(message), -1);
 }
 
-static bool kept(const char *path, int32_t *number) {
-  FILE *file = fopen(path, "re");
-  const bool found = file && fscanf(file, "%d", number) == 1;
-  if (file)
-    fclose(file);
-  return found;
-}
-
-/* What `zygone mouse` and `zygone touchpad` kept. */
+/* What `zygone mouse`, `zygone touchpad` and `zygone rotate` kept. */
 static void send_mouse(int screen_fd) {
   struct control_message speed = {.type = CONTROL_MOUSE},
-                         pad = {.type = CONTROL_TOUCHPAD};
+                         pad = {.type = CONTROL_TOUCHPAD},
+                         turn = {.type = CONTROL_TURN};
   if (kept(MOUSE, &speed.speed))
     send_fd(screen_fd, &speed, sizeof(speed), -1);
   if (kept(TOUCHPAD, &pad.touchpad))
     send_fd(screen_fd, &pad, sizeof(pad), -1);
+  if (kept(TURN, &turn.turn))
+    send_fd(screen_fd, &turn, sizeof(turn), -1);
 }
 
 static void send_devices(int screen_fd, struct input *input) {
@@ -600,6 +607,13 @@ int session_mouse(int percent) {
   const pid_t pid = keep(MOUSE, percent);
   if (pid >= 0)
     printf("mouse: %d%%%s\n", percent, pid ? "" : ", from the next start on");
+  return pid < 0;
+}
+
+int session_rotate(int degrees) {
+  const pid_t pid = keep(TURN, degrees);
+  if (pid >= 0)
+    printf("rotate: %d%s\n", degrees, pid ? "" : ", from the next start on");
   return pid < 0;
 }
 

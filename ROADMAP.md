@@ -58,7 +58,8 @@ it on the panel**.
 - [x] The touchscreen as a touchpad, for desktops made for a mouse
 - [x] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
 - [ ] Settings on the phone itself: a pipe in the guest, a menu on the screen, a handle to open it
-- [ ] Rotation, by Zygone: the desktop sees a screen that is already turned
+- [x] Rotation, by Zygone: the desktop sees a screen that is already turned (`zygone rotate`). XFCE on the
+      S10, live and at the start, touch at each turn. A GPU's picture and the cursor turned: not seen yet.
 - [ ] Scales that are not whole numbers, by Zygone
 - [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
       the guest's program and the container, and after pulling the cable

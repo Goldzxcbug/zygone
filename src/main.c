@@ -30,6 +30,9 @@ static void usage(FILE *to) {
       "  zygone touchpad on|off          the touchscreen moves the mouse. Or "
       "tap it\n"
       "                                  with three fingers\n"
+      "  zygone rotate 0|90|180|270      turns the picture clockwise; the "
+      "desktop\n"
+      "                                  sees a panel of that shape\n"
       "  zygone stop | status | help\n"
       "\n"
       "  -t, --takeover      stop Android's UI while the guest is shown. Open "
@@ -86,8 +89,9 @@ int main(int argc, char **argv) {
   const char *extra = optind < argc ? argv[optind++] : NULL;
   const bool clawd = !strcmp(command, "clawd"),
              mouse = !strcmp(command, "mouse"),
-             touchpad = !strcmp(command, "touchpad");
-  if (optind < argc || (extra && !clawd && !mouse && !touchpad) ||
+             touchpad = !strcmp(command, "touchpad"),
+             rotate = !strcmp(command, "rotate");
+  if (optind < argc || (extra && !clawd && !mouse && !touchpad && !rotate) ||
       (session.target.container && session.target.root)) {
     usage(stderr);
     return 2;
@@ -110,6 +114,10 @@ int main(int argc, char **argv) {
     return session_mouse(atoi(extra));
   if (touchpad && extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))
     return session_touchpad(!strcmp(extra, "on"));
+  if (rotate && extra &&
+      (!strcmp(extra, "0") || !strcmp(extra, "90") || !strcmp(extra, "180") ||
+       !strcmp(extra, "270")))
+    return session_rotate(atoi(extra));
   if (clawd) {
     session.foreground = true;
     session.clawd_seconds = extra ? atoi(extra) : 15;

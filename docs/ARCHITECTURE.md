@@ -71,6 +71,10 @@ take the panel right back.
   without it.
 - With no window left, the last picture stays, so a desktop that restarts a part of itself does not flash.
 
+- A turned panel (`zygone rotate`) is turned here: `struct panel` has the turned size and the turn, windows
+  and `wl_output` are told that size, and a finger is turned back in `seat.c`. On a phone each layer is shown
+  turned by SurfaceFlinger (`on_glass()` and the transform in `layer.c`), so no picture is turned by the CPU.
+
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,
 `tests/fake_panel.c` is a file.
 

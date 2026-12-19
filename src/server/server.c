@@ -190,8 +190,9 @@ void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data) {
   static struct watch watch; /* one is all anyone needs */
   watch = (struct watch){readable, data};
-  wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE | WL_EVENT_HANGUP,
-                       watch_ready, &watch);
+  server->watched = wl_event_loop_add_fd(server->loop, fd,
+                                         WL_EVENT_READABLE | WL_EVENT_HANGUP,
+                                         watch_ready, &watch);
 }
 
 struct server *server_create(int listen_fd, struct panel *panel,
@@ -252,6 +253,8 @@ void server_destroy(struct server *server) {
   wl_event_source_remove(server->vsync_source);
   wl_event_source_remove(server->late_timer);
   wl_event_source_remove(server->empty_timer);
+  if (server->watched)
+    wl_event_source_remove(server->watched);
   wl_display_destroy(server->display);
   free(server);
 }

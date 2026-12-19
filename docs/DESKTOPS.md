@@ -73,7 +73,8 @@ Plasma 6.3.6 with stock KWin, drawn by the GPU, and Plasma Mobile 6.3.6 ran on t
 - **Use a whole scale.** With a scale like 1.5 a nested KWin 6.3.6 reads touches in other units than it
   draws.
 - **Do not rotate the screen in the desktop.** A nested KWin 6.3.6 tells Zygone no rotation, so the picture
-  comes squeezed.
+  comes squeezed. Turn it with [`zygone rotate`](USAGE.md#rotate) instead: the desktop then sees a panel of
+  the turned shape and needs no rotation of its own.
 - **The mouse's speed** is set with `zygone mouse`, not in Plasma's settings. See
   [Touch, mouse and keyboard](INPUT.md#the-mouses-speed).
 - **The volume applet** may say that it found no devices while sound plays. See [Sound](SOUND.md).

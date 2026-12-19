@@ -205,6 +205,11 @@ static void toplevel_configure(struct xdg_surface *xdg) {
   send_configure(xdg);
 }
 
+void shell_resized(struct server *server) {
+  struct xdg_surface *xdg;
+  wl_list_for_each(xdg, &server->toplevels, link) toplevel_configure(xdg);
+}
+
 static void ignore_resource(struct wl_client *client,
                             struct wl_resource *resource,
                             struct wl_resource *other) {

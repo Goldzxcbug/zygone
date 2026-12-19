@@ -14,6 +14,8 @@ zygone clawd [-n NAME] [SECS]   shows Clawd, from inside NAME if given
 zygone mouse PERCENT            its speed, 10 to 1000, 150 at first
 zygone touchpad on|off          the touchscreen moves the mouse. Or tap it
                                 with three fingers
+zygone rotate 0|90|180|270      turns the picture clockwise; the desktop
+                                sees a panel of that shape
 zygone stop | status | help
 ```
 
@@ -34,6 +36,7 @@ zygone stop | status | help
 | [`clawd`](#clawd) | Shows Zygone's own test program. |
 | [`mouse`](#mouse) | Sets the mouse's speed. |
 | [`touchpad`](#touchpad) | Makes the touchscreen a touchpad, or a touchscreen again. |
+| [`rotate`](#rotate) | Turns the picture, for holding the phone sideways or upside down. |
 | [`stop`](#stop) | Ends a running `zygone`. |
 | [`status`](#status) | Tells whether one runs. |
 | `help` | Prints the text above. `zygone` with no command does the same. |
@@ -128,6 +131,21 @@ zygone touchpad off
 
 Whether the touchscreen moves the mouse, as a laptop's touchpad does. The choice is kept, and a running
 visit gets it at once. The gestures are on [Touch, mouse and keyboard](INPUT.md#the-touchscreen-as-a-touchpad).
+
+## rotate
+
+```
+zygone rotate 90       # the phone held turned left, as Android's landscape
+zygone rotate 270      # turned right
+zygone rotate 180      # upside down
+zygone rotate 0        # upright again
+```
+
+Zygone turns the picture itself, clockwise by that many degrees, and the desktop sees a panel of the turned
+shape: 2141x1080 instead of 1080x2141 on a Galaxy S10 5G. Touch is turned the same way, so a finger lands where
+it is on the glass. The choice is kept, and a running visit turns at once: XFCE laid itself out again and took
+taps in the right places at each turn on the S10. Leave the desktop's own rotation setting alone; see
+[Desktops](DESKTOPS.md#plasma-and-plasma-mobile).
 
 ## stop
 

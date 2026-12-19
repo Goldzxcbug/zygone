@@ -75,6 +75,33 @@ static int (*from_handle)(const AHardwareBuffer_Desc *desc,
 static ANativeWindow *window;
 static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer;
 static bool pixels_shown, picture_shown, cursor_shown;
+static const struct panel *the_panel;
+
+/* Where a rectangle of the turned picture is on the glass, below the camera's
+ * lines. The touchscreen's way back is in seat.c. */
+static ARect on_glass(const struct panel *panel, int x1, int y1, int x2,
+                      int y2) {
+  const int w = panel->width, h = panel->height, top = panel->top;
+  switch (panel->turn) {
+  case 90:
+    return (ARect){h - y2, x1 + top, h - y1, x2 + top};
+  case 180:
+    return (ARect){w - x2, h - y2 + top, w - x1, h - y1 + top};
+  case 270:
+    return (ARect){y1, w - x2 + top, y2, w - x1 + top};
+  default:
+    return (ARect){x1, y1 + top, x2, y2 + top};
+  }
+}
+
+/* Android's transforms (window.h's NATIVE_WINDOW_TRANSFORM_ROT_*), which turn
+ * a picture clockwise. */
+static int32_t transform(const struct panel *panel) {
+  return panel->turn == 90    ? 4
+         : panel->turn == 180 ? 3
+         : panel->turn == 270 ? 7
+                              : 0;
+}
 static int released_write = -1;
 
 /* The GPU's end */
@@ -263,8 +290,9 @@ static bool show(struct panel *panel, void *picture, int fence, int x, int y,
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   if (picture) {
     const ARect from = {0, 0, width, height},
-                to = {x, y + panel->top, x + width, y + panel->top + height};
-    ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to, 0);
+                to = on_glass(panel, x, y, x + width, y + height);
+    ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to,
+                                    transform(panel));
     ASurfaceTransaction_setBuffer(t, picture_layer, picture, fence);
   }
   if (picture_shown != (picture != NULL)) {
@@ -355,10 +383,13 @@ static void taken(void *context, ASurfaceTransactionStats *stats);
 static void give(int which, int before, const struct panel *first) {
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   ASurfaceTransaction_setBuffer(t, pixels_layer, own[which], -1);
+  /* Every time: the panel may have turned since the last one. */
+  const ARect from = {0, 0, the_panel->width, the_panel->height},
+              to = on_glass(the_panel, 0, 0, the_panel->width,
+                            the_panel->height);
+  ASurfaceTransaction_setGeometry(t, pixels_layer, &from, &to,
+                                  transform(the_panel));
   if (first) {
-    const ARect from = {0, 0, first->width, first->height},
-                to = {0, first->top, first->width, first->top + first->height};
-    ASurfaceTransaction_setGeometry(t, pixels_layer, &from, &to, 0);
     ASurfaceTransaction_setZOrder(t, pixels_layer, 0);
     ASurfaceTransaction_setBufferTransparency(t, pixels_layer, OPAQUE);
     ASurfaceTransaction_setVisibility(t, pixels_layer, true);
@@ -463,8 +494,9 @@ static void cursor(struct panel *panel, const uint32_t *pixels, int width,
   }
   if (visible) {
     const ARect from = {0, 0, width, height},
-                to = {x, y + panel->top, x + width, y + panel->top + height};
-    ASurfaceTransaction_setGeometry(t, cursor_layer, &from, &to, 0);
+                to = on_glass(panel, x, y, x + width, y + height);
+    ASurfaceTransaction_setGeometry(t, cursor_layer, &from, &to,
+                                    transform(panel));
     ASurfaceTransaction_setBufferTransparency(t, cursor_layer, TRANSLUCENT);
     ASurfaceTransaction_setZOrder(t, cursor_layer, 2);
   }
@@ -476,8 +508,32 @@ static void cursor(struct panel *panel, const uint32_t *pixels, int width,
   cursor_shown = visible;
 }
 
+void layer_turn(struct panel *panel, int turn) {
+  if ((turn - panel->turn) % 180) {
+    const int width = panel->width, width_mm = panel->width_mm;
+    panel->width = panel->height;
+    panel->height = width;
+    panel->width_mm = panel->height_mm;
+    panel->height_mm = width_mm;
+  }
+  panel->turn = turn;
+  if (panel->lock != lock)
+    return; /* drawing into the window's own pictures, which do not turn */
+  /* Our own pictures have the turned size. Android holds the ones it shows. */
+  pthread_mutex_lock(&ring_mutex);
+  for (int i = 0; i < RING_SIZE; i++)
+    AHardwareBuffer_release(own[i]);
+  held = given = -1;
+  given_ms = 0;
+  if (!own_init(panel))
+    LOGE("no pictures of our own at the new size");
+  pthread_cond_broadcast(&ring_freed);
+  pthread_mutex_unlock(&ring_mutex);
+}
+
 void layer_init(struct panel *panel, ANativeWindow *on) {
   window = on;
+  the_panel = panel;
   pixels_layer = ASurfaceControl_createFromWindow(window, "zygone pixels");
   set_on_commit = (void (*)(ASurfaceTransaction *, void *, on_complete))dlsym(
       RTLD_DEFAULT, "ASurfaceTransaction_setOnCommit");

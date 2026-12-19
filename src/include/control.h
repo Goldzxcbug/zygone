@@ -36,6 +36,7 @@ enum control_type {
   CONTROL_VOLUME,   /* louder or quieter */
   CONTROL_GPU,      /* with that program's own descriptor of the GPU */
   CONTROL_TOUCHPAD, /* the touchscreen moves the mouse, or is one again */
+  CONTROL_TURN,     /* the picture turns on the glass */
 };
 
 struct control_message {
@@ -47,6 +48,7 @@ struct control_message {
   int32_t louder;                   /* VOLUME: 1 or -1 */
   int32_t pid;                      /* GPU */
   int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
+  int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */
 };
 
 #endif

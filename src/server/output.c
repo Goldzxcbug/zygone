@@ -11,16 +11,13 @@ static void output_release(struct wl_client *client,
 static const struct wl_output_interface output_impl = {.release =
                                                            output_release};
 
-static void output_bind(struct wl_client *client, void *data, uint32_t version,
-                        uint32_t id) {
-  const struct panel *panel = ((struct server *)data)->panel;
-  struct wl_resource *resource =
-      wl_resource_create(client, &wl_output_interface, (int)version, id);
-  if (!resource) {
-    wl_client_post_no_memory(client);
-    return;
-  }
-  wl_resource_set_implementation(resource, &output_impl, data, NULL);
+static void output_gone(struct wl_resource *resource) {
+  wl_list_remove(wl_resource_get_link(resource));
+}
+
+/* Already turned: the guest sees a panel of that size, not a turned one. */
+static void describe(struct wl_resource *resource, const struct panel *panel) {
+  const int version = wl_resource_get_version(resource);
   /* The size in mm is the phone's real one. Desktops pick their scale from it.
    */
   wl_output_send_geometry(resource, 0, 0, panel->width_mm, panel->height_mm,
@@ -37,7 +34,36 @@ static void output_bind(struct wl_client *client, void *data, uint32_t version,
     wl_output_send_done(resource);
 }
 
+static void output_bind(struct wl_client *client, void *data, uint32_t version,
+                        uint32_t id) {
+  const struct panel *panel = ((struct server *)data)->panel;
+  struct wl_resource *resource =
+      wl_resource_create(client, &wl_output_interface, (int)version, id);
+  if (!resource) {
+    wl_client_post_no_memory(client);
+    return;
+  }
+  wl_resource_set_implementation(resource, &output_impl, data, output_gone);
+  wl_list_insert(&((struct server *)data)->outputs,
+                 wl_resource_get_link(resource));
+  describe(resource, panel);
+}
+
 void output_init(struct server *server) {
+  wl_list_init(&server->outputs);
   wl_global_create(server->display, &wl_output_interface, 4, server,
                    output_bind);
+}
+
+void server_resized(struct server *server) {
+  struct wl_resource *resource;
+  wl_resource_for_each(resource, &server->outputs)
+      describe(resource, server->panel);
+  shell_resized(server);
+  struct pointer *pointer = &server->pointer;
+  if (pointer->x >= server->panel->width)
+    pointer->x = server->panel->width - 1;
+  if (pointer->y >= server->panel->height)
+    pointer->y = server->panel->height - 1;
+  server_damage_all(server);
 }

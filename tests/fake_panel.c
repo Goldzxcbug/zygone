@@ -51,6 +51,25 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   return drawn < 0 ? NULL : pictures[drawn];
 }
 
+/* TURN_TO: the panel turns half a second after the start, as a phone would. */
+static void turn_now(int fd, void *data) {
+  struct panel *panel = data;
+  uint64_t expired;
+  if (read(fd, &expired, sizeof(expired)) < 0)
+    return;
+  const int turn = atoi(getenv("TURN_TO"));
+  if ((turn - panel->turn) % 180) {
+    const int width = panel->width;
+    panel->width = panel->height;
+    panel->height = width;
+  }
+  panel->turn = turn;
+  pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
+  ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
+  drawn = posted = -1;
+  server_resized(server);
+}
+
 static void post(struct panel *panel) {
   (void)panel;
   memcpy(pixels, pictures[drawn], pixels_size);
@@ -191,8 +210,13 @@ int main(int argc, char **argv) {
     panel.released_fd = ends[0];
     released_write = ends[1];
   }
-  const size_t size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
-  pixels_size = size;
+  /* Room for either way round when the panel will turn. */
+  const int most = panel.width > panel.height ? panel.width : panel.height;
+  const size_t size =
+      getenv("TURN_TO")
+          ? (size_t)(most + PAD) * (size_t)most * 4
+          : (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
+  pixels_size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
   ring_init(&ring, (struct rect){0, 0, panel.width, panel.height});
   for (int i = 0; i < RING_SIZE; i++)
     if (!(pictures[i] = calloc(1, size)))
@@ -237,6 +261,13 @@ int main(int argc, char **argv) {
   if (getenv("SPEED"))
     server_mouse_speed(server, atoi(getenv("SPEED")));
   server_touchpad(server, getenv("TOUCHPAD") != NULL);
+  if (getenv("TURN_TO")) {
+    const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
+    timerfd_settime(timer, 0,
+                    &(struct itimerspec){.it_value = {.tv_nsec = 500000000}},
+                    NULL);
+    server_watch(server, timer, turn_now, &panel);
+  }
   server_run(server);
   server_destroy(server);
   printf("frames %lu, without a copy %lu\n", frames, shows);
