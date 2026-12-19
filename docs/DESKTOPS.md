@@ -205,6 +205,16 @@ What each variable changed, in numbers, is in
 4. Check the renderer line: it reads `virgl (` and your GPU's name. If it stays `llvmpipe`, see
    [Droidspaces' VirGL notes](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#virgl).
 
+### Mali, natively (advanced)
+
+VirGL is not the end on a Mali. Community forks of PanVK, Mesa's Vulkan driver for Mali, talk to the phone's
+own kernel driver, kbase, as Turnip talks to an Adreno's, and Zink runs OpenGL on top of them. Plasma runs that
+way under Zygone on the Galaxy A16: see [dragging a window](DEVICES.md#dragging-a-window).
+
+These are not steps for a stock phone. The forks are months old and unreviewed, and on the A16 it took a
+patched kbase in the kernel, `vgem` for a render node, and a build of one fork. The research, the A16's notes
+and its kernel patches are in [mali-container-gpu](https://github.com/ravindu644/mali-container-gpu).
+
 ### Did it work
 
 - **The renderer line names the GPU,** not `llvmpipe`.
