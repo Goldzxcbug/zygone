@@ -233,15 +233,52 @@ static AHardwareBuffer *cloned(const AHardwareBuffer_Desc *shape,
   return picture;
 }
 
+/* Which int of this gralloc's handles holds the format it was asked for, or -1.
+ * ARM's Mali gralloc as MediaTek ships it lets a handle pass for the format it
+ * says it was asked for, while its memory stays as allocated (the mapper's
+ * common::validateBufferSize); Google's own build of it does not. The int is
+ * found by asking the mapper: of the ints that say BGRA_8888, only that one
+ * makes a handle pass as FORMAT_ANY, which every other check refuses for BGRA
+ * memory. Its offset differs from one gralloc to another. */
+static int requested_at(const AHardwareBuffer_Desc *shape,
+                        const struct handle *ours) {
+  static int at = -2; /* not looked for yet */
+  if (at != -2)
+    return at;
+  at = -1;
+  const size_t bytes =
+      sizeof(*ours) + sizeof(int) * (size_t)(ours->fds + ours->ints);
+  struct handle *trial = malloc(bytes);
+  if (!trial)
+    return at;
+  AHardwareBuffer_Desc desc = *shape;
+  desc.format = FORMAT_ANY;
+  for (int i = ours->fds; at < 0 && i < ours->fds + ours->ints; i++) {
+    if (ours->data[i] != FORMAT_BGRA)
+      continue;
+    memcpy(trial, ours, bytes);
+    trial->data[i] = FORMAT_ANY;
+    AHardwareBuffer *picture = NULL;
+    if (from_handle(&desc, trial, METHOD_CLONE, &picture) == 0) {
+      AHardwareBuffer_release(picture);
+      at = i;
+    }
+  }
+  free(trial);
+  return at;
+}
+
 /* Android checks that the memory is as large as it expects, and GPU drivers
  * round up. So ours gets as many lines as fit, and show() cuts them off.
  *
  * The guest's XRGB8888 is BGRA_8888 in memory, and that is what the shell is.
  * But Android 16's first Skia (android-16.0.0_r1 and r2) aborts SurfaceFlinger
  * whenever it draws a BGRA_8888 buffer with GL, as for a screenshot
- * (findings.md, 20 Dec). Described as FORMAT_ANY, Skia takes it as RGBA and
- * gralloc's handle still tells the display and the GPU the truth. Where the
- * mapper refuses that, BGRA_8888 is used only before Android 16. */
+ * (findings.md, 20 Dec), and nothing safe tells that Skia from a fixed one. So
+ * from Android 16 the buffer is described as FORMAT_ANY, and where the mapper
+ * refuses that, with the handle saying it was asked for FORMAT_ANY too. Skia
+ * takes it as RGBA, and the memory's own format in the handle tells the display
+ * and the GPU the truth. Before Android 16, BGRA_8888 as always. */
 static void *adopt(struct panel *panel, int fd, bool whole, int width,
                    int height, int stride) {
   (void)panel;
@@ -266,7 +303,7 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   while (handle && pixels < handle->fds &&
          lseek(handle->data[pixels], 0, SEEK_END) != size)
     pixels++;
-  bool bgra = false;
+  unsigned way = 1; /* copied */
   if (handle && pixels < handle->fds && desc.stride * 4 == (uint32_t)stride) {
     const size_t bytes =
         sizeof(*handle) + sizeof(int) * (size_t)(handle->fds + handle->ints);
@@ -274,24 +311,35 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     if (ours) {
       memcpy(ours, handle, bytes);
       ours->data[pixels] = fd;
-      picture = cloned(&desc, ours, FORMAT_ANY);
-      if (!picture && android_get_device_api_level() < 36 &&
-          (picture = cloned(&desc, ours, FORMAT_BGRA)))
-        bgra = true;
+      if (android_get_device_api_level() < 36) {
+        if ((picture = cloned(&desc, ours, FORMAT_BGRA)))
+          way = 2;
+      } else if ((picture = cloned(&desc, ours, FORMAT_ANY))) {
+        way = 4;
+      } else {
+        const int at = requested_at(&desc, ours);
+        if (at >= 0) {
+          ours->data[at] = FORMAT_ANY;
+          if ((picture = cloned(&desc, ours, FORMAT_ANY)))
+            way = 8;
+        }
+      }
       free(ours);
     }
   }
   AHardwareBuffer_release(shell);
   static unsigned told; /* each way once, not for each of the guest's buffers */
-  const unsigned way = !picture ? 1 : bgra ? 2 : 4;
   if (!(told & way)) {
     told |= way;
-    if (!picture)
+    if (way == 1)
       LOGE("this phone does not show the guest's memory, so it gets copied");
-    else if (bgra)
+    else if (way == 2)
       LOGE("the guest's memory is shown as BGRA_8888");
-    else
+    else if (way == 4)
       LOGE("the guest's memory is shown as gralloc's own format");
+    else
+      LOGE("the guest's memory is shown as gralloc's own format, as its handle "
+           "says");
   }
   return picture;
 }
