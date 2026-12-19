@@ -92,9 +92,14 @@ void end_child(pid_t pid) {
 #define AID_GRAPHICS 1003
 
 void exec_java(int fds, const char *const argv[]) {
-  const char *all[16] = {"app_process", "/"};
-  for (int i = 0; i < 13 && argv[i]; i++)
+  const char *all[24] = {"app_process", "/"};
+  int i = 0;
+  for (; i < 21 && argv[i]; i++)
     all[2 + i] = argv[i];
+  if (argv[i]) { /* cut short, the program would read the wrong values */
+    fprintf(stderr, "app_process: too many arguments\n");
+    _exit(127);
+  }
   close_from(fds);
   sigset_t none;
   sigemptyset(&none);
