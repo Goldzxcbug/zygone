@@ -98,10 +98,6 @@ The screen turning by itself, from the phone's sensors.
   it back (done, 19 December). From Android itself that wants a button or a Quick Settings tile in the
   Droidspaces app that runs `zygone show`. Not a volume-key gesture: Android owns the keys while the guest is hidden,
   and Volume Up with Down is Samsung's accessibility shortcut.
-- **The panel's top refresh rate.** Zygone's layer asks SurfaceFlinger for no rate
-  (`ASurfaceTransaction_setFrameRate`, Android 11 and newer), so a phone with a variable rate may run it at 60
-  and tell the desktop 60: a Xiaomi on Android 16 said 60 Hz. Ask for the panel's top rate, then read it.
-  Needs a phone above 90 Hz to prove.
 - **Both at once:** the guest on another Android display (DeX, an external monitor) while Android keeps the
   phone's own panel.
 - **A desktop's own brightness slider** is the guest's business: on the A16 KDE showed one that moved nothing, to
