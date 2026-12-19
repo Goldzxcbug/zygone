@@ -38,6 +38,12 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
 take the panel right back.
 
+Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate` and `scale` write their number into a
+file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
+`/run/zygone/control` is read by the server (`settings.c`), which drops whatever is not exactly a setting and
+sends `SCREEN_SETTING`. `zygone` checks the range again and writes the same file. Either way it then sends
+the kept settings to the screen process, which applies them at once.
+
 ## The server
 
 `src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,

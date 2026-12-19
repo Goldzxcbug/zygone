@@ -164,6 +164,23 @@ only whole scales. With a desktop's own 200 % and `zygone scale 75`, it looks li
 choice is kept, and a running visit changes at once, together with [`rotate`](#rotate). Seen on the Galaxy
 S10 5G with XFCE at 75, 100 and 150, taps included.
 
+## From inside the guest
+
+The four settings above can also be set from a terminal in the desktop, with no root and no `adb`. Write one
+line into the pipe `/run/zygone/control`:
+
+```
+echo "touchpad on" > /run/zygone/control       # or off
+echo "mouse 60" > /run/zygone/control
+echo "rotate 90" > /run/zygone/control
+echo "scale 150" > /run/zygone/control
+```
+
+Each line does what the command of the same name does, with the same numbers: the choice is kept, and a running
+visit changes at once. A line written while `zygone` waits with nothing shown is read at the next visit. Anything
+else, a wrong word or a number out of range, is ignored without a message. Any user of the guest may write
+into it.
+
 ## stop
 
 ```
@@ -203,7 +220,7 @@ On the phone, in `/data/local/zygone`:
 |---|---|
 | `log` | The messages of the last `start` that went to the background. |
 | `lock` | Held while `zygone` runs. It holds the process id. |
-| `mouse`, `touchpad` | What `zygone mouse` and `zygone touchpad` kept. |
+| `mouse`, `touchpad`, `turn`, `zoom` | What `zygone mouse`, `touchpad`, `rotate` and `scale` kept, or the guest's `control` pipe. |
 | `zygone.jar`, `libzygone.so` | The screen process, unpacked at each start and removed at the end. |
 | `root/` | Where Clawd's socket goes when no guest is named. |
 
@@ -214,6 +231,7 @@ In the guest, in `/run/zygone`:
 | `wayland-0` | The Wayland socket. Any user of the guest may connect. |
 | `env` | A shell file that sets `WAYLAND_DISPLAY` to the socket. Use it with `. /run/zygone/env`. |
 | `speaker` | A pipe for sound. See [Sound](SOUND.md). |
+| `control` | A pipe for settings. See [From inside the guest](#from-inside-the-guest). |
 
 ## Exit codes
 

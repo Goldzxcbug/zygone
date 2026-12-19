@@ -63,23 +63,48 @@ static bool kept(const char *path, int32_t *number) {
   return found;
 }
 
+static bool keep_number(const char *path, int number) {
+  char text[16];
+  const int size = snprintf(text, sizeof(text), "%d\n", number);
+  mkdir(ZG_DIR, 0755);
+  return write_file(path, text, (size_t)size, 0600);
+}
+
+/* What the guest wrote into its control pipe, kept as the command would keep
+ * it. The screen process read that from the guest, so the range is checked
+ * again here, as root. */
+static bool keep_setting(int kind, int value) {
+  const char *const path =
+      kind == CONTROL_MOUSE && value >= MOUSE_LEAST && value <= MOUSE_MOST
+          ? MOUSE
+      : kind == CONTROL_TOUCHPAD && (value == 0 || value == 1) ? TOUCHPAD
+      : kind == CONTROL_TURN && value >= 0 && value < 360 && value % 90 == 0
+          ? TURN
+      : kind == CONTROL_ZOOM && value >= ZOOM_LEAST && value <= ZOOM_MOST
+          ? ZOOM
+          : NULL;
+  return path && keep_number(path, value);
+}
+
 static pid_t start_screen(const struct screen_info *screen,
                           const struct guest_fds *guest, int control_fd,
                           int empty_ms) {
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[12][12];
+  char numbers[13][12];
   int32_t turn = 0, zoom = 100;
   kept(TURN, &turn);
   kept(ZOOM, &zoom);
-  /* Out of the way first: one of these may be 3, 4 or 5 itself. */
+  /* Out of the way first: one of these may be 3 to 6 itself. */
   const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
             control_copy = fcntl(control_fd, F_DUPFD, 10),
-            speaker_copy = fcntl(guest->speaker, F_DUPFD, 10);
+            speaker_copy = fcntl(guest->speaker, F_DUPFD, 10),
+            settings_copy = fcntl(guest->control, F_DUPFD, 10);
   dup2(listen_copy, 3);
   dup2(control_copy, 4);
   dup2(speaker_copy, 5);
+  dup2(settings_copy, 6);
   const int values[] = {3,
                         4,
                         screen->width,
@@ -91,15 +116,16 @@ static pid_t start_screen(const struct screen_info *screen,
                         screen->top,
                         5,
                         turn,
-                        zoom};
-  for (int i = 0; i < 12; i++)
+                        zoom,
+                        6};
+  for (int i = 0; i < 13; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   /* It reads messages from a guest we may not trust, so it is not root. */
-  exec_java(6, (const char *const[]){"zygone.Screen", PAYLOAD_LIB, numbers[0],
-                                     numbers[1], numbers[2], numbers[3],
-                                     numbers[4], numbers[5], numbers[6],
-                                     numbers[7], numbers[8], numbers[9],
-                                     numbers[10], numbers[11], NULL});
+  exec_java(7, (const char *const[]){
+                   "zygone.Screen", PAYLOAD_LIB, numbers[0], numbers[1],
+                   numbers[2], numbers[3], numbers[4], numbers[5], numbers[6],
+                   numbers[7], numbers[8], numbers[9], numbers[10], numbers[11],
+                   numbers[12], NULL});
   return -1;
 }
 
@@ -276,6 +302,11 @@ static enum end visit(const struct session *session,
       send_gpu(session, pair[0], message.pid);
       continue;
     }
+    if (message.type == SCREEN_SETTING) {
+      if (keep_setting(message.setting, message.value))
+        send_mouse(pair[0]);
+      continue;
+    }
     if (message.type == SCREEN_ACTIVE) {
       floor_hold("");
       floor_until = now_ms() + FLOOR_MS;
@@ -340,7 +371,7 @@ static int run_clawd(void *data) {
 static bool rejoin(const struct session *session, struct guest_fds *guest,
                    int signal_fd, bool booted, pid_t *init) {
   target_close(guest);
-  *guest = (struct guest_fds){-1, -1};
+  *guest = (struct guest_fds){-1, -1, -1};
   struct input input = {.touch = -1, .watch = -1};
   if (booted)
     input_open(&input, false); /* for its keys: nobody else reads them now */
@@ -597,10 +628,7 @@ int session_stop(void) {
 
 /* Keeps a number, and tells the running one to read it. -1: failed. */
 static pid_t keep(const char *path, int number) {
-  char text[16];
-  const int size = snprintf(text, sizeof(text), "%d\n", number);
-  mkdir(ZG_DIR, 0755);
-  if (!write_file(path, text, (size_t)size, 0600))
+  if (!keep_number(path, number))
     return -1;
   const pid_t pid = running_pid();
   if (pid && kill(pid, SIGUSR1) < 0) {

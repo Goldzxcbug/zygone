@@ -7,8 +7,9 @@ guest. Zygone never starts a desktop and carries no patch for one: you install a
 
 ## What the guest gets
 
-Zygone makes three files in the guest's `/run/zygone`: the Wayland socket `wayland-0`, the file `env`, and
-the pipe `speaker` for [sound](SOUND.md). A desktop then sees this:
+Zygone makes four files in the guest's `/run/zygone`: the Wayland socket `wayland-0`, the file `env`, the
+pipe `speaker` for [sound](SOUND.md), and the pipe `control` for
+[settings](USAGE.md#from-inside-the-guest). A desktop then sees this:
 
 - **One screen,** with the phone's own size, its refresh rate, and its real size in millimetres. Desktops
   pick their scale from that. On a phone with a camera notch, the screen begins below the notch.

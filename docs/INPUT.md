@@ -23,7 +23,12 @@ zygone touchpad on     # or off. At once, and from now on
 ```
 
 Or tap the screen with three fingers. That goes to plain touch and back for this visit, and it is the way
-during a takeover, where there is no Android shell to type in. An on-screen keyboard wants plain touch.
+when no keyboard is plugged in during a takeover, where there is no Android shell to type in. An on-screen
+keyboard wants plain touch.
+
+From a terminal in the desktop, `echo "touchpad on" > /run/zygone/control` does what `zygone touchpad on`
+does, and `echo "mouse 60" > /run/zygone/control` what `zygone mouse 60` does. See
+[From inside the guest](USAGE.md#from-inside-the-guest).
 
 | Fingers | What they do |
 |---|---|

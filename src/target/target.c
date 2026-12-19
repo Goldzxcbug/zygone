@@ -161,9 +161,23 @@ static int make_socket(void *data) {
     perror(GUEST_SPEAKER);
     return 1;
   }
+  unlink(GUEST_CONTROL);
+  /* Anybody may write a setting, as anybody may use the screen. Nobody else
+   * reads it: what one wrote is not another's to take. */
+  const int control =
+      mkfifo(GUEST_CONTROL, 0622) == 0 && chmod(GUEST_CONTROL, 0622) == 0
+          ? open(GUEST_CONTROL, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+          : -1;
+  if (control < 0) {
+    perror(GUEST_CONTROL);
+    return 1;
+  }
   if (!write_file(GUEST_ENV, env, sizeof(env) - 1, 0644))
     return 1;
-  return send_fd(3, "S", 1, fd) && send_fd(3, "S", 1, speaker) ? 0 : 1;
+  return send_fd(3, "S", 1, fd) && send_fd(3, "S", 1, speaker) &&
+                 send_fd(3, "S", 1, control)
+             ? 0
+             : 1;
 }
 
 /* Same file, whatever its name is. */
@@ -193,9 +207,10 @@ bool target_listen(const struct target *target, struct guest_fds *fds) {
   close(pair[1]);
   fds->listen = pid > 0 ? receive_fd(pair[0]) : -1;
   fds->speaker = pid > 0 ? receive_fd(pair[0]) : -1;
+  fds->control = pid > 0 ? receive_fd(pair[0]) : -1;
   close(pair[0]);
   wait_for(pid);
-  if (fds->listen >= 0 && fds->speaker >= 0)
+  if (fds->listen >= 0 && fds->speaker >= 0 && fds->control >= 0)
     return true;
   target_close(fds);
   return false;
@@ -206,12 +221,15 @@ void target_close(const struct guest_fds *fds) {
     close(fds->listen);
   if (fds->speaker >= 0)
     close(fds->speaker);
+  if (fds->control >= 0)
+    close(fds->control);
 }
 
 static int remove_files(void *data) {
   (void)data;
   unlink(GUEST_SOCKET);
   unlink(GUEST_SPEAKER);
+  unlink(GUEST_CONTROL);
   unlink(GUEST_ENV);
   rmdir(GUEST_DIR);
   return 0;

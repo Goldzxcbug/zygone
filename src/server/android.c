@@ -74,6 +74,18 @@ static void gpu_user(void *data, int pid) {
   send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
 }
 
+/* zygone keeps it, as its commands would, and sends it back like those. A guest
+ * that floods the pipe loses settings here: waiting would stop us reading
+ * zygone's answers while zygone waits for us to read them, and zygone stuck
+ * there would not hear Volume Down. */
+static void setting(void *data, int kind, int value) {
+  const struct screen *screen = data;
+  const struct screen_message message = {
+      .type = SCREEN_SETTING, .setting = kind, .value = value};
+  send(screen->control_fd, &message, sizeof(message),
+       MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
 static long long now_ms(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -233,7 +245,8 @@ static bool vsync_init(struct panel *panel) {
 JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
     JNIEnv *env, jclass java, jobject surface, jint listen_fd, jint control_fd,
     jint width, jint height, jint hz, jint width_mm, jint height_mm,
-    jint empty_ms, jint top, jint speaker_fd, jint turn, jint zoom) {
+    jint empty_ms, jint top, jint speaker_fd, jint turn, jint zoom,
+    jint settings_fd) {
   struct stat gpu;
   struct screen screen = {
       .panel = {.glass = {width, height - top, width_mm,
@@ -269,11 +282,13 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                                 &(struct server_events){.picture = picture,
                                                         .gpu_user = gpu_user,
                                                         .active = active,
+                                                        .setting = setting,
                                                         .data = &screen,
                                                         .empty_ms = empty_ms});
   if (!screen.server)
     return JNI_FALSE;
   server_watch(screen.server, control_fd, control, &screen);
+  server_settings(screen.server, settings_fd);
   if (!speaker_start(speaker_fd))
     LOGE("no sound: no thread for it");
   server_run(screen.server);

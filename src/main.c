@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
     return session_stop();
   if (!strcmp(command, "status"))
     return session_status();
-  if (mouse && extra && atoi(extra) >= 10 && atoi(extra) <= 1000)
+  if (mouse && extra && atoi(extra) >= MOUSE_LEAST && atoi(extra) <= MOUSE_MOST)
     return session_mouse(atoi(extra));
   if (touchpad && extra && (!strcmp(extra, "on") || !strcmp(extra, "off")))
     return session_touchpad(!strcmp(extra, "on"));

@@ -7,6 +7,7 @@
 #define GUEST_DIR "/run/zygone"
 #define GUEST_SOCKET GUEST_DIR "/wayland-0"
 #define GUEST_SPEAKER GUEST_DIR "/speaker"
+#define GUEST_CONTROL GUEST_DIR "/control" /* settings, a line each */
 #define GUEST_ENV GUEST_DIR "/env"
 
 /* How much sound waits in the speaker's pipe: 43 ms of it. With the 64 KiB that
