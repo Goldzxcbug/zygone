@@ -13,6 +13,7 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include <android/api-level.h>
 #include <android/hardware_buffer.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -27,6 +28,8 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
 #define FORMAT_BGRA                                                            \
   5 /* HAL_PIXEL_FORMAT_BGRA_8888, the NDK has no name for it */
+/* HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED: gralloc's handle says what it is. */
+#define FORMAT_ANY 0x22
 #define METHOD_CLONE 3 /* of AHardwareBuffer_createFromHandle */
 #define MAX_LINES 16384
 #define TAKEN_MS 100 /* Android takes a picture within a refresh or two */
@@ -195,7 +198,7 @@ static void forget(struct panel *panel, void *picture) {
  * make_gl_backend_texture() does here, and ends itself when that fails
  * (GaneshBackendTexture.cpp in Android 15). Android's UI would restart with it.
  * So the guest's memory goes there only if this driver takes it the same way.
- */
+ * This cannot see what Skia then makes of the buffer's format: see adopt(). */
 static bool textures(AHardwareBuffer *picture) {
   const EGLint preserved[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
   while (glGetError() != GL_NO_ERROR)
@@ -215,8 +218,30 @@ static bool textures(AHardwareBuffer *picture) {
   return made;
 }
 
+/* The guest's handle, as format. */
+static AHardwareBuffer *cloned(const AHardwareBuffer_Desc *shape,
+                               const struct handle *handle, uint32_t format) {
+  AHardwareBuffer_Desc desc = *shape;
+  desc.format = format;
+  AHardwareBuffer *picture = NULL;
+  if (from_handle(&desc, handle, METHOD_CLONE, &picture) != 0)
+    return NULL;
+  if (!textures(picture)) {
+    AHardwareBuffer_release(picture);
+    return NULL;
+  }
+  return picture;
+}
+
 /* Android checks that the memory is as large as it expects, and GPU drivers
- * round up. So ours gets as many lines as fit, and show() cuts them off. */
+ * round up. So ours gets as many lines as fit, and show() cuts them off.
+ *
+ * The guest's XRGB8888 is BGRA_8888 in memory, and that is what the shell is.
+ * But Android 16's first Skia (android-16.0.0_r1 and r2) aborts SurfaceFlinger
+ * whenever it draws a BGRA_8888 buffer with GL, as for a screenshot
+ * (findings.md, 20 Dec). Described as FORMAT_ANY, Skia takes it as RGBA and
+ * gralloc's handle still tells the display and the GPU the truth. Where the
+ * mapper refuses that, BGRA_8888 is used only before Android 16. */
 static void *adopt(struct panel *panel, int fd, bool whole, int width,
                    int height, int stride) {
   (void)panel;
@@ -241,6 +266,7 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   while (handle && pixels < handle->fds &&
          lseek(handle->data[pixels], 0, SEEK_END) != size)
     pixels++;
+  bool bgra = false;
   if (handle && pixels < handle->fds && desc.stride * 4 == (uint32_t)stride) {
     const size_t bytes =
         sizeof(*handle) + sizeof(int) * (size_t)(handle->fds + handle->ints);
@@ -248,20 +274,22 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     if (ours) {
       memcpy(ours, handle, bytes);
       ours->data[pixels] = fd;
-      if (from_handle(&desc, ours, METHOD_CLONE, &picture) != 0)
-        picture = NULL;
+      picture = cloned(&desc, ours, FORMAT_ANY);
+      if (!picture && android_get_device_api_level() < 36 &&
+          (picture = cloned(&desc, ours, FORMAT_BGRA)))
+        bgra = true;
       free(ours);
     }
   }
   AHardwareBuffer_release(shell);
-  if (picture && !textures(picture)) {
-    AHardwareBuffer_release(picture);
-    picture = NULL;
-  }
-  static bool told; /* once, not for each of the guest's buffers */
-  if (!picture && !told) {
-    told = true;
-    LOGE("this phone does not show the guest's memory, so it gets copied");
+  static unsigned told; /* each way once, not for each of the guest's buffers */
+  const unsigned way = !picture ? 1 : bgra ? 2 : 4;
+  if (!(told & way)) {
+    told |= way;
+    LOGE("%s", !picture ? "this phone does not show the guest's memory, so it "
+                          "gets copied"
+               : bgra ? "the guest's memory is shown as BGRA_8888"
+                      : "the guest's memory is shown as gralloc's own format");
   }
   return picture;
 }

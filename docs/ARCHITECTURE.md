@@ -107,7 +107,9 @@ phone with a render node.
   scale already.
 - A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
   gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
-  small layer of its own.
+  small layer of its own. The memory is BGRA, but Android is told its format is gralloc's own (0x22): the first Skia
+  of Android 16 ends SurfaceFlinger when it draws BGRA with its GPU. A gralloc that refuses 0x22 gets BGRA before
+  Android 16 and a copy from 16 on (`findings.md`, 20 Dec).
 - Shown that way, at most three of a client's buffers are out at once: the one on the panel, and two that the panel
   has not given back yet (`MAX_LEAVING`). A client that has four, as wlroots and Mesa do, keeps one to draw into.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
