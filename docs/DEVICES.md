@@ -31,6 +31,19 @@ are on [Desktops](DESKTOPS.md).
 | XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels |
 | glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | |
 
+## Hidden
+
+Galaxy A16, 19 December 2026, Plasma 6.3.6 on Mali through Zink, Android's UI on, `vkcube` running under KWin,
+10 seconds each:
+
+| | KWin | vkcube | Mali busy |
+|---|---|---|---|
+| shown | 51 % of a core | 5 % | 19 % |
+| hidden, after Volume Down held | 0 % | 0 % | 8 %, Android's own UI |
+| shown again by `zygone show` | 52 % | 5 % | 20 % |
+
+A program that does not wait for frames goes on while hidden: glxgears on Xwayland on the A01, 310 fps.
+
 ## The edges of a curved glass
 
 Galaxy S10, 19 December 2026, 60 seconds of touches along both curved sides and into the corners, read raw from
