@@ -505,14 +505,21 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
       ASurfaceTransaction_setBuffer(t, layer, buffer, -1);
     }
   }
-  if (visible) {
-    const ARect from = {0, 0, width, height},
-                to = on_glass(panel, x, y, x + width, y + height);
+  /* Only the part on the panel. Given a place past the glass's edge, a turned
+   * layer was squeezed onto the glass instead of cut, on the A16: a mouse's
+   * cursor stopped short of the bottom of a panel turned 90. */
+  const int x1 = x < 0 ? 0 : x, y1 = y < 0 ? 0 : y,
+            x2 = x + width > panel->width ? panel->width : x + width,
+            y2 = y + height > panel->height ? panel->height : y + height;
+  const bool seen = visible && x1 < x2 && y1 < y2;
+  if (seen) {
+    const ARect from = {x1 - x, y1 - y, x2 - x, y2 - y},
+                to = on_glass(panel, x1, y1, x2, y2);
     ASurfaceTransaction_setGeometry(t, layer, &from, &to, transform(panel));
     ASurfaceTransaction_setBufferTransparency(t, layer, TRANSLUCENT);
     ASurfaceTransaction_setZOrder(t, layer, z);
   }
-  ASurfaceTransaction_setVisibility(t, layer, visible);
+  ASurfaceTransaction_setVisibility(t, layer, seen);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
   if (buffer)
