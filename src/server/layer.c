@@ -286,10 +286,12 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   const unsigned way = !picture ? 1 : bgra ? 2 : 4;
   if (!(told & way)) {
     told |= way;
-    LOGE("%s", !picture ? "this phone does not show the guest's memory, so it "
-                          "gets copied"
-               : bgra ? "the guest's memory is shown as BGRA_8888"
-                      : "the guest's memory is shown as gralloc's own format");
+    if (!picture)
+      LOGE("this phone does not show the guest's memory, so it gets copied");
+    else if (bgra)
+      LOGE("the guest's memory is shown as BGRA_8888");
+    else
+      LOGE("the guest's memory is shown as gralloc's own format");
   }
   return picture;
 }
