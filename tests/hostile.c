@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/udmabuf.h>
+#include <pointer-constraints-unstable-v1-client-protocol.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,7 @@ static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_viewporter *viewporter;
 static struct wp_single_pixel_buffer_manager_v1 *pixels;
+static struct zwp_pointer_constraints_v1 *constraints;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -48,6 +50,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
     pixels = wl_registry_bind(registry, name,
                               &wp_single_pixel_buffer_manager_v1_interface, 1);
+  else if (!strcmp(interface, zwp_pointer_constraints_v1_interface.name))
+    constraints = wl_registry_bind(registry, name,
+                                   &zwp_pointer_constraints_v1_interface, 1);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -578,6 +583,70 @@ static void odd_pixels(struct wl_display *display) {
   }
 }
 
+static void locked_on(void *data, struct zwp_locked_pointer_v1 *locked) {
+  (void)data;
+  (void)locked;
+  fail("a lock was turned on or off");
+}
+static const struct zwp_locked_pointer_v1_listener locked_listener = {
+    locked_on, locked_on};
+static void confined_on(void *data, struct zwp_confined_pointer_v1 *confined) {
+  (void)data;
+  (void)confined;
+  fail("a confinement was turned on or off");
+}
+static const struct zwp_confined_pointer_v1_listener confined_listener = {
+    confined_on, confined_on};
+
+/* Locks and confinements: one at a time on a surface, never turned on, and
+ * still fine to use after their surface and pointer are gone. */
+static void constrained(struct wl_display *display) {
+  struct wl_surface *surface = wl_compositor_create_surface(compositor),
+                    *other = wl_compositor_create_surface(compositor);
+  struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+  struct wl_region *region = wl_compositor_create_region(compositor);
+  wl_region_add(region, -2147483647, -2147483647, 2147483647, 2147483647);
+  struct zwp_locked_pointer_v1 *locked =
+      zwp_pointer_constraints_v1_lock_pointer(constraints, surface, pointer,
+                                              region, 7 /* no such lifetime */);
+  zwp_locked_pointer_v1_add_listener(locked, &locked_listener, NULL);
+  zwp_locked_pointer_v1_set_cursor_position_hint(locked, -2147483647 - 1,
+                                                 2147483647);
+  zwp_locked_pointer_v1_set_region(locked, region);
+  zwp_locked_pointer_v1_destroy(locked);
+  struct zwp_confined_pointer_v1 *confined =
+      zwp_pointer_constraints_v1_confine_pointer(
+          constraints, surface, pointer, NULL,
+          ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+  zwp_confined_pointer_v1_add_listener(confined, &confined_listener, NULL);
+  wl_region_destroy(region);
+  zwp_confined_pointer_v1_set_region(confined, NULL);
+  locked = zwp_pointer_constraints_v1_lock_pointer(
+      constraints, other, pointer, NULL,
+      ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_ONESHOT);
+  wl_surface_destroy(other);
+  wl_pointer_release(pointer);
+  zwp_locked_pointer_v1_set_region(locked, NULL);
+  zwp_locked_pointer_v1_set_cursor_position_hint(locked, 0, 0);
+  zwp_locked_pointer_v1_destroy(locked);
+  for (int i = 0; i < 10; i++) {
+    if (wl_display_roundtrip(display) < 0) {
+      fail("a lock or confinement was refused");
+      return;
+    }
+    usleep(10000);
+  }
+  zwp_pointer_constraints_v1_lock_pointer(
+      constraints, surface, wl_seat_get_pointer(seat), NULL,
+      ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+  const struct wl_interface *interface;
+  uint32_t id;
+  if (wl_display_roundtrip(display) >= 0 ||
+      wl_display_get_protocol_error(display, &interface, &id) !=
+          ZWP_POINTER_CONSTRAINTS_V1_ERROR_ALREADY_CONSTRAINED)
+    fail("a second constraint on a surface");
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
       far,        narrow,       roles,        joined,     joined_popups,
@@ -586,7 +655,7 @@ int main(int argc, char **argv) {
       huge,       negative,     planes,       formats,    nothing_added,
       pulled,     minus_source, empty_source, half_unset, half_pixels,
       far_source, empty_dest,   minus_dest,   huge_scale, cached_out,
-      two_views,  orphan,       stretched,    odd_pixels};
+      two_views,  orphan,       stretched,    odd_pixels, constrained};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
@@ -598,7 +667,7 @@ int main(int argc, char **argv) {
     compositor = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base || !dmabuf || !viewporter || !pixels)
+        !shm || !base || !dmabuf || !viewporter || !pixels || !constraints)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);

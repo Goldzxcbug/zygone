@@ -155,7 +155,8 @@ struct surface {
   struct wl_list above, below; /* struct subsurface.link, bottom first */
   int height; /* levels of surfaces in it, at most. It only grows. */
   struct wl_signal destroyed;
-  struct wl_resource *viewport; /* or NULL */
+  struct wl_resource *viewport;   /* or NULL */
+  struct wl_resource *constraint; /* a pointer lock or confinement, or NULL */
 };
 
 struct subsurface {
@@ -280,6 +281,9 @@ bool viewport_check(const struct surface *surface, const struct buffer *buffer);
 void single_pixel_init(struct server *server);
 /* False if that wl_buffer is another kind. */
 bool single_pixel_get(struct wl_resource *buffer, uint32_t *pixel);
+
+/* constraints.c */
+void constraints_init(struct server *server);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

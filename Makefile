@@ -52,21 +52,24 @@ DMABUF := external/wayland-protocols/stable/linux-dmabuf/linux-dmabuf-v1.xml
 PRESENTATION := external/wayland-protocols/stable/presentation-time/presentation-time.xml
 VIEWPORTER := external/wayland-protocols/stable/viewporter/viewporter.xml
 SINGLE_PIXEL := external/wayland-protocols/staging/single-pixel-buffer/single-pixel-buffer-v1.xml
+CONSTRAINTS := external/wayland-protocols/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
 WAYLAND_XML := $(WAYLAND)/protocol/wayland.xml
 GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c wayland-client-protocol.h \
 	wayland-server-protocol.h xdg-shell-protocol.c xdg-shell-client-protocol.h xdg-shell-server-protocol.h \
 	linux-dmabuf-protocol.c linux-dmabuf-client-protocol.h linux-dmabuf-server-protocol.h \
 	presentation-time-protocol.c presentation-time-client-protocol.h presentation-time-server-protocol.h \
 	viewporter-protocol.c viewporter-client-protocol.h viewporter-server-protocol.h \
-	single-pixel-buffer-v1-protocol.c single-pixel-buffer-v1-client-protocol.h single-pixel-buffer-v1-server-protocol.h)
+	single-pixel-buffer-v1-protocol.c single-pixel-buffer-v1-client-protocol.h single-pixel-buffer-v1-server-protocol.h \
+	pointer-constraints-unstable-v1-protocol.c pointer-constraints-unstable-v1-client-protocol.h \
+	pointer-constraints-unstable-v1-server-protocol.h)
 
-SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c single_pixel.c render.c ring.c)
+SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c single_pixel.c constraints.c render.c ring.c)
 SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
 	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
-	$(GEN)/viewporter-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c
+	$(GEN)/viewporter-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c $(GEN)/pointer-constraints-unstable-v1-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
 	$(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
-	$(GEN)/viewporter-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c
+	$(GEN)/viewporter-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c $(GEN)/pointer-constraints-unstable-v1-protocol.c
 
 .PHONY: all help check check-asan clean format bump
 all: zygone
@@ -115,6 +118,10 @@ $(GEN)/viewporter-%-protocol.h: $(VIEWPORTER) | $(GEN)/up
 $(GEN)/single-pixel-buffer-v1-protocol.c: $(SINGLE_PIXEL) | $(GEN)/up
 	wayland-scanner private-code $< $@
 $(GEN)/single-pixel-buffer-v1-%-protocol.h: $(SINGLE_PIXEL) | $(GEN)/up
+	wayland-scanner $*-header $< $@
+$(GEN)/pointer-constraints-unstable-v1-protocol.c: $(CONSTRAINTS) | $(GEN)/up
+	wayland-scanner private-code $< $@
+$(GEN)/pointer-constraints-unstable-v1-%-protocol.h: $(CONSTRAINTS) | $(GEN)/up
 	wayland-scanner $*-header $< $@
 $(GEN)/up:
 	mkdir -p $@

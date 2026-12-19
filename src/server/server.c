@@ -237,6 +237,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   presentation_init(server);
   viewporter_init(server);
   single_pixel_init(server);
+  constraints_init(server);
   direct_init(server);
   return server;
 }

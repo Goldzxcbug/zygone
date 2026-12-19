@@ -469,6 +469,8 @@ static void surface_free(struct wl_resource *resource) {
   wl_signal_emit_mutable(&surface->destroyed, surface);
   if (surface->viewport)
     wl_resource_set_user_data(surface->viewport, NULL);
+  if (surface->constraint)
+    wl_resource_set_user_data(surface->constraint, NULL);
   if (surface->xdg)
     xdg_surface_gone(surface->xdg);
   if (surface->sub) {
