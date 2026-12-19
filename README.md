@@ -66,7 +66,7 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
 1. Have a rooted phone with Android 10 or newer, and a Linux guest on it with a desktop installed: a
    Droidspaces container or a chroot. A few parts need Android 11 or 12: see
    [what you need](docs/INSTALL.md#what-you-need).
-2. Put `zygone` on the phone: `zygone-aarch64` from the
+2. Put `zygone` on the phone: `aarch64/zygone` from the tarball on the
    [releases page](https://github.com/ravindu644/zygone/releases), or `output/zygone` built with `make`.
    Then ask it as root:
 

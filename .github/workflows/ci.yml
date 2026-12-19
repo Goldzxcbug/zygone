@@ -80,14 +80,11 @@ jobs:
     - name: Check the formatting
       run: make format && git diff --exit-code
 
-    # The tarball as Droidspaces has it, and each program as a file of its own:
-    # one file is all a phone needs
+    # The tarball and its checksum, as Droidspaces releases them
     - name: Stage artifacts
       run: |
         mkdir -p dist
         mv output/zygone-v*-*.tar.gz dist/
-        cp output/zygone dist/zygone-aarch64
-        cp output/zygone-armhf dist/zygone-armhf
         (cd dist && sha256sum * > SHA256SUMS)
 
     - name: Upload artifacts
@@ -139,7 +136,5 @@ jobs:
         target_commitish: ${{ github.sha }}
         files: |
           dist/*.tar.gz
-          dist/zygone-aarch64
-          dist/zygone-armhf
           dist/SHA256SUMS
         body_path: dist/CHANGELOG.md

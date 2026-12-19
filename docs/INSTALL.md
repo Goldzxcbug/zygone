@@ -27,11 +27,11 @@ Android 10 is enough for all of it. A few parts need more, and without them Zygo
 
 Zygone is one file, `zygone`. It installs no app, no module and no service.
 
-1. **Get the file.** Download `zygone-aarch64` from the
-   [releases page](https://github.com/ravindu644/zygone/releases) and name it `zygone`. It is for a phone
-   with a 64-bit kernel, also when its Android is 32-bit. Only a phone whose kernel is 32-bit ARM takes
-   `zygone-armhf`, which was built and has not run on a phone yet. `SHA256SUMS` on the same page has the
-   checksum of each file.
+1. **Get the file.** Download the tarball, `zygone-vVERSION-COMMIT.tar.gz`, from the
+   [releases page](https://github.com/ravindu644/zygone/releases), and unpack it with `tar -xzf`. Its
+   `aarch64/zygone` is for a phone with a 64-bit kernel, also when its Android is 32-bit. Only a phone whose
+   kernel is 32-bit ARM takes `armhf/zygone`, which was built and has not run on a phone yet. `SHA256SUMS`
+   on the same page has the tarball's checksum.
 
    Or build it yourself:
 
