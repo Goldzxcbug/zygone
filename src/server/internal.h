@@ -38,6 +38,8 @@ struct pad {
   int64_t began_ms, tapped_ms; /* this touch, and the last tap of one finger */
   double slid;                 /* how far this touch went, in panel pixels */
   bool dragging, scrolling;
+  bool held; /* a tap's press, its release waiting for AGAIN_MS */
+  struct wl_event_source *release;
 };
 
 struct keyboard {
@@ -361,6 +363,7 @@ void seat_release_all(struct server *server);
 /* After each packet of the touchscreen's: how many fingers are down, and how
  * far those that were down before went, on average, in panel pixels. */
 void touchpad_packet(struct server *server, int fingers, double dx, double dy);
+void touchpad_destroy(struct server *server);
 void seat_init(struct server *server);
 void seat_finish(struct server *server);
 void output_init(struct server *server);

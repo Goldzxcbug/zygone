@@ -1018,6 +1018,7 @@ int main(int argc, char **argv) {
            left_down + left_up, 0, 0);
     usleep(400000);
     tap(touch, 1);
+    usleep(300000); /* the release waits to see whether a drag follows */
     settle(display);
     expect("a tap is a click", left_down, left_up, 1, 1);
     usleep(400000);
@@ -1040,11 +1041,21 @@ int main(int argc, char **argv) {
     finger_at(touch, 0, 400, 600, true);
     finger_at(touch, 0, 500, 600, true);
     settle(display);
-    expect("a tap and a touch hold the button", left_down, left_up, 3, 2);
+    /* Pressed once, as libinput does: a press, a release and a press would be
+     * a double-click, and Plasma maximizes a window dragged by its title. */
+    expect("a tap and a touch press the button once and hold it", left_down,
+           left_up, 2, 1);
     expect("while the mouse moves", mouse_x, mouse_y, x + 150, y + 37.5);
     finger_at(touch, 0, -1, 0, true);
     settle(display);
-    expect("until the finger lifts", left_down, left_up, 3, 3);
+    expect("until the finger lifts", left_down, left_up, 2, 2);
+    usleep(400000);
+    tap(touch, 1);
+    tap(touch, 1);
+    usleep(300000);
+    settle(display);
+    expect("two quick taps are two clicks: a double-click", left_down, left_up,
+           4, 4);
     usleep(400000);
     tap(touch, 3);
     finger_at(touch, 0, 401, 601, true);
@@ -1052,7 +1063,7 @@ int main(int argc, char **argv) {
     settle(display);
     expect("three fingers tap, and a finger is a touch again", touch_x, touch_y,
            200.5, 300.5);
-    expect("that clicks nothing", left_down, right_down, 3, 1);
+    expect("that clicks nothing", left_down, right_down, 4, 1);
     usleep(400000);
     tap(touch, 3);
     finger_at(touch, 0, 400, 600, true);

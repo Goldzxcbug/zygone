@@ -396,7 +396,7 @@ void server_touchpad(struct server *server, bool on) {
     pointer_release_all(server);
     pointer_hide(server);
   }
-  *pad = (struct pad){.on = on};
+  *pad = (struct pad){.on = on, .release = pad->release}; /* held is gone */
   if (on) {
     add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
     pointer_motion(server, 0, 0); /* so it is seen where it is */
