@@ -166,7 +166,7 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 # The zygone program, with the phone's side packed into it
 
 ZYGONE_SRCS := src/main.c src/cli/check.c src/core/proc.c src/core/payload.c src/target/target.c \
-	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/clawd/clawd.c
+	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/clawd/clawd.c src/clawd/splash.c
 
 define zygone
 $(call our,$(1),src/core/payload.c): $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzygone.so
@@ -193,7 +193,7 @@ all-tarball: zygone armhf
 
 $(OUT)/host/fake-panel: $(call our,host,$(SERVER_SRCS) tests/fake_panel.c) $(call ext,host,$(SERVER_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
-$(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c tests/clawd_main.c) $(call ext,host,$(CLIENT_LIB))
+$(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c src/clawd/splash.c tests/clawd_main.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
 $(OUT)/host/hostile: $(call our,host,tests/hostile.c) $(call ext,host,$(CLIENT_LIB))
@@ -221,7 +221,7 @@ bump:
 	@echo "[+] Version $(VERSION) -> $(NEW). Commit zygone.h, then tag v$(NEW) to release."
 
 format:
-	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -v wayland_config)
+	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -vE 'wayland_config|cantarell')
 
 clean:
 	rm -rf $(OUT)

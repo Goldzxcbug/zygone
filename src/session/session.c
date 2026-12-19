@@ -390,8 +390,8 @@ static int serve(const struct session *session, struct guest_fds *guest,
   for (bool stop = false; !stop;) {
     struct pollfd fds[] = {{.fd = guest->listen, .events = POLLIN},
                            {.fd = signal_fd, .events = POLLIN}};
-    /* A guest that was booted shows Clawd at once. If not even he connects,
-     * nothing will, and nobody could press Volume Down either. */
+    /* A guest that was booted shows the splash at once. If not even it
+     * connects, nothing will, and nobody could press Volume Down either. */
     /* Now and then, to see a container restart while nobody is shown. */
     const int ready = poll(fds, 2,
                            booted     ? EMPTY_BOOTED_MS

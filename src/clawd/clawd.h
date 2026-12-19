@@ -6,9 +6,9 @@
 /* Clawd walks, hops and blinks as an ordinary Wayland client of the screen at
  * socket (an absolute path). Returns a process exit code.
  *
- * With waiting_for, the name of a guest, he is the splash: he says so, the
- * floor under him is the time that is left, and he goes when another window
- * comes. NULL for none of that. */
+ * With waiting_for, the name of a guest, the splash (splash.h) is shown in his
+ * place, its bar draining over seconds, and it goes when another window comes.
+ * NULL for Clawd. */
 int clawd_run(const char *socket, int seconds, const char *waiting_for);
 
 #endif

@@ -19,7 +19,7 @@ Going in:
 2. Android's UI and `netd`, Android's network service, stop.
 3. Android's firewall and routing rules are emptied.
 4. The container boots.
-5. Clawd waits on the screen until the container's first window.
+5. Zygone's start screen waits until the container's first window.
 
 Coming out:
 
@@ -28,8 +28,9 @@ Coming out:
 3. What it left in the network is emptied.
 4. `netd` and Android start, and make their rules again.
 
-Clawd's screen names the container and says "Hold Volume Down: Android". The floor under Clawd is the time
-that is left. Clawd waits 90 seconds for a window. Then the screen is empty for 10 more, the container is
+The start screen is black, with Zygone's name, a bar of the time that is left, "Starting" and the container's
+name, and "Hold Volume Down to return to Android". It waits 90 seconds for a window. Then the screen is empty
+for 10 more, the container is
 stopped, and Android comes back: 107 seconds after the start in a test. After the last window closes, a
 desktop has 10 seconds to show a new one.
 
@@ -61,9 +62,9 @@ Tried on the Galaxy A16 on 18 December 2026:
 - **`zygone` dies.** A watcher process outlives it and does every step of coming out. With `zygone` killed,
   Android was starting 5 seconds later.
 - **The screen process dies.** `zygone` brings Android back itself. It was starting 4 seconds later.
-- **The container shows no desktop.** Clawd leaves after 90 seconds, as above.
+- **The container shows no desktop.** The start screen leaves after 90 seconds, as above.
 - **The guest reboots,** from its desktop or its shell. Zygone waits up to 40 seconds for the container's new
-  init, makes the socket in it again, and shows Clawd until the desktop is back. Plasma Mobile was back 4
+  init, makes the socket in it again, and shows the start screen until the desktop is back. Plasma Mobile was back 4
   seconds after the reboot on the Galaxy M14, XFCE in under 10 on the Galaxy A16. The screen is black while
   the container is down. Holding Volume Down for 5 seconds leaves then too.
 - **The container stops under a running desktop.** Zygone waits 40 seconds for it, as for a reboot, and

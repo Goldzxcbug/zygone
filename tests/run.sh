@@ -41,6 +41,7 @@ ended; check "pictures still came, slowly" frames 10 30
 server
 "$BIN/clawd" "$T/socket" 60 "Debian 13" >"$T/splash" 2>&1 & SPLASH=$!
 sleep 1; cp "$T/image" "${SPLASH_IMAGE:-/dev/null}"
+check "the splash's picture" python3 tests/test_splash.py "$T/image" $W $H
 check "a window comes after the splash" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "the splash leaves by itself" timeout 1 tail --pid=$SPLASH -f /dev/null
 check "the server ends after both" ended
