@@ -49,12 +49,22 @@ static uint32_t *pictures[RING_SIZE];
 static int drawn = -1, posted = -1;
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
+  /* Exynos' gralloc refuses to lock more than the picture: so do we. */
+  if (damage->x1 < 0 || damage->y1 < 0 || damage->x2 > panel->width ||
+      damage->y2 > panel->height) {
+    fprintf(stderr, "lock outside the panel: %d,%d %d,%d\n", damage->x1,
+            damage->y1, damage->x2, damage->y2);
+    return NULL;
+  }
   *stride = panel->width + PAD;
   drawn = ring_take(&ring, damage);
   return drawn < 0 ? NULL : pictures[drawn];
 }
 
 static void view(struct panel *panel, int turn, int zoom) {
+  /* A busy desktop has drawn something not shown yet when the panel turns:
+   * all of it, at the size before. */
+  server_resized(server);
   panel_view(panel, turn, zoom);
   pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
   ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});

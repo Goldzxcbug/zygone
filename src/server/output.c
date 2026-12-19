@@ -78,5 +78,8 @@ void server_resized(struct server *server) {
     pointer->x = server->panel->width - 1;
   if (pointer->y >= server->panel->height)
     pointer->y = server->panel->height - 1;
+  /* What waits to be drawn was measured on the panel before. Kept, it can be
+   * larger than the new one, and Exynos' gralloc then refuses to lock. */
+  server->damage = (struct rect){0};
   server_damage_all(server);
 }
