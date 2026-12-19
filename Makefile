@@ -226,8 +226,11 @@ $(OUT)/host/scaled: $(call our,host,tests/scaled.c) $(call ext,host,$(CLIENT_LIB
 $(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
+$(OUT)/host/glyphs: $(call our,host,src/clawd/splash.c tests/glyphs.c)
+	$(CC_host) $(CFLAGS) $^ -lm -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled floor)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled floor glyphs)
 
 check: host
 	tests/run.sh $(OUT)/host

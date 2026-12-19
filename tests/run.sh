@@ -25,6 +25,7 @@ frames() { # LEAST MOST: how many the panel got in all
 }
 
 check "the GPU's clock is held up and given back as it was" "$BIN/floor"
+check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
 
 server
 check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2

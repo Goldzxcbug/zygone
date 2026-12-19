@@ -104,16 +104,15 @@ static int glyph_of(const struct face *face, char c) {
 }
 
 /* The large masks for a line made of nothing else, drawn larger than the small
- * ones: made smaller, a mask stays sharp, and made larger it does not. */
+ * ones: made smaller, a mask stays sharp, and made larger it does not. And for
+ * any size of a line the small ones cannot draw, such as "90\xb0". */
 static struct face *face_for(const char *line, double size) {
-  if (size > TEXT_SIZE) {
-    const char *c = line;
-    while (*c && glyph_of(&value_face, *c) >= 0)
-      c++;
-    if (!*c)
-      return &value_face;
+  bool all = true, needed = false;
+  for (const char *c = line; *c; c++) {
+    all &= glyph_of(&value_face, *c) >= 0;
+    needed |= glyph_of(&text_face, *c) < 0;
   }
-  return &text_face;
+  return all && (size > TEXT_SIZE || needed) ? &value_face : &text_face;
 }
 
 static const struct glyph *glyph_in(const struct face *face, char c) {
