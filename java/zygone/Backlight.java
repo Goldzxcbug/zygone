@@ -54,7 +54,7 @@ final class Backlight {
     private static IBinder findDisplay(Class<?> control) throws ReflectiveOperationException {
         Class<?> owner = control;
         try {
-            // Android 14 moved these calls to services.jar.
+            // Android 14 moved the display lookups to services.jar. Brightness stayed in SurfaceControl.
             owner = new dalvik.system.PathClassLoader("/system/framework/services.jar",
                     ClassLoader.getSystemClassLoader()).loadClass("com.android.server.display.DisplayControl");
             Method load = Runtime.class.getDeclaredMethod("loadLibrary0", Class.class, String.class);
@@ -63,12 +63,8 @@ final class Backlight {
         } catch (ClassNotFoundException older) {
             // They are still in SurfaceControl.
         }
-        try {
-            long[] ids = (long[]) owner.getMethod("getPhysicalDisplayIds").invoke(null);
-            return (IBinder) owner.getMethod("getPhysicalDisplayToken", long.class).invoke(null, ids[0]);
-        } catch (NoSuchMethodException android10) {
-            return (IBinder) owner.getMethod("getInternalDisplayToken").invoke(null);
-        }
+        long[] ids = (long[]) owner.getMethod("getPhysicalDisplayIds").invoke(null); // Android 10 and newer
+        return (IBinder) owner.getMethod("getPhysicalDisplayToken", long.class).invoke(null, ids[0]);
     }
 
     private static int color(int level) {
