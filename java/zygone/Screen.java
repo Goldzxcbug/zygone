@@ -140,20 +140,30 @@ public final class Screen {
         try {
             Class<?> audio = Class.forName("android.media.AudioSystem");
             java.lang.reflect.Method get = audio.getMethod("getStreamVolumeIndex", int.class, int.class);
-            java.lang.reflect.Method set = audio.getMethod("setStreamVolumeIndexAS", int.class, int.class, int.class);
             if (on != 0 && pinnedFrom < 0) {
                 pinnedFrom = (Integer) get.invoke(null, STREAM_MUSIC, SPEAKER);
                 int step = pinnedFrom;
-                while (step < 100 && (Integer) set.invoke(null, STREAM_MUSIC, step + 1, SPEAKER) == 0)
+                while (step < 100 && setSpeaker(audio, step + 1) == 0)
                     step++; // audioserver refuses a step past the top
                 System.err.println("media volume on the speaker: " + pinnedFrom + " held at " + step);
             } else if (on == 0 && pinnedFrom >= 0) {
-                set.invoke(null, STREAM_MUSIC, pinnedFrom, SPEAKER);
+                setSpeaker(audio, pinnedFrom);
                 System.err.println("media volume on the speaker: back to " + pinnedFrom);
                 pinnedFrom = -1;
             }
         } catch (ReflectiveOperationException e) {
             System.err.println("Android's media volume is left as it is: " + e); // two volumes then, as before
+        }
+    }
+
+    /** The speaker's media volume step. Android 16 added whether the stream is muted, and Zygone's is not. */
+    private static int setSpeaker(Class<?> audio, int index) throws ReflectiveOperationException {
+        try {
+            return (Integer) audio.getMethod("setStreamVolumeIndexAS", int.class, int.class, boolean.class, int.class)
+                    .invoke(null, STREAM_MUSIC, index, false, SPEAKER);
+        } catch (NoSuchMethodException beforeAndroid16) {
+            return (Integer) audio.getMethod("setStreamVolumeIndexAS", int.class, int.class, int.class)
+                    .invoke(null, STREAM_MUSIC, index, SPEAKER);
         }
     }
 
