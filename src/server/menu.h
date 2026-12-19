@@ -37,13 +37,15 @@ static inline double menu_button_width(int width, int height) {
   return 280 * u < width - 48 * u ? 280 * u : width - 48 * u;
 }
 
-/* The handle: on the left edge, in the middle. A finger lands on it a little
- * outside what is drawn. */
+/* The handle: by the left edge, in the middle, a little in from it, where a
+ * curved glass still shows it flat. A finger lands well outside what is drawn:
+ * below it and to its right, seen on the S10, so it takes a wide band. */
+#define MENU_HANDLE_INSET 4
 #define MENU_HANDLE_THICK 6
 #define MENU_HANDLE_LONG 48
 static inline int menu_on_handle(int width, int height, double x, double y) {
   const double u = menu_u(width, height), dy = y - height / 2.0;
-  return x < 28 * u && dy > -40 * u && dy < 40 * u;
+  return x < 44 * u && dy > -64 * u && dy < 64 * u;
 }
 
 #endif

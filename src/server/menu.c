@@ -40,7 +40,8 @@ static void draw_handle(struct panel *panel) {
         standing[(size_t)y * (size_t)thick + (size_t)x] =
             a << 24 | v << 16 | v << 8 | v;
       }
-    panel->menu(panel, standing, thick, long_, 0, (panel->height - long_) / 2);
+    panel->menu(panel, standing, thick, long_, (int)(MENU_HANDLE_INSET * u),
+                (panel->height - long_) / 2);
   }
   free(lying);
   free(standing);
@@ -175,11 +176,11 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   const struct panel *panel = server->panel;
   if (down)
     return;
+  /* It went down on the handle: a tap, or a swipe out of the edge as Samsung's
+   * own edge panel opens, wherever it lifts. */
   if (!server->menu.open) {
-    if (menu_on_handle(panel->width, panel->height, x, y)) {
-      server->menu.open = true;
-      menu_draw(server);
-    }
+    server->menu.open = true;
+    menu_draw(server);
     return;
   }
   const int pressed = row_at(panel, server->menu.press_x, server->menu.press_y),

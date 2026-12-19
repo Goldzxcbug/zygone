@@ -621,10 +621,15 @@ int main(int argc, char **argv) {
     const uint8_t *panel = panel_open(argv[2], width, height);
     const double u = menu_u(width, height);
     expect("the handle on the window",
-           panel_at(panel, width, (int)(3 * u), height / 2) != 0xff102030u, 0,
-           1, 0);
+           panel_at(panel, width, (int)((MENU_HANDLE_INSET + 3) * u),
+                    height / 2) != 0xff102030u,
+           0, 1, 0);
     touch_x = -1;
-    tap_at(argv[3], (int)(5 * u), height / 2);
+    /* As fingers did on the S10: down a little below the handle and to its
+     * right, then out of the edge. */
+    finger_at(argv[3], 0, (int)(30 * u), height / 2 + (int)(50 * u), true);
+    finger_at(argv[3], 0, (int)(150 * u), height / 2 + (int)(60 * u), true);
+    finger_at(argv[3], 0, -1, 0, true);
     settle(display);
     expect("the menu over the window", panel_at(panel, width, 5, 5), 0,
            0xff000000u, 0);

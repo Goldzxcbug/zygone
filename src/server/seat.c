@@ -129,8 +129,10 @@ static void end_packet(struct touch_device *device) {
       finger->menu = menu_wants(server, x, y);
     if (finger->menu) {
       menu_finger(server, finger->id >= 0, x, y);
-      finger->menu = finger->id >= 0;
-      finger->touching = false;
+      /* Still touching while it is down: else its next move would be taken
+       * for a new finger, and one that slid off the handle went to the guest
+       * in the middle of it. */
+      finger->menu = finger->touching = finger->id >= 0;
       continue;
     }
     touching += finger->id >= 0;
