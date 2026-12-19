@@ -80,6 +80,7 @@ bool input_open(struct input *input, bool grab) {
       input->touch = fd;
       input->max_x = x.maximum;
       input->max_y = y.maximum;
+      input->pressure = has_bit(a.abs, ABS_MT_PRESSURE);
     } else if (input->key_count < MAX_KEYS && !direct && !is_keyboard(&a) &&
                (has_bit(a.key, KEY_VOLUMEDOWN) ||
                 has_bit(a.key, KEY_VOLUMEUP) || has_bit(a.key, KEY_POWER))) {

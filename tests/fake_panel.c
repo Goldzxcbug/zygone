@@ -199,8 +199,8 @@ static void hide_or_show(int fd, void *data) {
    * old one gets nothing then, so the new one has to be taken. */
   const int touch =
       touch_path ? open(touch_path, O_RDWR | O_NONBLOCK | O_CLOEXEC) : -1;
-  if (touch >= 0 &&
-      !server_add_touch(server, touch, touch_max_x, touch_max_y)) {
+  if (touch >= 0 && !server_add_touch(server, touch, touch_max_x, touch_max_y,
+                                      getenv("PRESSURE") != NULL)) {
     fprintf(stderr, "the touchscreen given again was refused\n");
     exit(1);
   }
@@ -407,8 +407,10 @@ int main(int argc, char **argv) {
     /* Read and write, so the server never sees the end of the fifo between two
      * writers. */
     const int touch = open(argv[6], O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (touch < 0 || !server_add_touch(server, touch, glass_w - 1,
-                                       panel.top + glass_h - 1)) {
+    /* A fifo answers no ioctl, so the test says whether it has pressure. */
+    if (touch < 0 ||
+        !server_add_touch(server, touch, glass_w - 1, panel.top + glass_h - 1,
+                          getenv("PRESSURE") != NULL)) {
       perror(argv[6]);
       return 1;
     }

@@ -51,6 +51,7 @@ static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height, told_times;
 static double touch_x, touch_y, mouse_x, mouse_y, wheel;
+static int touch_downs;
 static int left_down, left_up, right_down, right_up;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
@@ -119,8 +120,8 @@ static void down(void *data, struct wl_touch *touch, uint32_t serial,
   (void)touch;
   (void)serial;
   (void)time;
-  (void)surface;
   (void)id;
+  touch_downs += surface != NULL; /* a motion comes here too, with none */
   touch_x = wl_fixed_to_double(x);
   touch_y = wl_fixed_to_double(y);
 }
@@ -454,6 +455,37 @@ static void tap_at(const char *path, int x, int y) {
   finger_at(path, 0, -1, 0, true);
 }
 
+/* A tap as the Galaxy A13's touchscreen sends it: all 10 slots get a new
+ * tracking id, and only the first one a pressure and a place. The others are
+ * empty, and their 0s equal what the kernel last sent, so it drops them. */
+#define A13_SLOTS 10
+static void ghost_tap_at(const char *path, int x, int y) {
+  static int id;
+  struct input_event down[2 * A13_SLOTS + 4], up[2 * A13_SLOTS + 1];
+  struct input_event *d = down, *u = up;
+  for (int slot = 0; slot < A13_SLOTS; slot++) {
+    *d++ = (struct input_event){
+        .type = EV_ABS, .code = ABS_MT_SLOT, .value = slot};
+    *d++ = (struct input_event){
+        .type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = ++id};
+    if (slot == 0) {
+      *d++ = (struct input_event){
+          .type = EV_ABS, .code = ABS_MT_PRESSURE, .value = 30};
+      *d++ = (struct input_event){
+          .type = EV_ABS, .code = ABS_MT_POSITION_X, .value = x};
+      *d++ = (struct input_event){
+          .type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = y};
+    }
+    *u++ = (struct input_event){
+        .type = EV_ABS, .code = ABS_MT_SLOT, .value = slot};
+    *u++ = (struct input_event){
+        .type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1};
+  }
+  *d++ = *u++ = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
+  send_events(path, down, (size_t)(d - down) * sizeof(down[0]));
+  send_events(path, up, (size_t)(u - up) * sizeof(up[0]));
+}
+
 static const uint8_t *panel_open(const char *path, int width, int height) {
   const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;
   const int image = open(path, O_RDONLY | O_CLOEXEC);
@@ -492,11 +524,12 @@ int main(int argc, char **argv) {
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
              more = argc > 7 && !strcmp(argv[7], "more"),
+             ghost = argc > 7 && !strcmp(argv[7], "ghost"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
-                          !more && !hidden && !volume,
+                          !more && !ghost && !hidden && !volume,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -721,6 +754,39 @@ int main(int argc, char **argv) {
     tap_at(argv[3], 300, 300);
     settle(display);
     expect("shown again: the touch", touch_x, 0, 300, 0);
+    return failed;
+  }
+
+  if (ghost) {
+    /* A touchscreen that opens every slot on each tap, and gives pressure to
+     * the one finger there is (the Galaxy A13's). As on Android, a slot with
+     * no pressure is no finger: the window gets one, and the menu's keys
+     * work. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    ghost_tap_at(argv[3], 300, 800);
+    settle(display);
+    expect("one finger for the window, where it was", touch_downs, touch_x, 1,
+           300);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    ghost_tap_at(argv[3], (int)bx, (int)by);
+    settle(display);
+    const double u = menu_u(width, height);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    expect("a tap on the handle: the card",
+           (panel_at(panel, width, (int)(cx + 6 * u), (int)(cy + 100 * u)) &
+            0xf0f0f0) == 0,
+           0, 1, 0);
+    ghost_tap_at(argv[3], (int)(cx + (MENU_STAGE_X + MENU_KEY_RIGHT) * u),
+                 (int)(cy + (MENU_STAGE_Y + MENU_KEY_Y) * u));
+    for (int i = 0; i < 30 && told_width == width; i++)
+      settle(display);
+    expect("Zoom's plus: the size told", told_width, told_height,
+           width * 100 / 125, height * 100 / 125);
     return failed;
   }
 

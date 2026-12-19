@@ -233,6 +233,7 @@ static bool show_again(int screen_fd, struct input *input) {
   if (input_open(input, true)) {
     message.touch_max_x = input->max_x;
     message.touch_max_y = input->max_y;
+    message.touch_pressure = input->pressure;
   }
   send_fd(screen_fd, &message, sizeof(message), input->touch);
   send_mouse(screen_fd);
@@ -411,6 +412,7 @@ static enum end visit(const struct session *session,
     if (input_open(&input, true)) {
       show.touch_max_x = input.max_x;
       show.touch_max_y = input.max_y;
+      show.touch_pressure = input.pressure;
     } else {
       fprintf(stderr, "no touch: there is no touchscreen, or no Volume Down "
                       "key to get it back with\n");

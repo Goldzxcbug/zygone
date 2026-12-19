@@ -174,8 +174,9 @@ static void control(int control_fd, void *data) {
     memcpy(&fd, CMSG_DATA(extra), sizeof(fd));
   switch (message.type) {
   case CONTROL_SHOW:
-    if (fd >= 0 && !server_add_touch(screen->server, fd, message.touch_max_x,
-                                     message.touch_max_y))
+    if (fd >= 0 &&
+        !server_add_touch(screen->server, fd, message.touch_max_x,
+                          message.touch_max_y, message.touch_pressure))
       close(fd);
     call(screen, screen->show, message.backlight);
     brightness(screen, 0);

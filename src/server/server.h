@@ -52,8 +52,9 @@ void server_brightness(struct server *server, int percent);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);
 /* fd gives struct input_event from a multi-touch screen whose axes end at max_x
- * and max_y. */
-bool server_add_touch(struct server *server, int fd, int max_x, int max_y);
+ * and max_y. pressure: it has ABS_MT_PRESSURE. */
+bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
+                      bool pressure);
 /* The same from a keyboard, a mouse, or one that is both. Takes the fd. */
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse);

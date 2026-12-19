@@ -258,8 +258,11 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     AHardwareBuffer_release(picture);
     picture = NULL;
   }
-  if (!picture)
+  static bool told; /* once, not for each of the guest's buffers */
+  if (!picture && !told) {
+    told = true;
     LOGE("this phone does not show the guest's memory, so it gets copied");
+  }
   return picture;
 }
 

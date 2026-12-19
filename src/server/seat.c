@@ -11,6 +11,7 @@
 struct finger {
   int id;   /* from the kernel, -1 when lifted */
   int x, y; /* in the touchscreen's own units */
+  int pressure;
   bool changed;
 
   double panel_x, panel_y; /* where it was in the last packet, if touching */
@@ -28,7 +29,8 @@ struct touch_device {
   struct server *server;
   struct wl_event_source *source;
   int fd, max_x, max_y, slot;
-  bool dropped; /* the kernel lost events, ignore the rest of this packet */
+  bool pressure; /* it has the axis: a slot without pressure is no finger */
+  bool dropped;  /* the kernel lost events, ignore the rest of this packet */
   struct finger fingers[MAX_FINGERS];
 };
 
@@ -90,6 +92,14 @@ static void finger_up(struct server *server, struct finger *finger, int index) {
   finger->down = false;
 }
 
+/* Android's rule: a slot in use with no pressure is a hovering finger, not a
+ * touch. Some touchscreens open every slot on each tap and give pressure only
+ * to the fingers there are. */
+static bool pressed(const struct touch_device *device,
+                    const struct finger *finger) {
+  return finger->id >= 0 && (!device->pressure || finger->pressure > 0);
+}
+
 static void end_packet(struct touch_device *device) {
   struct server *server = device->server;
   if (server->events.active)
@@ -102,7 +112,7 @@ static void end_packet(struct touch_device *device) {
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct finger *finger = &device->fingers[i];
     if (!finger->changed) {
-      touching += finger->id >= 0 && !finger->menu;
+      touching += pressed(device, finger) && !finger->menu;
       continue;
     }
     finger->changed = false;
@@ -125,30 +135,31 @@ static void end_packet(struct touch_device *device) {
                       : panel->turn == 270 ? gx
                                            : gy) /
                      zoom;
-    if (finger->id >= 0 && !finger->touching && !finger->down)
+    if (pressed(device, finger) && !finger->touching && !finger->down)
       finger->menu = menu_wants(server, x, y);
     if (finger->menu) {
-      menu_finger(server, finger->id >= 0, x, y);
+      menu_finger(server, pressed(device, finger), x, y);
       /* Still touching while it is down: else its next move would be taken
        * for a new finger, and one that slid off the handle went to the guest
        * in the middle of it. */
-      finger->menu = finger->touching = finger->id >= 0;
+      finger->menu = finger->touching = pressed(device, finger);
       continue;
     }
-    touching += finger->id >= 0;
-    if (finger->id >= 0 && finger->touching) {
+    const bool on = pressed(device, finger);
+    touching += on;
+    if (on && finger->touching) {
       dx += x - finger->panel_x;
       dy += y - finger->panel_y;
       moved++;
     }
-    finger->touching = finger->id >= 0;
+    finger->touching = on;
     finger->panel_x = x;
     finger->panel_y = y;
     if (pad)
       continue;
-    if (finger->id >= 0 && !finger->down) {
+    if (on && !finger->down) {
       finger_down(server, finger, i, x, y);
-    } else if (finger->id < 0 && finger->down) {
+    } else if (!on && finger->down) {
       finger_up(server, finger, i);
     } else {
       FOR_EACH_TOUCH(touch, finger, server)
@@ -190,12 +201,16 @@ static void ask_device(struct touch_device *device) {
   struct {
     uint32_t code;
     int values[MAX_FINGERS];
-  } x = {.code = ABS_MT_POSITION_X}, y = {.code = ABS_MT_POSITION_Y};
+  } x = {.code = ABS_MT_POSITION_X}, y = {.code = ABS_MT_POSITION_Y},
+    pressure = {.code = ABS_MT_PRESSURE};
   struct input_absinfo slot;
   if (ioctl(device->fd, EVIOCGABS(ABS_MT_SLOT), &slot) == 0)
     device->slot = slot.value;
   const bool has_x = ioctl(device->fd, EVIOCGMTSLOTS(sizeof(x)), &x) >= 0,
-             has_y = ioctl(device->fd, EVIOCGMTSLOTS(sizeof(y)), &y) >= 0;
+             has_y = ioctl(device->fd, EVIOCGMTSLOTS(sizeof(y)), &y) >= 0,
+             has_pressure = device->pressure &&
+                            ioctl(device->fd, EVIOCGMTSLOTS(sizeof(pressure)),
+                                  &pressure) >= 0;
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct finger *finger = &device->fingers[i];
     finger->id = -1;
@@ -204,6 +219,8 @@ static void ask_device(struct touch_device *device) {
       finger->x = x.values[i];
     if (has_y)
       finger->y = y.values[i];
+    if (has_pressure)
+      finger->pressure = pressure.values[i];
   }
 }
 
@@ -256,6 +273,9 @@ static void handle(struct touch_device *device, const struct input_event *event,
     break;
   case ABS_MT_POSITION_Y:
     finger->y = event->value;
+    break;
+  case ABS_MT_PRESSURE: /* kept over a new tracking id, as the kernel does */
+    finger->pressure = event->value;
     break;
   default:
     return;
@@ -428,15 +448,19 @@ void seat_release_all(struct server *server) {
   pointer_release_all(server);
 }
 
-bool server_add_touch(struct server *server, int fd, int max_x, int max_y) {
+bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
+                      bool pressure) {
   struct touch_device *device =
       server->touch_device ? NULL : calloc(1, sizeof(*device));
   if (!device || max_x < 1 || max_y < 1) {
     free(device);
     return false;
   }
-  *device = (struct touch_device){
-      .server = server, .fd = fd, .max_x = max_x, .max_y = max_y};
+  *device = (struct touch_device){.server = server,
+                                  .fd = fd,
+                                  .max_x = max_x,
+                                  .max_y = max_y,
+                                  .pressure = pressure};
   ask_device(device); /* a finger can come down where the last one was */
   device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
                                         touch_ready, device);

@@ -66,6 +66,7 @@ struct control_message {
   int32_t type;
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
   int32_t touch_max_x, touch_max_y; /* SHOW */
+  int32_t touch_pressure;           /* SHOW: it has ABS_MT_PRESSURE */
   int32_t keyboard, mouse;          /* DEVICE: which of them it is */
   int32_t speed;                    /* MOUSE: in percent */
   int32_t louder;                   /* VOLUME: 1 or -1 */
