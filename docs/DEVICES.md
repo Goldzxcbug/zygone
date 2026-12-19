@@ -28,7 +28,7 @@ are on [Desktops](DESKTOPS.md).
 | Plasma 6.3.6 on Mali, `--takeover` | used by hand, 90 Hz | | | |
 | Zygone's menu: the edge handle (tap, swipe, hold and move), every tab, back to Android | used by hand, turned 90 | | used by hand | pixels, upright and turned |
 | A guest rebooted during `--takeover` comes back after the splash | | | | pixels |
-| XFCE on Xwayland without `-fullscreen`, at the panel's own size | | | | pixels |
+| XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels |
 
 ## The edges of a curved glass
 
