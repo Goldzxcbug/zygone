@@ -7,7 +7,8 @@ Linux container or chroot on the phone. Start any desktop there, and it appears 
 with touch. Volume Down brings Android back.
 
 - **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma, Plasma Mobile and Phosh ran so far, from a
-  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container.
+  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. Zygone turns and scales the picture
+  itself (`zygone rotate`, `zygone scale`), so a desktop needs no rotation or odd scale of its own.
 - **One file, no app.** The picture goes to the screen through Android's own display service, so Zygone has
   no display driver code and installs no app.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a laptop's touchpad for desktops made for a
