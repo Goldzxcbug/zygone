@@ -17,10 +17,12 @@ struct server_events {
   /* The guest is in use: a frame reached the panel, or a finger touched it.
    * Often, every frame. May be NULL. */
   void (*active)(void *data, bool touch);
-  /* The guest asked for a setting through its control pipe. kind is
-   * CONTROL_MOUSE, CONTROL_TOUCHPAD, CONTROL_TURN or CONTROL_ZOOM, and value is
-   * in its range already. May be NULL. */
+  /* The guest asked for a setting through its control pipe, or the menu did.
+   * kind is CONTROL_MOUSE, CONTROL_TOUCHPAD, CONTROL_TURN or CONTROL_ZOOM, and
+   * value is in its range already. May be NULL. */
   void (*setting)(void *data, int kind, int value);
+  /* "Back to Android" in the menu. May be NULL. */
+  void (*leave)(void *data);
   void *data;
   /* How long the panel stays ours with no window. Desktops restart parts of
    * themselves. */

@@ -74,8 +74,9 @@ static int (*from_handle)(const AHardwareBuffer_Desc *desc,
 
 /* One panel in this process. */
 static ANativeWindow *window;
-static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer;
-static bool pixels_shown, picture_shown, cursor_shown;
+static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer,
+    *menu_layer;
+static bool pixels_shown, picture_shown, cursor_shown, menu_shown;
 static const struct panel *the_panel;
 
 /* Where a rectangle of the turned and zoomed picture is on the glass, below the
@@ -473,12 +474,14 @@ static bool own_init(struct panel *panel) {
   return true;
 }
 
-/* The mouse's cursor. Moving it moves the layer, and nothing is drawn. */
-static void cursor(struct panel *panel, const uint32_t *pixels, int width,
-                   int height, int x, int y) {
+/* A layer of premultiplied pixels above the picture: the mouse's cursor, and
+ * the menu above that. Moving it moves the layer, and nothing is drawn. */
+static void overlay(ASurfaceControl *layer, bool *shown, int z,
+                    struct panel *panel, const uint32_t *pixels, int width,
+                    int height, int x, int y) {
   const bool visible = width > 0 && height > 0;
   AHardwareBuffer *buffer = NULL;
-  if (!visible && !cursor_shown)
+  if (!visible && !*shown)
     return;
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   if (visible && pixels) {
@@ -499,23 +502,32 @@ static void cursor(struct panel *panel, const uint32_t *pixels, int width,
         memcpy(to + (size_t)row * desc.stride,
                pixels + (size_t)row * (size_t)width, (size_t)width * 4);
       AHardwareBuffer_unlock(buffer, NULL);
-      ASurfaceTransaction_setBuffer(t, cursor_layer, buffer, -1);
+      ASurfaceTransaction_setBuffer(t, layer, buffer, -1);
     }
   }
   if (visible) {
     const ARect from = {0, 0, width, height},
                 to = on_glass(panel, x, y, x + width, y + height);
-    ASurfaceTransaction_setGeometry(t, cursor_layer, &from, &to,
-                                    transform(panel));
-    ASurfaceTransaction_setBufferTransparency(t, cursor_layer, TRANSLUCENT);
-    ASurfaceTransaction_setZOrder(t, cursor_layer, 2);
+    ASurfaceTransaction_setGeometry(t, layer, &from, &to, transform(panel));
+    ASurfaceTransaction_setBufferTransparency(t, layer, TRANSLUCENT);
+    ASurfaceTransaction_setZOrder(t, layer, z);
   }
-  ASurfaceTransaction_setVisibility(t, cursor_layer, visible);
+  ASurfaceTransaction_setVisibility(t, layer, visible);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
   if (buffer)
     AHardwareBuffer_release(buffer); /* SurfaceFlinger has its own hold */
-  cursor_shown = visible;
+  *shown = visible;
+}
+
+static void cursor(struct panel *panel, const uint32_t *pixels, int width,
+                   int height, int x, int y) {
+  overlay(cursor_layer, &cursor_shown, 2, panel, pixels, width, height, x, y);
+}
+
+static void menu(struct panel *panel, const uint32_t *pixels, int width,
+                 int height, int x, int y) {
+  overlay(menu_layer, &menu_shown, 3, panel, pixels, width, height, x, y);
 }
 
 void layer_view(struct panel *panel, int turn, int zoom) {
@@ -546,6 +558,9 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
   } else {
     LOGE("no pictures of our own: drawing into the window's");
   }
+  menu_layer = ASurfaceControl_createFromWindow(window, "zygone menu");
+  if (menu_layer)
+    panel->menu = menu;
   if (!panel->gpu)
     return;
   if (!gpu_init()) {

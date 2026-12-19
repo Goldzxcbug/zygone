@@ -167,11 +167,13 @@ void server_mapped_changed(struct server *server) {
 void server_show(struct server *server) {
   server->shown = true;
   server_damage_all(server);
+  menu_draw(server);
 }
 
 void server_sleep(struct server *server) {
   seat_release_all(server);
   server->shown = false;
+  menu_draw(server);
 }
 
 struct watch {

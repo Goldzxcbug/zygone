@@ -79,9 +79,9 @@ Plasma 6.3.6 with stock KWin, drawn by the GPU, and Plasma Mobile 6.3.6 ran on t
   draws. For any other size use [`zygone scale`](USAGE.md#scale): Plasma at 200 % with `zygone scale 75`
   looks like 150 %.
 - **Do not rotate the screen in the desktop.** A nested KWin 6.3.6 draws its own rotation squeezed and
-  does not turn touches. Turn it with [`zygone rotate`](USAGE.md#rotate), or from a terminal in the desktop
-  with `echo "rotate 90" > /run/zygone/control`: the desktop then sees a panel of the turned shape and needs
-  no rotation of its own.
+  does not turn touches. Turn it with [Zygone's menu](INPUT.md#zygones-menu) or
+  [`zygone rotate`](USAGE.md#rotate): the desktop then sees a panel of the turned shape and needs no rotation
+  of its own.
 - **The mouse's speed** is set with `zygone mouse`, not in Plasma's settings. See
   [Touch, mouse and keyboard](INPUT.md#the-mouses-speed).
 - **The volume applet** may say that it found no devices while sound plays. See [Sound](SOUND.md).

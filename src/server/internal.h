@@ -76,6 +76,11 @@ struct server {
   struct wl_list devices; /* struct device.link: keyboards and mice */
   struct pointer pointer;
   struct pad pad;
+  struct {
+    bool open;               /* else only its handle shows */
+    double press_x, press_y; /* where the finger went down */
+    int row;                 /* the button tapped, enum menu_row */
+  } menu;
   struct keyboard keyboard;
   struct wl_list touches; /* wl_touch resources */
   struct touch_device *touch_device;
@@ -309,6 +314,14 @@ void pointer_scroll(struct server *server, double x, double y);
 void pointer_frame(struct server *server);
 void pointer_release_all(struct server *server);
 void pointer_hide(struct server *server);
+
+/* menu.c: Zygone's own settings, over the guest, for a finger. */
+/* Draws the handle, or the menu when it is open, for the panel as it is now. */
+void menu_draw(struct server *server);
+/* A finger going down at x, y belongs to the menu, not to the guest. */
+bool menu_wants(struct server *server, double x, double y);
+/* A finger that the menu took moved, or lifted when down is false. */
+void menu_finger(struct server *server, bool down, double x, double y);
 
 /* keyboard.c */
 void keyboard_init(struct server *server);

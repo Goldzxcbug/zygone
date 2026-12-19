@@ -307,6 +307,12 @@ static enum end visit(const struct session *session,
         send_mouse(pair[0]);
       continue;
     }
+    if (message.type == SCREEN_LEAVE) {
+      printf("Back to Android, from the menu\n");
+      end = END_VOLUME_DOWN; /* the same way back */
+      done = true;
+      continue;
+    }
     if (message.type == SCREEN_ACTIVE) {
       floor_hold("");
       floor_until = now_ms() + FLOOR_MS;

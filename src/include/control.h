@@ -18,6 +18,7 @@ enum screen_type {
   SCREEN_GPU,     /* this guest program draws with the GPU */
   SCREEN_ACTIVE,  /* a frame or a touch, at most every ACTIVE_MS */
   SCREEN_SETTING, /* the guest asked for one through its control pipe */
+  SCREEN_LEAVE,   /* "Back to Android" in the menu */
 };
 
 /* InputDispatcher pokes the power HAL no more often for Android's own touches.
@@ -35,7 +36,8 @@ enum screen_type {
 struct screen_message {
   int32_t type;
   int32_t pid;     /* GPU */
-  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN or _ZOOM */
+  int32_t setting; /* SETTING: CONTROL_MOUSE, _TOUCHPAD, _TURN or _ZOOM, from
+                      the control pipe or the menu */
   int32_t value;   /* SETTING: in that one's own field's range */
 };
 

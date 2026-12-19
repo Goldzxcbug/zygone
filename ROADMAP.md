@@ -60,8 +60,8 @@ it on the panel**.
 - [x] The volume keys. Volume Down held for 5 seconds leaves a takeover.
 - [x] The touchscreen as a touchpad, for desktops made for a mouse
 - [x] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
-- [ ] Settings on the phone itself: a pipe in the guest, a menu on the screen, a handle to open it. The pipe
-      is there, `/run/zygone/control`, tested on a fake panel only
+- [x] Settings on the phone itself: the pipe `/run/zygone/control` in the guest, and Zygone's menu behind a
+      handle on the screen. Both on the S10 with Plasma.
 - [x] Rotation, by Zygone: the desktop sees a screen that is already turned (`zygone rotate`). XFCE on the
       S10, live and at the start, touch at each turn. A GPU's picture and the cursor turned: not seen yet.
 - [x] Scales that are not whole numbers, by Zygone (`zygone scale`): XFCE on the S10 at 75, 100 and 150,

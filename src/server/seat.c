@@ -21,6 +21,7 @@ struct finger {
   struct wl_listener surface_destroyed;
   int surface_x, surface_y, surface_scale;
   bool down;
+  bool menu; /* went down on Zygone's menu or its handle: never the guest's */
 };
 
 struct touch_device {
@@ -100,9 +101,10 @@ static void end_packet(struct touch_device *device) {
   double dx = 0, dy = 0;
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct finger *finger = &device->fingers[i];
-    touching += finger->id >= 0;
-    if (!finger->changed)
+    if (!finger->changed) {
+      touching += finger->id >= 0 && !finger->menu;
       continue;
+    }
     finger->changed = false;
     /* Where on the glass, below the camera's lines, and then turned and
      * zoomed as the picture is: the touchscreen does neither. */
@@ -123,6 +125,15 @@ static void end_packet(struct touch_device *device) {
                       : panel->turn == 270 ? gx
                                            : gy) /
                      zoom;
+    if (finger->id >= 0 && !finger->touching && !finger->down)
+      finger->menu = menu_wants(server, x, y);
+    if (finger->menu) {
+      menu_finger(server, finger->id >= 0, x, y);
+      finger->menu = finger->id >= 0;
+      finger->touching = false;
+      continue;
+    }
+    touching += finger->id >= 0;
     if (finger->id >= 0 && finger->touching) {
       dx += x - finger->panel_x;
       dy += y - finger->panel_y;
@@ -164,6 +175,7 @@ static void lift_all(struct touch_device *device) {
   for (int i = 0; i < MAX_FINGERS; i++) {
     device->fingers[i].changed = device->fingers[i].down;
     device->fingers[i].touching = false;
+    device->fingers[i].menu = false; /* taken away, not a tap */
     device->fingers[i].id = -1;
   }
   end_packet(device);
@@ -367,6 +379,8 @@ bool server_add_device(struct server *server, int fd, bool keyboard,
 void server_mouse_speed(struct server *server, int percent) {
   if (percent > 0)
     server->pointer.speed = percent / 100.0;
+  if (server->menu.open)
+    menu_draw(server);
 }
 
 void server_touchpad(struct server *server, bool on) {
@@ -386,6 +400,8 @@ void server_touchpad(struct server *server, bool on) {
     pointer_motion(server, 0, 0); /* so it is seen where it is */
     pointer_frame(server);
   }
+  if (server->menu.open)
+    menu_draw(server);
 }
 
 void seat_release_all(struct server *server) {

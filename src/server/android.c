@@ -86,6 +86,13 @@ static void setting(void *data, int kind, int value) {
        MSG_NOSIGNAL | MSG_DONTWAIT);
 }
 
+static void leave(void *data) {
+  const struct screen *screen = data;
+  const struct screen_message message = {.type = SCREEN_LEAVE};
+  send(screen->control_fd, &message, sizeof(message),
+       MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
 static long long now_ms(void) {
   struct timespec now;
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -283,6 +290,7 @@ JNIEXPORT jboolean JNICALL Java_zygone_Screen_serve(
                                                         .gpu_user = gpu_user,
                                                         .active = active,
                                                         .setting = setting,
+                                                        .leave = leave,
                                                         .data = &screen,
                                                         .empty_ms = empty_ms});
   if (!screen.server)

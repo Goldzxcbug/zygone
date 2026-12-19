@@ -166,8 +166,9 @@ S10 5G with XFCE at 75, 100 and 150, taps included.
 
 ## From inside the guest
 
-The four settings above can also be set from a terminal in the desktop, with no root and no `adb`. Write one
-line into the pipe `/run/zygone/control`:
+The four settings above are also in [Zygone's menu](INPUT.md#zygones-menu), behind the handle on the left
+edge of the screen. From a terminal in the desktop, with no root and no `adb`, write one line into the pipe
+`/run/zygone/control`:
 
 ```
 echo "touchpad on" > /run/zygone/control       # or off

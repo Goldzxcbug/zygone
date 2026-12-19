@@ -14,6 +14,26 @@ made for fingers, such as Plasma Mobile or Phosh, needs nothing more.
 Plain touch has no mouse buttons. A desktop made for a mouse has buttons too small for a finger, and XFCE
 opens no menu for a finger that is held on its desktop. For that there is touchpad mode.
 
+## Zygone's menu
+
+A small grey handle sits on the left edge of the screen, halfway down. Tap it and Zygone's menu covers the
+desktop:
+
+| Button | Does |
+|---|---|
+| Turn left, Turn right | Turns the picture a quarter, as [`zygone rotate`](USAGE.md#rotate) does |
+| Larger, Smaller | Shows it 25 percent larger or smaller, as [`zygone scale`](USAGE.md#scale) does |
+| Touchpad | Touchpad mode on or off, below |
+| Mouse faster, Mouse slower | The [mouse's speed](#the-mouses-speed), a quarter faster or slower |
+| Back to Android | Leaves at once, as Volume Down does |
+| Close | Back to the desktop. So does a tap beside the buttons |
+
+Each choice is kept, as the commands keep theirs. The menu turns with the picture and stays open, so the next
+turn is one more tap.
+
+The handle and the menu are Zygone's, not the desktop's: a finger on them never reaches the desktop. So they
+work even when a desktop has turned or scaled itself and its own touch no longer lands where it should.
+
 ## The touchscreen as a touchpad
 
 On the phone, as root:

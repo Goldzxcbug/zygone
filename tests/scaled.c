@@ -13,6 +13,7 @@
  * as a desktop on wlroots does. With viewport [dmabuf] it is stretched and
  * cropped by wp_viewporter, as a nested KWin and Xwayland ask. With pixel it
  * is one pixel of one colour, stretched, with a see-through one on it. */
+#include "../src/server/menu.h"
 #include "../src/server/ring.h"
 
 #include <fcntl.h>
@@ -390,6 +391,12 @@ static void ask_when(struct wl_surface *surface) {
       wp_presentation_feedback(presentation, surface), &when_listener, NULL);
 }
 
+/* One finger down and up at x, y on the touchscreen, which is the glass. */
+static void tap_at(const char *path, int x, int y) {
+  finger_at(path, 0, x, y, true);
+  finger_at(path, 0, -1, 0, true);
+}
+
 static const uint8_t *panel_open(const char *path, int width, int height) {
   const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;
   const int image = open(path, O_RDONLY | O_CLOEXEC);
@@ -426,8 +433,9 @@ int main(int argc, char **argv) {
              viewport = argc > 7 && !strcmp(argv[7], "viewport"),
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              liar = argc > 7 && !strcmp(argv[7], "liar"),
+             menu = argc > 7 && !strcmp(argv[7], "menu"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
-                          !turning && !viewport && !pixel && !liar,
+                          !turning && !viewport && !pixel && !liar && !menu,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -599,6 +607,45 @@ int main(int argc, char **argv) {
            panel_at(panel, width, 0, 0) == 0xff000000u,
            panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
            1);
+    return failed;
+  }
+
+  if (menu) {
+    /* Zygone's menu: its handle shows, a tap opens it without the window
+     * hearing of it, a button turns the panel, and Close puts the window
+     * back. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    const double u = menu_u(width, height);
+    expect("the handle on the window",
+           panel_at(panel, width, (int)(3 * u), height / 2) != 0xff102030u, 0,
+           1, 0);
+    touch_x = -1;
+    tap_at(argv[3], (int)(5 * u), height / 2);
+    settle(display);
+    expect("the menu over the window", panel_at(panel, width, 5, 5), 0,
+           0xff000000u, 0);
+    tap_at(argv[3], width / 2, (int)menu_row_y(width, height, MENU_TURN_RIGHT));
+    for (int i = 0; i < 30 && told_width != height; i++)
+      settle(display);
+    expect("Turn right: the size told", told_width, told_height, height, width);
+    /* Turned clockwise: the glass's x is the panel's y, from the bottom. */
+    const int turned_w = height, turned_h = width;
+    wl_surface_attach(surface, buffer(turned_w, turned_h, 0xff204060, false), 0,
+                      0);
+    wl_surface_commit(surface);
+    settle(display);
+    const int close_y = (int)menu_row_y(turned_w, turned_h, MENU_CLOSE);
+    tap_at(argv[3], width - close_y, turned_w / 2);
+    settle(display);
+    panel = panel_open(argv[2], turned_w, turned_h);
+    expect("Close: the window again",
+           panel_at(panel, turned_w, turned_w / 2, turned_h / 2), 0,
+           0xff204060u, 0);
+    expect("no touch reached the window", touch_x, 0, -1, 0);
     return failed;
   }
 

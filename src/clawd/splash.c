@@ -73,10 +73,11 @@ static void draw_mask(const struct frame *f, const uint8_t *mask, int width,
     }
 }
 
-/* One line, centred, size pixels to the em, its line box's top at top. Made
- * smaller if it would not fit between the margins. */
-static void text(const struct frame *f, double top, double size,
-                 uint32_t colour, const char *line) {
+/* One line centred on cx and middle, size pixels to the em. Made smaller if it
+ * would be wider than room. */
+static void text_at(const struct frame *f, double cx, double middle,
+                    double size, double room, uint32_t colour,
+                    const char *line) {
   static uint8_t *masks;
   if (!masks) {
     size_t total = 0;
@@ -90,13 +91,12 @@ static void text(const struct frame *f, double top, double size,
   for (const char *c = line; *c; c++)
     advance += glyphs[*c >= ' ' && *c <= '~' ? *c - ' ' : '?' - ' '].advance;
   advance /= 64.0 * TEXT_SIZE; /* in ems */
-  const double room = f->width - 48 * f->u;
   if (advance * size > room)
     size = room / advance;
   const double scale = size / TEXT_SIZE;
-  const double baseline = top + (13 * LINE * f->u - LINE * size) / 2 +
-                          (double)TEXT_ASCENT / TEXT_SIZE * size;
-  double x = (f->width - advance * size) / 2;
+  const double baseline =
+      middle - LINE * size / 2 + (double)TEXT_ASCENT / TEXT_SIZE * size;
+  double x = cx - advance * size / 2;
   for (const char *c = line; *c; c++) {
     const struct glyph *g =
         &glyphs[*c >= ' ' && *c <= '~' ? *c - ' ' : '?' - ' '];
@@ -107,6 +107,14 @@ static void text(const struct frame *f, double top, double size,
               baseline + g->top * scale, scale, colour);
     x += g->advance / 64.0 * scale;
   }
+}
+
+/* One line, centred, size pixels to the em, in a line box 13 tall whose top is
+ * at top. Made smaller if it would not fit between the margins. */
+static void text(const struct frame *f, double top, double size,
+                 uint32_t colour, const char *line) {
+  text_at(f, f->width / 2.0, top + 13 * LINE * f->u / 2, size,
+          f->width - 48 * f->u, colour, line);
 }
 
 void splash_still(uint32_t *pixels, int width, int height, const char *guest) {
@@ -179,4 +187,17 @@ void splash_bar(uint32_t *pixels, int width, int height, double left, int *y,
                : left > 1 ? 1
                           : left),
           thick, FILL);
+}
+
+void splash_text(uint32_t *pixels, int width, int height, double cx,
+                 double middle, double size, double room, uint32_t colour,
+                 const char *line) {
+  const struct frame f = frame(pixels, width, height);
+  text_at(&f, cx, middle, size, room, colour, line);
+}
+
+void splash_pill(uint32_t *pixels, int width, int height, double cx, double cy,
+                 double long_, double thick, uint32_t colour) {
+  const struct frame f = frame(pixels, width, height);
+  capsule(&f, cx, cy, long_, thick, colour);
 }

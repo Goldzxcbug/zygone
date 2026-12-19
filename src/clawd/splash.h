@@ -15,4 +15,14 @@ void splash_still(uint32_t *pixels, int width, int height, const char *guest);
 void splash_bar(uint32_t *pixels, int width, int height, double left, int *y,
                 int *lines);
 
+/* For Zygone's menu, in the same font and shapes. */
+/* One line centred on cx and middle, size pixels to the em, made smaller if it
+ * would be wider than room. */
+void splash_text(uint32_t *pixels, int width, int height, double cx,
+                 double middle, double size, double room, uint32_t colour,
+                 const char *line);
+/* A bar with round ends, long_ wide and thick tall, centred on cx and cy. */
+void splash_pill(uint32_t *pixels, int width, int height, double cx, double cy,
+                 double long_, double thick, uint32_t colour);
+
 #endif

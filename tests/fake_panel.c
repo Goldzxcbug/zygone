@@ -94,13 +94,60 @@ static void setting(void *data, int kind, int value) {
     view(panel, panel->turn, value);
 }
 
+/* MENU: Zygone's menu layer, laid over the picture as SurfaceFlinger would. */
+static uint32_t *menu_image;
+static int menu_width, menu_height, menu_x, menu_y;
+
+static void lay_menu(const struct panel *panel) {
+  const int stride = panel->width + PAD;
+  for (int row = 0; row < menu_height; row++)
+    for (int i = 0; i < menu_width; i++) {
+      const int x = menu_x + i, y = menu_y + row;
+      if (x < 0 || y < 0 || x >= panel->width || y >= panel->height)
+        continue;
+      const uint32_t over = menu_image[row * menu_width + i], a = over >> 24;
+      uint32_t *under = &pixels[y * stride + x], out = 0;
+      for (int shift = 0; shift < 32; shift += 8) /* premultiplied */
+        out |= ((over >> shift & 0xff) +
+                (*under >> shift & 0xff) * (255 - a) / 255)
+               << shift;
+      *under = out;
+    }
+}
+
+static void menu(struct panel *panel, const uint32_t *image, int width,
+                 int height, int x, int y) {
+  if (image || !width) {
+    free(menu_image);
+    menu_image = NULL;
+    menu_width = menu_height = 0;
+  }
+  if (image && width) {
+    menu_image = malloc((size_t)width * (size_t)height * 4);
+    memcpy(menu_image, image, (size_t)width * (size_t)height * 4);
+    menu_width = width;
+    menu_height = height;
+  }
+  menu_x = x;
+  menu_y = y;
+  if (posted >= 0)
+    memcpy(pixels, pictures[posted], pixels_size);
+  lay_menu(panel);
+}
+
+static void leave(void *data) {
+  (void)data;
+  puts("leave");
+  fflush(stdout);
+}
+
 static void post(struct panel *panel) {
-  (void)panel;
   memcpy(pixels, pictures[drawn], pixels_size);
   if (posted >= 0)
     ring_back(&ring, posted);
   posted = drawn;
   frames++;
+  lay_menu(panel);
 }
 
 struct shown {
@@ -215,6 +262,8 @@ int main(int argc, char **argv) {
       .post = post,
       .vsync = vsync,
       .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
+  if (getenv("MENU"))
+    panel.menu = menu;
   /* WIDTH and HEIGHT are the glass's; the guest sees them turned and zoomed. */
   panel_view(&panel, getenv("TURN") ? atoi(getenv("TURN")) : 0,
              getenv("ZOOM") ? atoi(getenv("ZOOM")) : 100);
@@ -231,10 +280,10 @@ int main(int argc, char **argv) {
   /* Room for either way round when the panel will turn, and for the smallest
    * zoom when a pipe may ask for it. */
   int most = panel.width > panel.height ? panel.width : panel.height;
-  if (getenv("CONTROL"))
+  if (getenv("CONTROL") || getenv("MENU"))
     most = most * 100 / ZOOM_LEAST;
   const size_t size =
-      getenv("TURN_TO") || getenv("CONTROL")
+      getenv("TURN_TO") || getenv("CONTROL") || getenv("MENU")
           ? (size_t)(most + PAD) * (size_t)most * 4
           : (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
   pixels_size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
@@ -261,6 +310,7 @@ int main(int argc, char **argv) {
   server = server_create(fd, &panel,
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
+                                                 .leave = leave,
                                                  .data = &panel,
                                                  .empty_ms = 2000});
   if (!server)
