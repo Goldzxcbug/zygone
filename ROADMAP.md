@@ -41,8 +41,8 @@ it on the panel**.
 - [x] Phosh 0.46, phoc on wlroots 0.18, on the M14. cage, labwc and sway come up at the panel's size.
 - [x] What stock clients needed so far: a pointer, whole scales, `wp_presentation`, the size told a second
       time, and no more than three of their buffers out
-- [ ] `wp_viewporter`. Xwayland 24.1.6 asks for it before it accepts `-fullscreen`, and fills the screen
-      without it, with a warning.
+- [x] `wp_viewporter`. Xwayland asks for it before it accepts `-fullscreen`, and a nested KWin 6.5 before it
+      starts. Tested on this machine, not on a phone yet.
 - [ ] A clipboard
 - [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,
       one desktop on the S10, and one from a plain chroot

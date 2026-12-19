@@ -235,6 +235,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   output_init(server);
   dmabuf_init(server);
   presentation_init(server);
+  viewporter_init(server);
   direct_init(server);
   return server;
 }

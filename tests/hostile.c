@@ -11,6 +11,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <viewporter-client-protocol.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
 
@@ -20,6 +21,7 @@ static struct wl_shm *shm;
 static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
+static struct wp_viewporter *viewporter;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -39,6 +41,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
+  else if (!strcmp(interface, wp_viewporter_interface.name))
+    viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -402,11 +406,145 @@ static void far(struct wl_display *display) {
     fail("a far away popup ended the client");
 }
 
+/* A window of 64x64, not committed yet, with a viewport. */
+static struct wp_viewport *viewed(struct wl_display *display,
+                                  struct wl_surface **surface) {
+  window(display, surface);
+  const int fd = memfd_create("viewed", 0);
+  if (fd >= 0 && ftruncate(fd, 64 * 64 * 4) == 0)
+    wl_surface_attach(*surface, buffer(fd, 64, 64), 0, 0);
+  return wp_viewporter_get_viewport(viewporter, *surface);
+}
+
+static void source(struct wl_display *display, double x, double y, double w,
+                   double h, const char *what) {
+  struct wl_surface *surface;
+  wp_viewport_set_source(viewed(display, &surface), wl_fixed_from_double(x),
+                         wl_fixed_from_double(y), wl_fixed_from_double(w),
+                         wl_fixed_from_double(h));
+  wl_surface_commit(surface);
+  refused(display, what);
+}
+static void minus_source(struct wl_display *display) {
+  source(display, -2, 0, 10, 10, "a source at -2");
+}
+static void empty_source(struct wl_display *display) {
+  source(display, 0, 0, 0, 10, "a source 0 wide");
+}
+static void half_unset(struct wl_display *display) {
+  source(display, -1, -1, -1, 10, "a source unset in part");
+}
+static void half_pixels(struct wl_display *display) {
+  source(display, 0, 0, 10.5, 10, "a source of half pixels, no destination");
+}
+static void far_source(struct wl_display *display) {
+  source(display, 8388607, 8388607, 8388607, 8388607, "a source far outside");
+}
+
+static void destination(struct wl_display *display, int width, int height,
+                        const char *what) {
+  struct wl_surface *surface;
+  wp_viewport_set_destination(viewed(display, &surface), width, height);
+  wl_surface_commit(surface);
+  refused(display, what);
+}
+static void empty_dest(struct wl_display *display) {
+  destination(display, 0, 10, "a destination 0 wide");
+}
+static void minus_dest(struct wl_display *display) {
+  destination(display, -1, 10, "a destination unset in part");
+}
+
+/* A scale so large that the buffer has no whole unit left. */
+static void huge_scale(struct wl_display *display) {
+  struct wl_surface *surface;
+  wp_viewport_set_source(viewed(display, &surface), 0, 0, wl_fixed_from_int(1),
+                         wl_fixed_from_int(1));
+  wl_surface_set_buffer_scale(surface, 2147483647);
+  wl_surface_commit(surface);
+  refused(display, "a source outside a buffer at a huge scale");
+}
+
+/* Within the buffer at first, then a smaller buffer comes through a synced
+ * subsurface: the cached commit has to be checked against that one. */
+static void cached_out(struct wl_display *display) {
+  struct wl_surface *parent, *child = wl_compositor_create_surface(compositor);
+  window(display, &parent);
+  wl_subcompositor_get_subsurface(subcompositor, child, parent);
+  const int fd = memfd_create("cached", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct wp_viewport *view = wp_viewporter_get_viewport(viewporter, child);
+  wl_surface_attach(child, buffer(fd, 64, 64), 0, 0);
+  wp_viewport_set_source(view, 0, 0, wl_fixed_from_int(64),
+                         wl_fixed_from_int(64));
+  wl_surface_commit(child);
+  wl_surface_attach(child, buffer(fd, 8, 8), 0, 0);
+  wl_surface_commit(child);
+  refused(display, "a cached buffer smaller than the source");
+}
+
+static void two_views(struct wl_display *display) {
+  struct wl_surface *surface;
+  viewed(display, &surface);
+  wp_viewporter_get_viewport(viewporter, surface);
+  refused(display, "a second viewport");
+}
+
+/* Its surface is gone. Destroying it is fine, using it is not. */
+static void orphan(struct wl_display *display) {
+  struct wl_surface *surface;
+  struct wp_viewport *view = viewed(display, &surface);
+  wl_surface_destroy(surface);
+  wp_viewport_destroy(view);
+  if (wl_display_roundtrip(display) < 0)
+    fail("an orphaned viewport could not be destroyed");
+  view = viewed(display, &surface);
+  wl_surface_destroy(surface);
+  wp_viewport_set_destination(view, 10, 10);
+  refused(display, "an orphaned viewport was used");
+}
+
+/* The largest of everything that is allowed, on a window and on a cursor at a
+ * huge scale, while the mouse moves. */
+static void stretched(struct wl_display *display) {
+  struct wl_surface *surface;
+  struct wp_viewport *view = viewed(display, &surface);
+  wp_viewport_set_source(view, wl_fixed_from_double(63.99609375), 0, 1, 1);
+  wp_viewport_set_destination(view, 2147483647, 2147483647);
+  wl_surface_commit(surface);
+  struct wl_surface *cursor = wl_compositor_create_surface(compositor);
+  const int fd = memfd_create("stretched", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(cursor, buffer(fd, 64, 64), 0, 0);
+  wl_surface_set_buffer_scale(cursor, 2147483647);
+  wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, cursor),
+                              2147483647, 2147483647);
+  wl_surface_commit(cursor);
+  struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+  for (int i = 0; i < 20; i++) {
+    if (wl_display_roundtrip(display) < 0) {
+      fail("allowed sizes ended the client");
+      return;
+    }
+    wl_pointer_set_cursor(pointer, 0, cursor, i, -i);
+    wp_viewport_set_destination(view, 2147483647 - i, 2147483647);
+    wl_surface_damage(surface, 0, 0, 2147483647, 2147483647);
+    wl_surface_commit(surface);
+    usleep(10000);
+  }
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      far,     narrow, roles,    joined, joined_popups, shrink,        numbers,
-      nested,  popups, cursors,  posing, asking,        tall,          wide,
-      shifted, huge,   negative, planes, formats,       nothing_added, pulled};
+      far,        narrow,       roles,        joined,     joined_popups,
+      shrink,     numbers,      nested,       popups,     cursors,
+      posing,     asking,       tall,         wide,       shifted,
+      huge,       negative,     planes,       formats,    nothing_added,
+      pulled,     minus_source, empty_source, half_unset, half_pixels,
+      far_source, empty_dest,   minus_dest,   huge_scale, cached_out,
+      two_views,  orphan,       stretched};
   if (argc != 2)
     return 2;
   for (size_t i = 0; i < sizeof(attacks) / sizeof(attacks[0]); i++) {
@@ -418,7 +556,7 @@ int main(int argc, char **argv) {
     compositor = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base || !dmabuf)
+        !shm || !base || !dmabuf || !viewporter)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);

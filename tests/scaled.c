@@ -10,7 +10,8 @@
  * With four it is a desktop on wlroots: it draws when it is told to, into one
  * of four, and has no fifth. With pad the server was started with TOUCHPAD, and
  * the fingers are a laptop's. With small it comes at a size of its own first,
- * as a desktop on wlroots does. */
+ * as a desktop on wlroots does. With viewport [dmabuf] it is stretched and
+ * cropped by wp_viewporter, as a nested KWin and Xwayland ask. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
@@ -24,6 +25,7 @@
 #include <sys/mman.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
+#include <viewporter-client-protocol.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
 
@@ -37,6 +39,7 @@ static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_presentation *presentation;
+static struct wp_viewporter *viewporter;
 static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height, told_times;
@@ -61,6 +64,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wp_presentation_interface.name))
     presentation =
         wl_registry_bind(registry, name, &wp_presentation_interface, 1);
+  else if (!strcmp(interface, wp_viewporter_interface.name))
+    viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -377,6 +382,22 @@ static void ask_when(struct wl_surface *surface) {
       wp_presentation_feedback(presentation, surface), &when_listener, NULL);
 }
 
+static const uint8_t *panel_open(const char *path, int width, int height) {
+  const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;
+  const int image = open(path, O_RDONLY | O_CLOEXEC);
+  const uint8_t *panel = mmap(NULL, bytes, PROT_READ, MAP_SHARED, image, 0);
+  if (panel == MAP_FAILED) {
+    perror(path);
+    exit(1);
+  }
+  return panel;
+}
+
+static uint32_t panel_at(const uint8_t *panel, int width, int x, int y) {
+  const uint8_t *p = panel + ((size_t)y * (size_t)(width + PAD) + x) * 4;
+  return 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
+}
+
 static int failed;
 static void expect(const char *what, double got_x, double got_y, double x,
                    double y) {
@@ -394,8 +415,9 @@ int main(int argc, char **argv) {
              late = argc > 7 && !strcmp(argv[7], "late"),
              turned = argc > 8 && !strcmp(argv[7], "turned"),
              turning = argc > 7 && !strcmp(argv[7], "turning"),
-             gpu_memory =
-                 argc > 7 && !pad && !small && !late && !turned && !turning,
+             viewport = argc > 7 && !strcmp(argv[7], "viewport"),
+             gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
+                          !turning && !viewport,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -508,6 +530,65 @@ int main(int argc, char **argv) {
     wl_surface_commit(surface);
     settle(display);
     expect("and not again when it has that size", told_times - before, 0, 1, 0);
+    return failed;
+  }
+
+  if (viewport) {
+    if (!viewporter) {
+      fprintf(stderr, "no wp_viewporter\n");
+      return 1;
+    }
+    const bool gpu = argc > 8 && !strcmp(argv[8], "dmabuf");
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    struct wp_viewport *view = wp_viewporter_get_viewport(viewporter, surface);
+    if (gpu) {
+      /* A destination that changes nothing: still shown without a copy. */
+      wl_surface_attach(surface, buffer(width, height, 0, true), 0, 0);
+      wp_viewport_set_destination(view, width, height);
+      wl_surface_commit(surface);
+      settle(display);
+    }
+    /* A quarter of the pixels, stretched over the panel. */
+    wl_surface_attach(surface, buffer(width / 2, height / 2, 0, gpu), 0, 0);
+    wp_viewport_set_destination(view, width, height);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    int wrong = 0;
+    for (int y = 0; y < height; y++)
+      for (int x = 0; x < width; x++)
+        wrong += panel_at(panel, width, x, y) != pattern(x / 2, y / 2);
+    expect("wrong pixels, stretched", wrong, 0, 0, 0);
+    const struct input_event at[] = {
+        {.type = EV_ABS, .code = ABS_MT_SLOT, .value = 0},
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 1},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 401},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = 601},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(argv[3], at, sizeof(at));
+    settle(display);
+    expect("a finger on a stretched window", touch_x, touch_y, 401, 601);
+    /* The middle quarter of those. No damage: the new source is enough. */
+    wp_viewport_set_source(
+        view, wl_fixed_from_int(width / 4), wl_fixed_from_int(height / 4),
+        wl_fixed_from_int(width / 4), wl_fixed_from_int(height / 4));
+    wl_surface_commit(surface);
+    settle(display);
+    wrong = 0;
+    for (int y = 0; y < height; y++)
+      for (int x = 0; x < width; x++)
+        wrong += panel_at(panel, width, x, y) !=
+                 pattern(width / 4 + x / 4, height / 4 + y / 4);
+    expect("wrong pixels, cropped", wrong, 0, 0, 0);
+    /* Without it the window has its buffer's size, in the middle. */
+    wp_viewport_destroy(view);
+    wl_surface_commit(surface);
+    settle(display);
+    expect("the viewport gone: black around, the buffer in the middle",
+           panel_at(panel, width, 0, 0) == 0xff000000u,
+           panel_at(panel, width, width / 4, height / 4) == pattern(0, 0), 1,
+           1);
     return failed;
   }
 
@@ -678,21 +759,14 @@ int main(int argc, char **argv) {
     return failed;
   }
 
-  const size_t bytes = (size_t)(width + PAD) * (size_t)height * 4;
-  const int image = open(argv[2], O_RDONLY | O_CLOEXEC);
-  const uint8_t *panel = mmap(NULL, bytes, PROT_READ, MAP_SHARED, image, 0);
-  if (panel == MAP_FAILED) {
-    perror(argv[2]);
-    return 1;
-  }
+  const uint8_t *panel = panel_open(argv[2], width, height);
   int wrong = 0;
   for (int y = 0; y < height; y++)
     for (int x = 0; x < width; x++) {
-      const uint8_t *p = panel + ((size_t)y * (size_t)(width + PAD) + x) * 4;
-      const uint32_t got = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
       const bool in_child =
           !direct && x >= 200 && x < 220 && y >= 200 && y < 220;
-      wrong += got != (in_child ? 0xff123456 : pattern(x, y));
+      wrong += panel_at(panel, width, x, y) !=
+               (in_child ? 0xff123456 : pattern(x, y));
     }
   if (wrong) {
     fprintf(stderr, "%d wrong pixels\n", wrong);
@@ -729,13 +803,8 @@ int main(int argc, char **argv) {
     settle(display);
     const int at_x = width / 2 + 150, at_y = height / 2 + 75;
     uint32_t got[2];
-    for (int i = 0; i < 2; i++) {
-      const uint8_t *p =
-          panel + ((size_t)(at_y + 5 + 10 * i) * (size_t)(width + PAD) +
-                   (size_t)(at_x + 5 + 10 * i)) *
-                      4;
-      got[i] = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
-    }
+    for (int i = 0; i < 2; i++)
+      got[i] = panel_at(panel, width, at_x + 5 + 10 * i, at_y + 5 + 10 * i);
     expect("a cursor of 10 pixels is 10 on the panel", got[0] == colour,
            got[1] == colour, 1, 0);
   }

@@ -34,8 +34,11 @@ An X11 desktop needs Xwayland in between. Xwayland is the X server that draws in
 Zygone's own tests start a stock one like this, and X11 programs then use display `:1`:
 
 ```
-Xwayland :1 -fullscreen -shm
+Xwayland :1 -shm
 ```
+
+It is told the panel's size and takes it. With `-fullscreen` Xwayland keeps a screen of 640x480 instead, or
+the size given with `-geometry`, and the panel shows it stretched.
 
 These are the commands that started each desktop in the Debian 13 container on the Galaxy M14, as root, each
 from a systemd unit with `WAYLAND_DISPLAY=/run/zygone/wayland-0` and `XDG_RUNTIME_DIR=/run/user/0` (a folder
@@ -55,8 +58,9 @@ WLR_BACKENDS=wayland dbus-run-session phoc -S -C phoc.ini -E start-phosh    # Ph
 
 Ran on the Galaxy A16, S10 and M14, with a stock Xwayland.
 
-- **Xwayland 24.1.6 prints** `missing viewport support in the compositor, ignoring fullscreen`. It still
-  fills the screen.
+- **The `-fullscreen` above was ignored then.** Xwayland 24.1.6 printed
+  `missing viewport support in the compositor, ignoring fullscreen`, because Zygone had no `wp_viewporter`.
+  Now that it has, leave `-fullscreen` out, or the screen is 640x480.
 - **XFCE can keep a wrong size.** It saved 1280x960, the size Xwayland has for a moment at its start, as
   its display setting, and used it from then on. Delete
   `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml`.

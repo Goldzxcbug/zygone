@@ -15,8 +15,9 @@ static bool covers(const struct server *server, const struct placed *top) {
   const struct surface *surface = top->surface;
   const int right = top->x + to_panel(surface_width(surface), top->scale),
             bottom = top->y + to_panel(surface_height(surface), top->scale);
-  return surface->current.scale == top->scale && top->x >= 0 && top->y >= 0 &&
-         right <= server->panel->width && bottom <= server->panel->height &&
+  return surface->current.scale == top->scale && !surface_viewed(surface) &&
+         top->x >= 0 && top->y >= 0 && right <= server->panel->width &&
+         bottom <= server->panel->height &&
          top->x + server->panel->width - right < MAX_SCALE &&
          top->y + server->panel->height - bottom < MAX_SCALE;
 }

@@ -17,6 +17,7 @@ check() { # NAME COMMAND...
     local name=$1; shift
     if "$@" >"$T/out" 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; sed 's/^/      /' "$T/out" "$T/log"; FAILED=1; fi
 }
+not_in() { ! grep -i "$2" "$1"; } # FILE TEXT
 ended() { timeout 5 tail --pid=$SERVER -f /dev/null && wait $SERVER; }
 frames() { # LEAST MOST: how many the panel got in all
     local n; n=$(sed -n 's/^frames \([0-9]*\),.*/\1/p' "$T/log"); echo "frames: ${n:-none}"
@@ -67,6 +68,9 @@ check "the server ends after it" ended
 server
 check "a window that comes at its own size is told the panel's again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H small
 check "the server ends after it" ended
+server
+check "a viewport: stretched, cropped, touched, and gone again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H viewport
+check "the server ends after it" ended
 for view in "0 100" "90 100" "180 100" "270 100" "0 150" "90 75"; do
     set -- $view
     TURN=$1 ZOOM=$2 server
@@ -102,21 +106,29 @@ if [ -w /dev/udmabuf ]; then
     DIRECT=1 server
     check "something on top: back to copying" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
     check "the server ends after that" ended
+    DIRECT=1 server
+    check "a viewport on a dma-buf: copied unless it changes nothing" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H viewport dmabuf
+    check "the server ends after it" ended
+    check "the one that changed nothing went without a copy" grep -q "without a copy [1-9]" "$T/log"
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi
 
 if command -v Xwayland >/dev/null; then
     DEVICE=1 TOP=96 SPEED=50; export TOP SPEED
-    server
-    for n in $(seq 70 99); do [ -e /tmp/.X11-unix/X$n ] || break; done
-    WAYLAND_DISPLAY=$T/socket Xwayland :$n -fullscreen -shm >"$T/xwayland" 2>&1 & XWAYLAND=$!
-    for _ in $(seq 50); do [ -S /tmp/.X11-unix/X$n ] && break; sleep 0.1; done
-    sleep 0.5
-    check "stock Xwayland: picture, touch below a notch, keyboard, mouse" python3 tests/test_x11.py :$n "$T/image" "$T/touch" $W $H "$T/device" $TOP
-    [ $FAILED = 0 ] || sed 's/^/      /' "$T/xwayland"
-    kill $XWAYLAND
-    check "the server ends after Xwayland" ended
+    # A window told the panel's size, and a fixed size shown through a viewport.
+    for options in "-shm" "-fullscreen -geometry ${W}x$H -shm"; do
+        server
+        for n in $(seq 70 99); do [ -e /tmp/.X11-unix/X$n ] || break; done
+        WAYLAND_DISPLAY=$T/socket Xwayland :$n $options >"$T/xwayland" 2>&1 & XWAYLAND=$!
+        for _ in $(seq 50); do [ -S /tmp/.X11-unix/X$n ] && break; sleep 0.1; done
+        sleep 0.5
+        check "stock Xwayland $options: picture, touch below a notch, keyboard, mouse" python3 tests/test_x11.py :$n "$T/image" "$T/touch" $W $H "$T/device" $TOP
+        check "and it said nothing about viewports" not_in "$T/xwayland" viewport
+        [ $FAILED = 0 ] || sed 's/^/      /' "$T/xwayland"
+        kill $XWAYLAND
+        check "the server ends after Xwayland" ended
+    done
 else
     echo "skip  Xwayland is not installed"
 fi

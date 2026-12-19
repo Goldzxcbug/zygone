@@ -122,10 +122,19 @@ struct region {
   struct wl_array ops; /* struct region_op */
 };
 
+/* What wp_viewport asked for: a part of the buffer, in surface units and
+ * 256ths of them, shown at another size. Each is -1 when not set. */
+struct view {
+  wl_fixed_t x, y, width, height;
+  int to_width, to_height;
+};
+#define NO_VIEW ((struct view){-256, -256, -256, -256, -1, -1})
+
 struct surface_state {
   bool attached; /* buffer was set, maybe to NULL */
   struct buffer *buffer;
   int scale;
+  struct view view;
   struct rect damage; /* in surface coordinates */
   struct wl_list callbacks;
   struct wl_list feedbacks; /* wp_presentation_feedback, for this content */
@@ -145,6 +154,7 @@ struct surface {
   struct wl_list above, below; /* struct subsurface.link, bottom first */
   int height; /* levels of surfaces in it, at most. It only grows. */
   struct wl_signal destroyed;
+  struct wl_resource *viewport; /* or NULL */
 };
 
 struct subsurface {
@@ -185,6 +195,12 @@ static inline int to_panel(int units, int scale) {
   return (units < -far ? -far : units > far ? far : units) * scale;
 }
 
+/* The cursor is placed at its own scale. A viewport can make it a million units
+ * wide, so its scale has a window's limit, or to_panel() would overflow. */
+static inline int cursor_scale(const struct surface *cursor) {
+  return cursor->current.scale < MAX_SCALE ? cursor->current.scale : MAX_SCALE;
+}
+
 static inline bool rect_empty(struct rect r) {
   return r.x1 >= r.x2 || r.y1 >= r.y2;
 }
@@ -202,6 +218,8 @@ void server_mapped_changed(struct server *server);
 void compositor_init(struct server *server);
 int surface_width(const struct surface *surface);
 int surface_height(const struct surface *surface);
+/* Its viewport crops or stretches it. */
+bool surface_viewed(const struct surface *surface);
 bool surface_takes_input(const struct surface *surface, double x, double y);
 /* Everything visible, bottom first. After the windows comes the cursor. The
  * array is valid until the next call. */
@@ -251,6 +269,11 @@ void feedbacks_presented(struct server *server, struct wl_list *feedbacks,
 void feedbacks_discarded(struct wl_list *feedbacks);
 /* Answers those of every surface that is on the panel now. */
 void scene_presented(struct server *server, bool zero_copy);
+
+/* viewporter.c */
+void viewporter_init(struct server *server);
+/* At a commit, with the buffer it will show. False when it ended the client. */
+bool viewport_check(const struct surface *surface, const struct buffer *buffer);
 
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,

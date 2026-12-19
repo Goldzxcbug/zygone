@@ -3,6 +3,7 @@
 #include "internal.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 /* Regions */
@@ -156,7 +157,8 @@ void buffer_drop(struct buffer *buffer) {
 /* Surface state */
 
 static void state_init(struct surface_state *state) {
-  *state = (struct surface_state){.scale = 1, .input_everywhere = true};
+  *state = (struct surface_state){
+      .scale = 1, .view = NO_VIEW, .input_everywhere = true};
   wl_list_init(&state->callbacks);
   wl_list_init(&state->feedbacks);
   wl_array_init(&state->input.ops);
@@ -188,6 +190,7 @@ static void state_merge(struct surface_state *to, struct surface_state *from) {
     from->attached = false;
   }
   to->scale = from->scale;
+  to->view = from->view;
   to->damage = rect_union(to->damage, from->damage);
   from->damage = (struct rect){0};
   wl_list_insert_list(to->callbacks.prev, &from->callbacks);
@@ -200,16 +203,38 @@ static void state_merge(struct surface_state *to, struct surface_state *from) {
   }
 }
 
+/* The viewport's destination, else its source, else the buffer's. */
 int surface_width(const struct surface *surface) {
-  return surface->current.buffer
-             ? surface->current.buffer->width / surface->current.scale
-             : 0;
+  const struct surface_state *s = &surface->current;
+  return !s->buffer             ? 0
+         : s->view.to_width > 0 ? s->view.to_width
+         : s->view.width > 0    ? wl_fixed_to_int(s->view.width)
+                                : s->buffer->width / s->scale;
 }
 
 int surface_height(const struct surface *surface) {
-  return surface->current.buffer
-             ? surface->current.buffer->height / surface->current.scale
-             : 0;
+  const struct surface_state *s = &surface->current;
+  return !s->buffer              ? 0
+         : s->view.to_height > 0 ? s->view.to_height
+         : s->view.height > 0    ? wl_fixed_to_int(s->view.height)
+                                 : s->buffer->height / s->scale;
+}
+
+bool surface_viewed(const struct surface *surface) {
+  const struct surface_state *s = &surface->current;
+  const struct view *v = &s->view;
+  if (!s->buffer)
+    return false;
+  const bool whole =
+      v->width < 0 ||
+      (v->x == 0 && v->y == 0 &&
+       (int64_t)v->width * s->scale == (int64_t)s->buffer->width * 256 &&
+       (int64_t)v->height * s->scale == (int64_t)s->buffer->height * 256);
+  const bool same_size =
+      v->to_width < 0 ||
+      ((int64_t)v->to_width * s->scale == s->buffer->width &&
+       (int64_t)v->to_height * s->scale == s->buffer->height);
+  return !whole || !same_size;
 }
 
 bool surface_takes_input(const struct surface *surface, double x, double y) {
@@ -248,6 +273,7 @@ static void apply(struct surface *surface, struct surface_state *state) {
   struct server *server = surface->server;
   const int width = surface_width(surface), height = surface_height(surface);
   const int scale = surface->current.scale;
+  const struct view view = surface->current.view;
   surface->current.damage = (struct rect){0};
   state_merge(&surface->current, state);
   apply_children(&surface->below);
@@ -264,13 +290,18 @@ static void apply(struct surface *surface, struct surface_state *state) {
   wl_list_insert_list(server->callbacks.prev, &surface->current.callbacks);
   wl_list_init(&surface->current.callbacks);
   if (surface_width(surface) != width || surface_height(surface) != height ||
-      surface->current.scale != scale) {
+      surface->current.scale != scale ||
+      memcmp(&surface->current.view, &view, sizeof(view))) {
     server_damage_all(server);
   } else if (!rect_empty(surface->current.damage)) {
     int count;
     const struct placed *placed = scene(server, &count, NULL);
-    const struct rect d = rect_intersect(surface->current.damage,
-                                         (struct rect){0, 0, width, height});
+    const struct rect whole = {0, 0, width, height};
+    /* shortcut: damage is not turned through the viewport, all of it is
+     * drawn again. Turn it if a client that crops shows the cost. */
+    const struct rect d = surface_viewed(surface)
+                              ? whole
+                              : rect_intersect(surface->current.damage, whole);
     for (int i = 0; i < count; i++)
       if (placed[i].surface == surface && !rect_empty(d))
         server_damage(
@@ -363,6 +394,13 @@ static void surface_commit(struct wl_client *client,
                            struct wl_resource *resource) {
   (void)client;
   struct surface *surface = wl_resource_get_user_data(resource);
+  const struct buffer *buffer =
+      surface->pending.attached ? surface->pending.buffer
+      : surface->sub && surface->sub->has_cached && surface->cached.attached
+          ? surface->cached.buffer
+          : surface->current.buffer;
+  if (!viewport_check(surface, buffer))
+    return;
   if (is_sync(surface)) {
     state_merge(&surface->cached, &surface->pending);
     surface->sub->has_cached = true;
@@ -422,6 +460,8 @@ static const struct wl_surface_interface surface_impl = {
 static void surface_free(struct wl_resource *resource) {
   struct surface *surface = wl_resource_get_user_data(resource);
   wl_signal_emit_mutable(&surface->destroyed, surface);
+  if (surface->viewport)
+    wl_resource_set_user_data(surface->viewport, NULL);
   if (surface->xdg)
     xdg_surface_gone(surface->xdg);
   if (surface->sub) {
@@ -689,7 +729,7 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
   /* At its own scale, not the window's: one of its pixels for one of the
    * panel's. A nested KWin or wlroots draws it for its own scale already. */
   if (pointer->visible && pointer->cursor) {
-    const int scale = pointer->cursor->current.scale;
+    const int scale = cursor_scale(pointer->cursor);
     place(pointer->cursor, (int)pointer->x - to_panel(pointer->hot_x, scale),
           (int)pointer->y - to_panel(pointer->hot_y, scale), scale);
   }

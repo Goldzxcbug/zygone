@@ -59,9 +59,10 @@ whether `zygone` still waits.
 It saved the size Xwayland has for a moment at its start as its display setting, and used it from then on.
 Delete `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml` in the guest.
 
-**Xwayland says `missing viewport support in the compositor, ignoring fullscreen`.**
+**The X11 desktop is 640x480, stretched over the screen.**
 
-Nothing is wrong. Xwayland 24.1.6 still fills the screen.
+Xwayland was started with `-fullscreen`. Leave it out, or give the size with `-geometry`. See
+[Desktops](DESKTOPS.md).
 
 **Phosh takes most of a minute to start.**
 

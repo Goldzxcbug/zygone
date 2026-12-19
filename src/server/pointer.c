@@ -17,7 +17,7 @@ static void damage_cursor(struct server *server) {
   const struct pointer *pointer = &server->pointer;
   if (!pointer->visible || !pointer->cursor)
     return;
-  const int scale = pointer->cursor->current.scale;
+  const int scale = cursor_scale(pointer->cursor);
   const int x = (int)pointer->x - to_panel(pointer->hot_x, scale),
             y = (int)pointer->y - to_panel(pointer->hot_y, scale);
   server_damage(

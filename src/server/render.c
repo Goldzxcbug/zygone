@@ -48,14 +48,25 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
   struct buffer *buffer = surface->current.buffer;
   /* Pixels of the buffer, for this many of the panel */
   const int64_t from_scale = surface->current.scale, to_scale = placed->scale;
-  const bool opaque = buffer->opaque;
+  const bool opaque = buffer->opaque, viewed = surface_viewed(surface);
+  const int width = to_panel(surface_width(surface), placed->scale),
+            height = to_panel(surface_height(surface), placed->scale);
   const struct rect area = rect_intersect(
-      clip, (struct rect){
-                placed->x, placed->y,
-                placed->x + to_panel(surface_width(surface), placed->scale),
-                placed->y + to_panel(surface_height(surface), placed->scale)});
+      clip, (struct rect){placed->x, placed->y, placed->x + width,
+                          placed->y + height});
   if (rect_empty(area))
     return;
+  /* With a viewport: the part of the buffer it names, stretched over the
+   * surface's place, in 256ths of the buffer's pixels. viewport_check() kept it
+   * inside the buffer. */
+  const struct view *view = &surface->current.view;
+  const bool part = view->width > 0;
+  const int64_t part_x = part ? view->x * from_scale : 0,
+                part_y = part ? view->y * from_scale : 0,
+                part_w = part ? view->width * from_scale
+                              : (int64_t)buffer->width * 256,
+                part_h = part ? view->height * from_scale
+                              : (int64_t)buffer->height * 256;
 
   const uint8_t *source;
   int source_stride;
@@ -79,18 +90,21 @@ static void draw_surface(const struct placed *placed, uint32_t *pixels,
     source_stride = buffer->dmabuf->stride;
   }
   for (int y = area.y1; y < area.y2; y++) {
+    const int64_t row = viewed
+                            ? (part_y + (y - placed->y) * part_h / height) / 256
+                            : (y - placed->y) * from_scale / to_scale;
     const uint32_t *from =
-        (const uint32_t *)(source +
-                           (size_t)((y - placed->y) * from_scale / to_scale) *
-                               (size_t)source_stride);
+        (const uint32_t *)(source + (size_t)row * (size_t)source_stride);
     uint32_t *to = pixels + (size_t)y * (size_t)stride + area.x1;
     const int count = area.x2 - area.x1;
-    if (opaque && from_scale == to_scale) {
+    if (opaque && from_scale == to_scale && !viewed) {
       copy_row(from + (area.x1 - placed->x), to, count);
     } else {
       for (int i = 0; i < count; i++) {
+        const int64_t x = area.x1 - placed->x + i;
         const uint32_t p =
-            to_rgba(from[(area.x1 - placed->x + i) * from_scale / to_scale]);
+            to_rgba(from[viewed ? (part_x + x * part_w / width) / 256
+                                : x * from_scale / to_scale]);
         to[i] = opaque ? p | 0xff000000u : p >> 24 == 255 ? p : over(p, to[i]);
       }
     }
