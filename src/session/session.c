@@ -512,7 +512,9 @@ static int serve(const struct session *session, struct guest_fds *guest,
   sigemptyset(&signals);
   sigaddset(&signals, SIGTERM);
   sigaddset(&signals, SIGINT);
-  sigaddset(&signals, SIGHUP);
+  /* Not SIGHUP: leave_app_groups() keeps it blocked and unread, so a terminal
+   * that hangs up, its app gone in a takeover, ends no visit. Ctrl+C, `zygone
+   * stop` and Volume Down still do. */
   sigaddset(&signals, SIGUSR1);
   sigaddset(&signals, SIGUSR2); /* `zygone show` */
   sigprocmask(SIG_BLOCK, &signals, &blocked);
@@ -638,6 +640,7 @@ static pid_t running_pid(void) {
 }
 
 int session_start(const struct session *session) {
+  leave_app_groups();
   const int lock = take_lock();
   if (lock < 0)
     return 1;

@@ -24,6 +24,28 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 
 `zygone` and the screen process share a socket pair (`src/include/control.h`). When one ends, the other does.
 
+None of them may go with the app that started `zygone`, a terminal on the phone or Droidspaces' app. So
+`start` and `clawd` first call `leave_app_groups()` (`src/core/proc.c`), before they fork anything:
+
+- **SIGHUP is blocked,** and left out of the visit's `signalfd`. A takeover kills the terminal app, its
+  terminal hangs up, and its foreground job would end. Seen on a Pixel 8a. So a closed terminal, or an
+  `adb shell` that drops, no longer ends a visit: Ctrl+C, `zygone stop` and Volume Down do. Blocked, not
+  ignored: what `zygone` starts, the guest it boots among them, gets the usual hang-ups.
+- **`zygone` leaves the app's cgroup,** into `zygone.monitor`, as Droidspaces' monitor does
+  (`ds_cgroup_join_monitors()`). Android kills an app by its group when it is swiped away, stopped or
+  reclaimed, and a root program the app started is in that group. Where the group is, from AOSP's
+  `libprocessgroup`:
+
+  | Android | An app's group |
+  |---|---|
+  | 10, 11 | cgroup v1: `cpuacct` (`/acct`), or `memory` (`/dev/memcg/apps`) |
+  | 12 to 15 | cgroup v2 (`/sys/fs/cgroup/uid_N/pid_M`), and v1 `memory` `apps` on some phones |
+  | 16, 17 | cgroup v2, under `/apps` or `/system` |
+
+  So `zygone` joins `/sys/fs/cgroup/zygone.monitor` where there is a v2 root, and then any hierarchy in
+  `/proc/self/cgroup` whose path still has an app's `uid_N` in it. On the A16 and the A01 a force-stopped
+  app took `zygone` with it before, and not after. No phone with Android 10 or 11 was tried.
+
 ## A visit, step by step
 
 1. `start` enters the guest's namespaces as its root, makes the listening socket there with the guest's own

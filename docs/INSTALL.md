@@ -56,6 +56,8 @@ Zygone is one file, `zygone`. It installs no app, no module and no service.
    ```
 
    The other pages write `zygone` for `/data/local/tmp/zygone`. Every command but `zygone help` needs root.
+   A root shell in a terminal app on the phone does as well: `zygone` leaves the app's groups, so it
+   outlives the app, also when `--takeover` stops it.
 
 3. **Ask whether this phone can do it.** This changes nothing on the phone:
 

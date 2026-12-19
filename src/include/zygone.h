@@ -34,6 +34,9 @@ int receive_fd(int socket);
 int borrow_device(pid_t pid, const char *device);
 bool write_file(const char *path, const void *data, size_t size, mode_t mode);
 void close_from(int first);
+/* Out of the groups Android kills an app by, so zygone does not go with the app
+ * or terminal it was started from. Before anything is forked. */
+void leave_app_groups(void);
 
 void end_child(pid_t pid); /* asks, and after 2 seconds no longer does */
 /* In a child: becomes the system user, with only the first fds open, and runs a

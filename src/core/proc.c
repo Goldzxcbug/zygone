@@ -191,3 +191,88 @@ bool write_file(const char *path, const void *data, size_t size, mode_t mode) {
     close(fd);
   return ok;
 }
+
+/* Into ROOT/zygone.monitor, a group of its own under a cgroup mount. "0" is
+ * the writing process, in v1 and v2 alike. write_file() is no use here: it
+ * unlinks and creates, which a cgroup file refuses. */
+static void join_monitor(const char *root) {
+  char path[256];
+  snprintf(path, sizeof(path), "%s/zygone.monitor", root);
+  mkdir(path, 0755);
+  strncat(path, "/cgroup.procs", sizeof(path) - strlen(path) - 1);
+  const int fd = open(path, O_WRONLY | O_CLOEXEC);
+  if (fd < 0 || write(fd, "0", 1) != 1)
+    fprintf(stderr, "warning: %s: %s\n", path, strerror(errno));
+  if (fd >= 0)
+    close(fd);
+}
+
+/* Where the hierarchy of a /proc/self/cgroup line is mounted: cgroup2 for no
+ * controllers, else the v1 cgroup that has the first of them among its
+ * options, as a whole word: "cpu" is not "cpuset". Whole lines, as an overlay's
+ * options can run to thousands of bytes. */
+static bool mount_of(const char *controllers, char *root, size_t size) {
+  char first[64];
+  snprintf(first, sizeof(first), "%.*s", (int)strcspn(controllers, ","),
+           controllers);
+  FILE *mounts = fopen("/proc/self/mounts", "re");
+  char *line = NULL;
+  size_t room = 0;
+  bool found = false;
+  while (!found && mounts && getline(&line, &room, mounts) > 0) {
+    char *save = NULL;
+    strtok_r(line, " ", &save); /* the device */
+    const char *dir = strtok_r(NULL, " ", &save),
+               *type = strtok_r(NULL, " ", &save);
+    char *options = strtok_r(NULL, " ", &save);
+    if (!dir || !type || !options)
+      continue;
+    if (!first[0]) {
+      found = !strcmp(type, "cgroup2");
+    } else if (!strcmp(type, "cgroup")) {
+      for (char *o = strtok_r(options, ",", &save); o && !found;
+           o = strtok_r(NULL, ",", &save))
+        found = !strcmp(o, first);
+    }
+    if (found)
+      snprintf(root, size, "%s", dir);
+  }
+  free(line);
+  if (mounts)
+    fclose(mounts);
+  return found;
+}
+
+void leave_app_groups(void) {
+  /* A terminal app that goes, in a takeover for one, hangs up its terminal.
+   * Blocked, not ignored: an ignored signal stays so across exec, and would be
+   * in the guest that zygone boots too. run() and exec_java() clear the mask
+   * for what they start; the visit's signalfd leaves SIGHUP out. */
+  sigset_t hangup;
+  sigemptyset(&hangup);
+  sigaddset(&hangup, SIGHUP);
+  sigprocmask(SIG_BLOCK, &hangup, NULL);
+  /* As Droidspaces' ds_cgroup_join_monitors(): "it must not sit in the
+   * monitor's cgroup: that may be a terminal's, and go as a whole. LXC has a
+   * monitor cgroup as well." Android kills an app by its group when it is
+   * swiped away, stopped or reclaimed, and a root program the app started is
+   * in that group too. */
+  if (access("/sys/fs/cgroup/cgroup.procs", F_OK) == 0)
+    join_monitor("/sys/fs/cgroup");
+  /* Android 10 and 11 keep an app's group in cgroup v1, cpuacct or memory, and
+   * later ones in memory as well on some phones: every hierarchy where an
+   * app's uid_N still holds us. */
+  FILE *groups = fopen("/proc/self/cgroup", "re");
+  char line[512], root[256];
+  while (groups && fgets(line, sizeof(line), groups)) {
+    char *controllers = strchr(line, ':'),
+         *path = controllers ? strchr(controllers + 1, ':') : NULL;
+    if (!path || !strstr(path, "/uid_"))
+      continue;
+    *path = '\0';
+    if (mount_of(controllers + 1, root, sizeof(root)))
+      join_monitor(root);
+  }
+  if (groups)
+    fclose(groups);
+}
