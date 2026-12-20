@@ -10,7 +10,7 @@ it on the panel**.
 - [x] Tests on a fake panel, with and without sanitizers
 - [x] A setup script for Debian 13, and the build and the tests after it, in a container that had part of
       the packages and the laptop's NDK
-- [ ] The same in a clean Debian 13, which is CI: the workflow is written and has not run on GitHub yet
+- [x] The same in a clean Debian 13, which is CI: every push to GitHub, in `debian:trixie` from a fresh clone
 - [ ] Gate: a fresh clone builds everything with one command, on this laptop and in Debian 13
 
 ## 1. The socket
@@ -79,14 +79,19 @@ it on the panel**.
 - [x] `linux-dmabuf`, shown without a copy where the phone takes it, and else read by the CPU
 - [x] Waits for the guest's GPU, although Adreno's kernel driver gives nobody a fence and nested KWin only flushes
 - [x] Gate: Plasma with stock KWin on the GPU. It names `FD610`, the OpenGL driver for that chip. Turnip is Vulkan.
-- [ ] The same on the Galaxy A16, S10 and A01: which of them take the guest's memory?
+- [x] The same on the Galaxy A16, S10 and A01: which of them take the guest's memory? The A16 does, with a
+      `vgem` module for a render node. The S10's gralloc pads RGB buffers past a dma-buf's end, so it copies.
+      The A01 has no render node, so Zygone offers no `linux-dmabuf` there. See `findings.md`, 18 and 19 Dec.
+- [x] Android 16 builds whose Skia aborts on a BGRA guest buffer: label 0x22 instead, and on MediaTek's Mali
+      gralloc the handle's own requested format. Shown without a copy in Android 16 GSIs on the A16 and the M14
+      (`findings.md`, 20 Dec)
 - [ ] OpenGL programs inside Xwayland, with Xwayland on the GPU
 - [x] Memory that SurfaceFlinger cannot use is copied, not handed to it
 
 ## 5. Version 1.0
 
 - [x] README, usage and troubleshooting pages
-- [ ] Releases from CI
+- [x] Releases from CI: a `v*` tag builds, tests and publishes the release, v1.1.4 the latest
 - [ ] Gate: someone follows the README on a phone with nothing prepared
 
 ## After 1.0

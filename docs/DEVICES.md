@@ -174,6 +174,21 @@ Debian 13 container with no GPU device inside, under XFCE and a stock Xwayland, 
 VirGL's server ran on the Android side and Droidspaces put its socket into the container. Nothing in Zygone was
 different between the two.
 
+## Trying a new phone
+
+Two minutes, with a desktop shown and Android's UI on. Each step found a bug on somebody's phone.
+
+1. Press Power, wait a few seconds, press it again. The desktop is back and takes touches.
+2. In a root shell, `screencap -p /sdcard/zygone.png`. Android stays up, and the picture's colours are the
+   panel's.
+3. Open Zygone's menu from the screen's edge and tap a tab or two.
+4. Back to Android in the menu's More, then `zygone show`. The desktop comes back as it was.
+5. Send `/data/local/zygone/log`. Its line that begins with "the guest's memory" or "this phone" says whether
+   a GPU desktop is shown without a copy on this phone.
+
+If Android's UI restarts or the panel goes black, also send what `logcat -b crash -d` prints and the newest file
+in `/data/tombstones`.
+
 ## Before this repository
 
 The prototype went further on the A16: XFCE with touch and Android's UI stopped, seen.
