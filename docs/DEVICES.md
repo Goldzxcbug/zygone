@@ -4,36 +4,38 @@ What ran on which phone, and what was measured there. Filled in from real runs o
 panel by a person, "pixels" means a checked screenshot. The settings that the desktops needed in the guest
 are on [Desktops](DESKTOPS.md).
 
-| | Galaxy A16 5G | Galaxy A01 | Galaxy S10 | Galaxy M14 |
-|---|---|---|---|---|
-| Model | SM-A166P | SM-A015G | Exynos 9820, custom ROM | SM-M145F, Snapdragon 680 |
-| Android, its vendor part | 15, 13 | 12, 12 | 15, 12 | 15 |
-| Android is | 64-bit | **32-bit** | 64-bit | 64-bit, kernel 5.15 without user namespaces |
-| Kernel display driver | DRM | framebuffer | framebuffer | DRM |
-| Composer service | AIDL composer3 | HIDL 2.1 | HIDL 2.2 | |
-| Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | 1080x2400, 90 Hz |
-| `zygone check` | ok | ok | ok | ok |
-| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps; 57.1 fps on 19 Dec with the menu's handle | pixels, 54.5 fps | |
-| Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | |
-| Clawd, `--takeover` | seen | seen | seen | seen |
-| XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps |
-| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | |
-| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video |
-| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | |
-| OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | |
-| Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz |
-| Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand |
-| Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU, Android's UI on | | | | used by hand |
-| Plasma 6.3.6 on Mali through PanVK and Zink, Android's UI on | used by hand | | used by hand | |
-| Plasma 6.3.6 on Mali, `--takeover` | used by hand, 90 Hz | | | |
-| Zygone's menu: the edge handle (tap, swipe, hold and move), every tab, back to Android | used by hand, turned 90 | | used by hand | pixels, upright and turned |
-| A guest rebooted during `--takeover` comes back after the splash | | | | pixels |
-| XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels |
-| glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | |
-| foot 1.16, a Wayland terminal on its own, in that container | | pixels | | |
-| Without a takeover: volume keys the desktop's, Power through a uinput copy, media volume held at the top and put back on hide | Plasma's volume went 87 to 92 %, seen; Power slept and woke; 6 held at 15, back to 6 | Power through `qpnp_pon`'s copy slept and woke; 0 held at 15, back to 0. Keys in the guest not looked at | | |
-| The menu's More, without a takeover: brightness through Android's display service, and the camera's strip | brightness on Android 15, seen by Ravindu under Plasma. In a takeover with auto-brightness on: the menu's keys and the camera's strip seen by Ravindu; the pipe's 100 and 40 % gave 255 and 14 on `lcd-backlight` | 94 % read from Android's 187; + gave 255, − twice 148 and 87, each also Android's own setting; the camera's 59 lines went to foot and back, seen | | |
-| Sound through PipeWire 1.4.2 (pipe-tunnel, WirePlumber, `pipewire-pulse`) instead of PulseAudio, Plasma without a takeover | a tone from `pw-play` heard; a Volume Down tap moved `phone` from 100 to 95 % with Plasma's popup, seen | | | |
+| | Galaxy A16 5G | Galaxy A01 | Galaxy S10 | Galaxy M14 | POCO F6 |
+|---|---|---|---|---|---|
+| Model | SM-A166P | SM-A015G | Exynos 9820, custom ROM | SM-M145F, Snapdragon 680 | `peridot_in`, Adreno 735 |
+| Android, its vendor part | 15, 13 | 12, 12 | 15, 12 | 15 | 16 (`BP2A`), HyperOS 3.0.2 |
+| Android is | 64-bit | **32-bit** | 64-bit | 64-bit, kernel 5.15 without user namespaces | 64-bit |
+| Kernel display driver | DRM | framebuffer | framebuffer | DRM | |
+| Composer service | AIDL composer3 | HIDL 2.1 | HIDL 2.2 | | |
+| Android draws at | 1080x2340, 90 Hz | 720x1520, 60 Hz | 1080x2280 on a 1440x3040 panel, 60 Hz | 1080x2400, 90 Hz | |
+| `zygone check` | ok | ok | ok | ok | |
+| Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps; 57.1 fps on 19 Dec with the menu's handle | pixels, 54.5 fps | | |
+| Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | | |
+| Clawd, `--takeover` | seen | seen | seen | seen | |
+| XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps | |
+| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | | |
+| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video | |
+| A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | | |
+| OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | | |
+| Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz | |
+| Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand | |
+| Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU, Android's UI on | | | | used by hand | |
+| Plasma 6.3.6 on Mali through PanVK and Zink, Android's UI on | used by hand | | used by hand | | |
+| Plasma 6.3.6 on Mali, `--takeover` | used by hand, 90 Hz | | | | |
+| Zygone's menu: the edge handle (tap, swipe, hold and move), every tab, back to Android | used by hand, turned 90 | | used by hand | pixels, upright and turned | |
+| A guest rebooted during `--takeover` comes back after the splash | | | | pixels | |
+| XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels | |
+| glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | | |
+| foot 1.16, a Wayland terminal on its own, in that container | | pixels | | | |
+| Without a takeover: volume keys the desktop's, Power through a uinput copy, media volume held at the top and put back on hide | Plasma's volume went 87 to 92 %, seen; Power slept and woke; 6 held at 15, back to 6 | Power through `qpnp_pon`'s copy slept and woke; 0 held at 15, back to 0. Keys in the guest not looked at | | | |
+| The menu's More, without a takeover: brightness through Android's display service, and the camera's strip | brightness on Android 15, seen by Ravindu under Plasma. In a takeover with auto-brightness on: the menu's keys and the camera's strip seen by Ravindu; the pipe's 100 and 40 % gave 255 and 14 on `lcd-backlight` | 94 % read from Android's 187; + gave 255, − twice 148 and 87, each also Android's own setting; the camera's 59 lines went to foot and back, seen | | | |
+| Sound through PipeWire 1.4.2 (pipe-tunnel, WirePlumber, `pipewire-pulse`) instead of PulseAudio, Plasma without a takeover | a tone from `pw-play` heard; a Volume Down tap moved `phone` from 100 to 95 % with Plasma's popup, seen | | | | |
+| Android 16's SurfaceFlinger with a GPU desktop shown | | | | | rebooted the phone on 1.1.2 or 1.1.3, see `findings.md`; no reboot on 1.1.5, reported by its owner |
+| `vkmark` 2025.01 on Wayland through Turnip, with `MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=1`, Android's UI on | | | | | score 7335 on 1.1.5, reported by its owner; the GPU's speed, not frames shown |
 
 ## Hidden
 
@@ -195,7 +197,7 @@ The prototype went further on the A16: XFCE with touch and Android's UI stopped,
 It also showed Clawd on the S10. See [research](research/README.md).
 
 Not tested anywhere: Android 10 and 11, phones held sideways, the older HIDL lights service, and any phone
-that is not a Samsung.
+that is not a Samsung in our own hands: the POCO F6 above is its owner's.
 
 ---
 
