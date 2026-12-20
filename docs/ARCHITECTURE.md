@@ -114,7 +114,11 @@ phone with a render node.
   passes any label on; the mapper decides. Gralloc5 (Android 15 and 16) skips its format check for 0x22. ARM's Mali
   gralloc compares the label with the format the handle says it was asked for, and Google's build of it compares only
   the memory's format. So where 0x22 is refused, `requested_at()` asks the mapper which of the handle's ints is the
-  asked-for format, and that int says 0x22 too. Where nothing passes, the picture is copied.
+  asked-for format, and that int says 0x22 too.
+- Where gralloc refuses the guest's memory, as Samsung's does on the S10, Zygone's own GPU may still take it:
+  `EGL_LINUX_DMA_BUF_EXT`, which Android's EGL does not list but passes on to the driver. Each picture is then drawn
+  into one of three of our own (`TARGETS` in `layer.c`), and SurfaceFlinger shows those. The S10's Mali-G76 takes
+  rows of a multiple of 64 bytes. Where the GPU refuses it too, the picture is copied by the CPU.
 - Shown that way, at most three of a client's buffers are out at once: the one on the panel, and two that the panel
   has not given back yet (`MAX_LEAVING`). A client that has four, as wlroots and Mesa do, keeps one to draw into.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
