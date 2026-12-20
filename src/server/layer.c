@@ -2,11 +2,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* SurfaceFlinger shows the guest's own memory.
  *
- * Android has no call for that. But a buffer is a handle with file descriptors
- * in it, and whoever gets one looks at those. So we let Android allocate one of
- * the same shape, and put the guest's dma-buf into a copy of its handle. Where
- * gralloc refuses that copy, our GPU may still take the memory, and draws it
- * into pictures of ours. */
+ * Android has no call for that, and its GL and Vulkan drivers do not import
+ * foreign dma-bufs. But a buffer is a handle with file descriptors in it, and
+ * whoever gets one looks at those. So we let Android allocate one of the same
+ * shape, and put the guest's dma-buf into a copy of its handle. */
 #include "layer.h"
 #include "ring.h"
 
@@ -31,12 +30,7 @@
   5 /* HAL_PIXEL_FORMAT_BGRA_8888, the NDK has no name for it */
 /* HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED: gralloc's handle says what it is. */
 #define FORMAT_ANY 0x22
-#define METHOD_CLONE 3      /* of AHardwareBuffer_createFromHandle */
-#define XRGB8888 0x34325258 /* drm_fourcc.h's, the guest's format */
-/* Our GPU's pictures of the guest's memory: the one on the panel, the one on
- * its way back, and the next. direct.c shows no more while MAX_LEAVING
- * (internal.h), 2, are on their way back. */
-#define TARGETS 3
+#define METHOD_CLONE 3 /* of AHardwareBuffer_createFromHandle */
 #define MAX_LINES 16384
 
 /* android/surface_control.h is C++ only, whatever it says. */
@@ -133,7 +127,6 @@ static PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer;
 static PFNEGLCREATEIMAGEKHRPROC create_image;
 static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
 static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
-static PFNEGLWAITSYNCKHRPROC wait_sync;
 
 static bool gpu_init(void) {
   const EGLint want[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
@@ -165,8 +158,6 @@ static bool gpu_init(void) {
   image_texture =
       (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)(void *)eglGetProcAddress(
           "glEGLImageTargetTexture2DOES");
-  wait_sync =
-      (PFNEGLWAITSYNCKHRPROC)(void *)eglGetProcAddress("eglWaitSyncKHR");
   return eglMakeCurrent(display, surface, surface, context) && create_sync &&
          destroy_sync && dup_fence;
 }
@@ -197,198 +188,9 @@ static void wait_fence(int fence) {
 
 /* Pictures */
 
-/* What adopt() made of a guest's buffer: Android's buffer of its memory, or
- * else a texture of it, which show() draws into one of ours. */
-struct picture {
-  AHardwareBuffer *buffer;
-  EGLImageKHR image;
-  GLuint texture;
-};
-
 static void forget(struct panel *panel, void *picture) {
   (void)panel;
-  struct picture *p = picture;
-  if (p->buffer)
-    AHardwareBuffer_release(p->buffer);
-  if (p->texture) {
-    glDeleteTextures(1, &p->texture);
-    destroy_image(display, p->image);
-  }
-  free(p);
-}
-
-/* Android's EGL does not list EGL_EXT_image_dma_buf_import, but passes it on
- * to the driver. The S10's Mali-G76 takes rows of a multiple of 64 bytes, and
- * reads XRGB8888 as it is: red stays red (findings.md, 20 Dec). */
-static GLuint imported(int fd, int width, int height, int stride,
-                       EGLImageKHR *image) {
-  const EGLint memory[] = {EGL_WIDTH,
-                           width,
-                           EGL_HEIGHT,
-                           height,
-                           EGL_LINUX_DRM_FOURCC_EXT,
-                           XRGB8888,
-                           EGL_DMA_BUF_PLANE0_FD_EXT,
-                           fd,
-                           EGL_DMA_BUF_PLANE0_OFFSET_EXT,
-                           0,
-                           EGL_DMA_BUF_PLANE0_PITCH_EXT,
-                           stride,
-                           EGL_NONE};
-  while (glGetError() != GL_NO_ERROR)
-    ;
-  *image = create_image(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL,
-                        memory);
-  if (*image == EGL_NO_IMAGE_KHR)
-    return 0;
-  GLuint texture = 0;
-  glGenTextures(1, &texture);
-  glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
-  image_texture(GL_TEXTURE_EXTERNAL_OES, *image);
-  if (texture && glGetError() == GL_NO_ERROR)
-    return texture;
-  glDeleteTextures(1, &texture);
-  destroy_image(display, *image);
-  return 0;
-}
-
-static struct target {
-  AHardwareBuffer *buffer;
-  EGLImageKHR image;
-  GLuint texture, framebuffer;
-} targets[TARGETS];
-static int target_width, target_height, next_target;
-static GLuint program;
-
-/* Of the guest's picture's size. Android holds the ones it shows. */
-static bool targets_at(int width, int height) {
-  const AHardwareBuffer_Desc desc = {
-      .width = (uint32_t)width,
-      .height = (uint32_t)height,
-      .layers = 1,
-      .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
-      .usage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
-               AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
-               AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY};
-  if (width == target_width && height == target_height)
-    return true;
-  target_width = target_height = 0;
-  for (int i = 0; i < TARGETS; i++) {
-    struct target *t = &targets[i];
-    if (t->buffer) {
-      glDeleteFramebuffers(1, &t->framebuffer);
-      glDeleteTextures(1, &t->texture);
-      destroy_image(display, t->image);
-      AHardwareBuffer_release(t->buffer);
-      *t = (struct target){0};
-    }
-  }
-  for (int i = 0; i < TARGETS; i++) {
-    struct target *t = &targets[i];
-    if (AHardwareBuffer_allocate(&desc, &t->buffer) != 0) {
-      t->buffer = NULL;
-      return false;
-    }
-    t->image = create_image(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
-                            client_buffer(t->buffer), NULL);
-    glGenTextures(1, &t->texture);
-    glBindTexture(GL_TEXTURE_2D, t->texture);
-    image_texture(GL_TEXTURE_2D, t->image);
-    glGenFramebuffers(1, &t->framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, t->framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                           t->texture, 0);
-    const bool ready =
-        glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (!ready)
-      return false; /* the next size tries again */
-  }
-  target_width = width;
-  target_height = height;
-  return true;
-}
-
-static GLuint shader(GLenum type, const char *source) {
-  const GLuint made = glCreateShader(type);
-  GLint compiled = 0;
-  glShaderSource(made, 1, &source, NULL);
-  glCompileShader(made);
-  glGetShaderiv(made, GL_COMPILE_STATUS, &compiled);
-  return compiled ? made : 0;
-}
-
-/* The whole picture, row for row: memory's first row is the texture's t = 0,
- * and lands on our picture's first row. */
-static bool program_ready(void) {
-  if (program)
-    return true;
-  const GLuint vertex =
-      shader(GL_VERTEX_SHADER, "attribute vec2 at; varying vec2 from;\n"
-                               "void main() { from = at * 0.5 + 0.5;\n"
-                               "  gl_Position = vec4(at, 0.0, 1.0); }");
-  const GLuint fragment =
-      shader(GL_FRAGMENT_SHADER,
-             "#extension GL_OES_EGL_image_external : require\n"
-             "precision mediump float; uniform samplerExternalOES guest;\n"
-             "varying vec2 from;\n"
-             "void main() { gl_FragColor = texture2D(guest, from); }");
-  GLint linked = 0;
-  if (!vertex || !fragment)
-    return false;
-  program = glCreateProgram();
-  glAttachShader(program, vertex);
-  glAttachShader(program, fragment);
-  glBindAttribLocation(program, 0, "at");
-  glLinkProgram(program);
-  glGetProgramiv(program, GL_LINK_STATUS, &linked);
-  if (!linked) {
-    glDeleteProgram(program);
-    program = 0;
-  }
-  return linked;
-}
-
-/* Draws the guest's picture into the next of ours, once the guest's fence is
- * ready, and gives *fence for our drawing instead. NULL, and *fence left alone,
- * if it cannot. */
-static AHardwareBuffer *drawn_by_us(const struct picture *picture, int *fence,
-                                    int width, int height) {
-  static const GLfloat whole[] = {-1, -1, 1, -1, -1, 1, 1, 1};
-  if (!targets_at(width, height) || !program_ready())
-    return NULL;
-  const struct target *t = &targets[next_target];
-  next_target = (next_target + 1) % TARGETS;
-  if (*fence >= 0) {
-    /* The GPU waits for it, not us. The sync takes the fence. */
-    const EGLint from[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, *fence, EGL_NONE};
-    const EGLSyncKHR sync =
-        wait_sync ? create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, from)
-                  : EGL_NO_SYNC_KHR;
-    if (sync != EGL_NO_SYNC_KHR) {
-      wait_sync(display, sync, 0);
-      destroy_sync(display, sync);
-    } else {
-      wait_fence(*fence);
-    }
-  }
-  glBindFramebuffer(GL_FRAMEBUFFER, t->framebuffer);
-  glViewport(0, 0, width, height);
-  glUseProgram(program);
-  glBindTexture(GL_TEXTURE_EXTERNAL_OES, picture->texture);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, whole);
-  glEnableVertexAttribArray(0);
-  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-  const EGLSyncKHR sync =
-      create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
-  glFlush();
-  *fence = sync == EGL_NO_SYNC_KHR ? -1 : dup_fence(display, sync);
-  if (sync != EGL_NO_SYNC_KHR)
-    destroy_sync(display, sync);
-  if (*fence < 0)
-    glFinish();
-  glBindFramebuffer(GL_FRAMEBUFFER, 0); /* any_fence() clears that one */
-  return t->buffer;
+  AHardwareBuffer_release(picture);
 }
 
 /* SurfaceFlinger makes a texture of every buffer it gets, as Skia's
@@ -525,10 +327,6 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     }
   }
   AHardwareBuffer_release(shell);
-  EGLImageKHR image = EGL_NO_IMAGE_KHR;
-  GLuint texture = 0;
-  if (!picture && (texture = imported(fd, width, height, stride, &image)))
-    way = 16;
   static unsigned told; /* each way once, not for each of the guest's buffers */
   if (!(told & way)) {
     told |= way;
@@ -538,24 +336,11 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
       LOGE("the guest's memory is shown as BGRA_8888");
     else if (way == 4)
       LOGE("the guest's memory is shown as gralloc's own format");
-    else if (way == 8)
+    else
       LOGE("the guest's memory is shown as gralloc's own format, as its handle "
            "says");
-    else
-      LOGE("the guest's memory is drawn by this phone's GPU, not copied");
   }
-  struct picture *made = picture || texture ? malloc(sizeof(*made)) : NULL;
-  if (made) {
-    *made = (struct picture){picture, image, texture};
-    return made;
-  }
-  if (picture)
-    AHardwareBuffer_release(picture);
-  if (texture) {
-    glDeleteTextures(1, &texture);
-    destroy_image(display, image);
-  }
-  return NULL;
+  return picture;
 }
 
 /* On a thread of Android's. The picture before is free once its fence is. */
@@ -591,12 +376,7 @@ static bool black(void) {
 
 static bool show(struct panel *panel, void *picture, int fence, int x, int y,
                  int width, int height) {
-  const struct picture *adopted = picture;
-  AHardwareBuffer *buffer = adopted ? adopted->buffer : NULL;
   if (picture && !picture_shown && !black())
-    return false;
-  if (adopted && !buffer &&
-      !(buffer = drawn_by_us(adopted, &fence, width, height)))
     return false;
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   if (picture) {
@@ -604,7 +384,7 @@ static bool show(struct panel *panel, void *picture, int fence, int x, int y,
                 to = on_glass(panel, x, y, x + width, y + height);
     ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to,
                                     transform(panel));
-    ASurfaceTransaction_setBuffer(t, picture_layer, buffer, fence);
+    ASurfaceTransaction_setBuffer(t, picture_layer, picture, fence);
   }
   if (picture_shown != (picture != NULL)) {
     ASurfaceTransaction_setZOrder(t, picture_layer, 1);

@@ -1,9 +1,8 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* Pictures that the guest drew with its GPU. A picture that fills the panel may
- * go to SurfaceFlinger or our GPU as it is (direct.c); the rest the CPU reads
- * like any other memory. That needs rows of plain pixels, and linear is all
- * that a guest is offered. */
+/* Pictures that the guest drew with its GPU. The GPU drivers of phones do not
+ * import them, so the CPU reads them like any other memory. That needs rows of
+ * plain pixels, and linear is all that a guest is offered. */
 #include "internal.h"
 
 #include <errno.h>
