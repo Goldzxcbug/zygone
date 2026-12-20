@@ -21,6 +21,7 @@
 #include <math.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -30,7 +31,10 @@
   5 /* HAL_PIXEL_FORMAT_BGRA_8888, the NDK has no name for it */
 /* HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED: gralloc's handle says what it is. */
 #define FORMAT_ANY 0x22
+#define FORMAT_RGBX 2  /* AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM */
 #define METHOD_CLONE 3 /* of AHardwareBuffer_createFromHandle */
+/* As wait_fence(): a GPU that takes longer hangs. */
+#define FENCE_NS 1000000000ull
 #define MAX_LINES 16384
 
 /* android/surface_control.h is C++ only, whatever it says. */
@@ -128,6 +132,8 @@ static PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC client_buffer;
 static PFNEGLCREATEIMAGEKHRPROC create_image;
 static PFNEGLDESTROYIMAGEKHRPROC destroy_image;
 static PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_texture;
+static PFNEGLWAITSYNCKHRPROC wait_sync; /* may be missing */
+static PFNEGLCLIENTWAITSYNCKHRPROC client_wait;
 
 static bool gpu_init(void) {
   const EGLint want[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE,
@@ -159,6 +165,10 @@ static bool gpu_init(void) {
   image_texture =
       (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)(void *)eglGetProcAddress(
           "glEGLImageTargetTexture2DOES");
+  wait_sync =
+      (PFNEGLWAITSYNCKHRPROC)(void *)eglGetProcAddress("eglWaitSyncKHR");
+  client_wait = (PFNEGLCLIENTWAITSYNCKHRPROC)(void *)eglGetProcAddress(
+      "eglClientWaitSyncKHR");
   return eglMakeCurrent(display, surface, surface, context) && create_sync &&
          destroy_sync && dup_fence;
 }
@@ -189,9 +199,31 @@ static void wait_fence(int fence) {
 
 /* Pictures */
 
+/* The guest's memory as Android takes it. With a texture, Android takes it only
+ * as a format whose red and blue are the other way round, and our GPU draws it
+ * into a picture of our own instead (adopt()). */
+struct picture {
+  AHardwareBuffer *buffer;
+  uint32_t width, height; /* of buffer */
+  EGLImageKHR image;
+  GLuint texture;
+};
+
 static void forget(struct panel *panel, void *picture) {
   (void)panel;
-  AHardwareBuffer_release(picture);
+  struct picture *p = picture;
+  if (p->texture) {
+    glDeleteTextures(1, &p->texture);
+    destroy_image(display, p->image);
+  }
+  AHardwareBuffer_release(p->buffer);
+  free(p);
+}
+
+static EGLImageKHR image_of(AHardwareBuffer *buffer) {
+  const EGLint preserved[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+  return create_image(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
+                      client_buffer(buffer), preserved);
 }
 
 /* SurfaceFlinger makes a texture of every buffer it gets, as Skia's
@@ -200,12 +232,9 @@ static void forget(struct panel *panel, void *picture) {
  * So the guest's memory goes there only if this driver takes it the same way.
  * This cannot see what Skia then makes of the buffer's format: see adopt(). */
 static bool textures(AHardwareBuffer *picture) {
-  const EGLint preserved[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
   while (glGetError() != GL_NO_ERROR)
     ;
-  const EGLImageKHR image =
-      create_image(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID,
-                   client_buffer(picture), preserved);
+  const EGLImageKHR image = image_of(picture);
   if (image == EGL_NO_IMAGE_KHR)
     return false;
   GLuint texture = 0;
@@ -220,13 +249,17 @@ static bool textures(AHardwareBuffer *picture) {
 
 /* The guest's handle, as format. */
 static AHardwareBuffer *cloned(const AHardwareBuffer_Desc *shape,
-                               const struct handle *handle, uint32_t format) {
+                               const struct handle *handle, uint32_t format,
+                               const char **why) {
   AHardwareBuffer_Desc desc = *shape;
   desc.format = format;
   AHardwareBuffer *picture = NULL;
-  if (from_handle(&desc, handle, METHOD_CLONE, &picture) != 0)
+  if (from_handle(&desc, handle, METHOD_CLONE, &picture) != 0) {
+    *why = "the mapper refused the guest's memory in gralloc's handle";
     return NULL;
+  }
   if (!textures(picture)) {
+    *why = "GLES made no texture of it";
     AHardwareBuffer_release(picture);
     return NULL;
   }
@@ -278,7 +311,8 @@ static int requested_at(const AHardwareBuffer_Desc *shape,
  * from Android 16 the buffer is described as FORMAT_ANY, and where the mapper
  * refuses that, with the handle saying it was asked for FORMAT_ANY too. Skia
  * takes it as RGBA, and the memory's own format in the handle tells the display
- * and the GPU the truth. Before Android 16, BGRA_8888 as always. */
+ * and the GPU the truth. Where gralloc sizes FORMAT_ANY differently from the
+ * shell, RGBX_8888 next. Before Android 16, BGRA_8888 as always. */
 static void *adopt(struct panel *panel, int fd, bool whole, int width,
                    int height, int stride) {
   (void)panel;
@@ -299,17 +333,44 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
                                    AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
                                    AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN};
   AHardwareBuffer *shell = NULL, *picture = NULL;
-  if (!whole || stride % 4 || stride / 4 < width || lines < height ||
-      lines > MAX_LINES || AHardwareBuffer_allocate(&desc, &shell) != 0)
-    return NULL;
-  AHardwareBuffer_describe(shell, &desc);
-  const struct handle *handle = get_handle(shell);
+  /* Why a picture gets copied, said with its numbers: each phone that copies
+   * has its own reason, and the log is all a report brings. */
+  char why[160] = "";
+  const char *refused = NULL;
+  if (!whole)
+    snprintf(why, sizeof(why), "the picture starts inside its buffer");
+  else if (stride % 4 || stride / 4 < width || lines < height ||
+           lines > MAX_LINES)
+    snprintf(why, sizeof(why), "rows of %d bytes, %lld of them, for %dx%d",
+             stride, (long long)lines, width, height);
+  else if (AHardwareBuffer_allocate(&desc, &shell) != 0)
+    snprintf(why, sizeof(why), "gralloc refused a %ux%u buffer", desc.width,
+             desc.height);
+  const struct handle *handle = NULL;
   int pixels = 0; /* which of its files has them */
-  while (handle && pixels < handle->fds &&
-         lseek(handle->data[pixels], 0, SEEK_END) != size)
-    pixels++;
+  if (shell) {
+    AHardwareBuffer_describe(shell, &desc);
+    handle = get_handle(shell);
+    while (handle && pixels < handle->fds &&
+           lseek(handle->data[pixels], 0, SEEK_END) != size)
+      pixels++;
+    if (!handle) {
+      snprintf(why, sizeof(why), "gralloc's handle could not be read");
+    } else if (desc.stride * 4 != (uint32_t)stride) {
+      snprintf(why, sizeof(why), "gralloc's rows are %u pixels, the guest's %d",
+               desc.stride, stride / 4);
+    } else if (pixels == handle->fds) {
+      int used = snprintf(why, sizeof(why),
+                          "none of the files of gralloc's %ux%u buffer has the "
+                          "guest's %lld bytes:",
+                          desc.width, desc.height, (long long)size);
+      for (int i = 0; i < handle->fds && used < (int)sizeof(why); i++)
+        used += snprintf(why + used, sizeof(why) - (size_t)used, " %lld",
+                         (long long)lseek(handle->data[i], 0, SEEK_END));
+    }
+  }
   unsigned way = 1; /* copied */
-  if (handle && pixels < handle->fds && desc.stride * 4 == (uint32_t)stride) {
+  if (shell && !why[0]) {
     const size_t bytes =
         sizeof(*handle) + sizeof(int) * (size_t)(handle->fds + handle->ints);
     struct handle *ours = malloc(bytes);
@@ -317,36 +378,83 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
       memcpy(ours, handle, bytes);
       ours->data[pixels] = fd;
       if (android_get_device_api_level() < 36) {
-        if ((picture = cloned(&desc, ours, FORMAT_BGRA)))
+        if ((picture = cloned(&desc, ours, FORMAT_BGRA, &refused)))
           way = 2;
-      } else if ((picture = cloned(&desc, ours, FORMAT_ANY))) {
+      } else if ((picture = cloned(&desc, ours, FORMAT_ANY, &refused))) {
         way = 4;
       } else {
         const int at = requested_at(&desc, ours);
         if (at >= 0) {
           ours->data[at] = FORMAT_ANY;
-          if ((picture = cloned(&desc, ours, FORMAT_ANY)))
+          if ((picture = cloned(&desc, ours, FORMAT_ANY, &refused)))
             way = 8;
+          else
+            ours->data[at] = FORMAT_BGRA;
+        }
+        if (!picture &&
+            (picture = cloned(&desc, ours, FORMAT_RGBX, &refused))) {
+          /* Qualcomm's gralloc on the POCO F6 takes FORMAT_ANY with
+           * COMPOSER_OVERLAY for RGBA_8888 (gr_utils.cpp:1592) and pads that to
+           * video alignment (gr_utils.cpp:1253), so it is larger than the shell
+           * and validateBufferSize, which compares only sizes, refuses it. RGBX
+           * is not padded, and the mapper takes it. But the GPU and the display
+           * then read the guest's B, G, R as R, G, B, so it is not shown as it
+           * is: our GPU draws it, red and blue swapped back, into a picture of
+           * our own (gpu_copy()). */
+          way = 16;
         }
       }
       free(ours);
     }
+    if (!picture)
+      snprintf(why, sizeof(why), "%s", refused ? refused : "out of memory");
   }
-  AHardwareBuffer_release(shell);
+  if (shell)
+    AHardwareBuffer_release(shell);
+  struct picture *made = picture ? calloc(1, sizeof(*made)) : NULL;
+  if (made) {
+    *made = (struct picture){picture, desc.width, desc.height, NULL, 0};
+    if (way == 16) {
+      made->image = image_of(picture);
+      if (made->image != EGL_NO_IMAGE_KHR) {
+        glGenTextures(1, &made->texture);
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, made->texture);
+        image_texture(GL_TEXTURE_EXTERNAL_OES, made->image);
+      }
+      if (!made->texture) {
+        if (made->image != EGL_NO_IMAGE_KHR)
+          destroy_image(display, made->image);
+        free(made);
+        made = NULL;
+      }
+    }
+  }
+  if (picture && !made) {
+    AHardwareBuffer_release(picture);
+    snprintf(why, sizeof(why), "%s",
+             way == 16 ? "GLES could not draw it" : "out of memory");
+    way = 1;
+  }
   static unsigned told; /* each way once, not for each of the guest's buffers */
-  if (!(told & way)) {
+  static char told_why[sizeof(why)]; /* and each new reason for a copy */
+  if (way == 1 && strcmp(why, told_why) != 0) {
+    snprintf(told_why, sizeof(told_why), "%s", why);
+    LOGE("this phone does not show the guest's memory, so it gets copied: %s",
+         why);
+  } else if (way != 1 && !(told & way)) {
     told |= way;
-    if (way == 1)
-      LOGE("this phone does not show the guest's memory, so it gets copied");
-    else if (way == 2)
+    if (way == 2)
       LOGE("the guest's memory is shown as BGRA_8888");
     else if (way == 4)
       LOGE("the guest's memory is shown as gralloc's own format");
+    else if (way == 16)
+      LOGE("the guest's memory is copied by the GPU, as Android takes it only "
+           "as RGBX_8888");
     else
       LOGE("the guest's memory is shown as gralloc's own format, as its handle "
            "says");
   }
-  return picture;
+  return made;
 }
 
 /* On a thread of Android's. The picture before is free once its fence is. */
@@ -391,9 +499,260 @@ static bool black(void) {
 static void (*back_pressure)(ASurfaceTransaction *t, ASurfaceControl *layer,
                              bool on);
 
+/* Pictures our GPU draws, for guest memory Android takes only with red and
+ * blue the other way round. Three: the one shown and the two that direct.c
+ * lets SurfaceFlinger read still (MAX_LEAVING), so the next one is free once
+ * released_fd said so. */
+#define COPIES 3
+static struct {
+  AHardwareBuffer *buffer;
+  EGLImageKHR image;
+  GLuint texture, framebuffer;
+} copies[COPIES];
+static int copies_width, copies_height, next_copy;
+static GLuint copy_program;
+static GLint copy_scale, copy_swap;
+static int copy_ready; /* 0 not tried, 1 ready, -1 broken for good */
+
+static GLuint shader(GLenum kind, const char *source) {
+  const GLuint made = glCreateShader(kind);
+  glShaderSource(made, 1, &source, NULL);
+  glCompileShader(made);
+  return made;
+}
+
+/* Which way round this GPU reads memory that Android was told is RGBX while
+ * its handle says BGRA: by the RGBX it was told, as the M14's Adreno did in
+ * Android 16, or by the handle. Asked once, with a red picture of our own
+ * drawn as copies are. 1: red and blue need swapping back, 0: not, -1: no
+ * answer. */
+static int swaps_red(void) {
+  AHardwareBuffer_Desc desc = {.width = 16,
+                               .height = 16,
+                               .layers = 1,
+                               .format = FORMAT_BGRA,
+                               .usage =
+                                   AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                                   AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
+                                   AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN};
+  AHardwareBuffer *red = NULL, *told = NULL;
+  uint32_t *pixels = NULL;
+  int answer = -1;
+  if (AHardwareBuffer_allocate(&desc, &red) != 0)
+    return -1;
+  AHardwareBuffer_describe(red, &desc);
+  if (AHardwareBuffer_lock(red, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL,
+                           (void **)&pixels) == 0) {
+    for (size_t i = 0; i < (size_t)desc.stride * desc.height; i++)
+      pixels[i] = 0xffff0000u; /* B 0, G 0, R 255, A 255 in memory */
+    AHardwareBuffer_unlock(red, NULL);
+    desc.format = FORMAT_RGBX;
+    const struct handle *handle = get_handle(red);
+    if (handle && from_handle(&desc, handle, METHOD_CLONE, &told) == 0) {
+      const EGLImageKHR image = image_of(told);
+      GLuint texture = 0, target = 0, framebuffer = 0;
+      GLubyte seen[4] = {0};
+      glGenTextures(1, &texture);
+      glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+      image_texture(GL_TEXTURE_EXTERNAL_OES, image);
+      glGenTextures(1, &target);
+      glBindTexture(GL_TEXTURE_2D, target);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA,
+                   GL_UNSIGNED_BYTE, NULL);
+      glGenFramebuffers(1, &framebuffer);
+      glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                             GL_TEXTURE_2D, target, 0);
+      glViewport(0, 0, 1, 1);
+      glUniform2f(copy_scale, 1, 1);
+      glUniform1f(copy_swap, 0);
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, seen);
+      if (image != EGL_NO_IMAGE_KHR && seen[0] > 192 && seen[2] < 64)
+        answer = 0;
+      else if (image != EGL_NO_IMAGE_KHR && seen[2] > 192 && seen[0] < 64)
+        answer = 1;
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glDeleteFramebuffers(1, &framebuffer);
+      glDeleteTextures(1, &target);
+      glDeleteTextures(1, &texture);
+      if (image != EGL_NO_IMAGE_KHR)
+        destroy_image(display, image);
+      AHardwareBuffer_release(told);
+    }
+  }
+  AHardwareBuffer_release(red);
+  return answer;
+}
+
+static bool copy_init(void) {
+  static const char *const vertex = "attribute vec2 at;\n"
+                                    "uniform vec2 scale;\n"
+                                    "varying highp vec2 from;\n"
+                                    "void main() {\n"
+                                    "  from = (at + 1.0) * 0.5 * scale;\n"
+                                    "  gl_Position = vec4(at, 0.0, 1.0);\n"
+                                    "}\n";
+  /* highp: at mediump, 16 bits, a picture of 2,400 rows has none to spare. */
+  static const char *const fragment =
+      "#extension GL_OES_EGL_image_external : require\n"
+      "precision highp float;\n"
+      "uniform samplerExternalOES picture;\n"
+      "uniform float swap;\n"
+      "varying highp vec2 from;\n"
+      "void main() {\n"
+      "  vec3 c = texture2D(picture, from).rgb;\n"
+      "  gl_FragColor = vec4(mix(c, c.bgr, swap), 1.0);\n"
+      "}\n";
+  static const GLfloat corners[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+  GLint linked = 0;
+  const GLuint shaders[] = {shader(GL_VERTEX_SHADER, vertex),
+                            shader(GL_FRAGMENT_SHADER, fragment)};
+  copy_program = glCreateProgram();
+  for (int i = 0; i < 2; i++)
+    glAttachShader(copy_program, shaders[i]);
+  glBindAttribLocation(copy_program, 0, "at");
+  glLinkProgram(copy_program);
+  for (int i = 0; i < 2; i++)
+    glDeleteShader(shaders[i]); /* the program keeps what it needs */
+  glGetProgramiv(copy_program, GL_LINK_STATUS, &linked);
+  if (!linked) {
+    LOGE("the GPU copy's shaders do not build");
+    return false;
+  }
+  glUseProgram(copy_program);
+  copy_scale = glGetUniformLocation(copy_program, "scale");
+  copy_swap = glGetUniformLocation(copy_program, "swap");
+  glUniform1i(glGetUniformLocation(copy_program, "picture"), 0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, corners);
+  glEnableVertexAttribArray(0);
+  const int swaps = swaps_red();
+  if (swaps < 0) {
+    LOGE("the GPU copy cannot tell which way round red and blue come");
+    return false;
+  }
+  glUniform1f(copy_swap, (GLfloat)swaps);
+  LOGE("the GPU reads RGBX_8888 by %s", swaps ? "that name: red and blue are "
+                                                "swapped back"
+                                              : "its handle: as it is");
+  return true;
+}
+
+/* Our pictures at the guest's size, made again when that changes. */
+static bool copies_at(int width, int height) {
+  if (width == copies_width && height == copies_height)
+    return true;
+  for (int i = 0; i < COPIES; i++) {
+    if (!copies[i].buffer)
+      continue;
+    glDeleteFramebuffers(1, &copies[i].framebuffer);
+    glDeleteTextures(1, &copies[i].texture);
+    destroy_image(display, copies[i].image);
+    AHardwareBuffer_release(copies[i].buffer);
+    copies[i].buffer = NULL;
+  }
+  copies_width = copies_height = 0;
+  const AHardwareBuffer_Desc desc = {
+      .width = (uint32_t)width,
+      .height = (uint32_t)height,
+      .layers = 1,
+      .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+      .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+               AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+               AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY};
+  for (int i = 0; i < COPIES; i++) {
+    if (AHardwareBuffer_allocate(&desc, &copies[i].buffer) != 0) {
+      copies[i].buffer = NULL;
+      return false;
+    }
+    copies[i].image = image_of(copies[i].buffer);
+    glGenTextures(1, &copies[i].texture);
+    glBindTexture(GL_TEXTURE_2D, copies[i].texture);
+    image_texture(GL_TEXTURE_2D, copies[i].image);
+    glGenFramebuffers(1, &copies[i].framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, copies[i].framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           copies[i].texture, 0);
+    if (copies[i].image == EGL_NO_IMAGE_KHR ||
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      LOGE("the GPU cannot draw into a picture of ours");
+      return false;
+    }
+  }
+  copies_width = width;
+  copies_height = height;
+  return true;
+}
+
+/* Draws width x height of the picture into the next of ours, after fence.
+ * Returns that one, with *fence set to when it is drawn, or NULL with the
+ * fence left alone. */
+static AHardwareBuffer *gpu_copy(const struct picture *p, int width, int height,
+                                 int *fence) {
+  if (!copy_ready)
+    copy_ready = copy_init() ? 1 : -1;
+  /* Tried once at each size, not each frame: a turn tries again. */
+  static int failed_width, failed_height;
+  if (copy_ready < 0 || (width == failed_width && height == failed_height))
+    return NULL;
+  if (!copies_at(width, height)) {
+    failed_width = width;
+    failed_height = height;
+    LOGE("the GPU copy stops at %dx%d: our pictures could not be made, so the "
+         "guest's memory gets copied by the CPU",
+         width, height);
+    return NULL;
+  }
+  /* The guest's GPU may still be drawing it: ours waits, the CPU does not. */
+  const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, *fence,
+                               EGL_NONE};
+  const EGLSyncKHR guest =
+      *fence >= 0 && wait_sync && client_wait
+          ? create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes)
+          : EGL_NO_SYNC_KHR;
+  if (guest != EGL_NO_SYNC_KHR) { /* it owns the fence now */
+    static bool said;
+    if (wait_sync(display, guest, 0) != EGL_TRUE) {
+      if (!said)
+        LOGE("our GPU cannot wait for the guest's: the CPU waits for it");
+      said = true;
+      client_wait(display, guest, 0, FENCE_NS);
+    }
+    destroy_sync(display, guest);
+  } else {
+    wait_fence(*fence);
+  }
+  const int at = next_copy;
+  next_copy = (next_copy + 1) % COPIES;
+  glBindFramebuffer(GL_FRAMEBUFFER, copies[at].framebuffer);
+  glViewport(0, 0, width, height);
+  glUseProgram(copy_program);
+  glUniform2f(copy_scale, (GLfloat)width / (GLfloat)p->width,
+              (GLfloat)height / (GLfloat)p->height);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_EXTERNAL_OES, p->texture);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  const EGLSyncKHR done =
+      create_sync(display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+  glFlush();
+  *fence = done != EGL_NO_SYNC_KHR ? dup_fence(display, done) : -1;
+  if (done != EGL_NO_SYNC_KHR)
+    destroy_sync(display, done);
+  if (*fence < 0)
+    glFinish(); /* no fence to hand over: it is drawn before it goes */
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  return copies[at].buffer;
+}
+
 static bool show(struct panel *panel, void *picture, int fence, int x, int y,
                  int width, int height) {
   if (picture && !picture_shown && !black())
+    return false;
+  const struct picture *p = picture;
+  AHardwareBuffer *buffer = p ? p->buffer : NULL;
+  if (p && p->texture && !(buffer = gpu_copy(p, width, height, &fence)))
     return false;
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   if (picture) {
@@ -401,7 +760,7 @@ static bool show(struct panel *panel, void *picture, int fence, int x, int y,
                 to = on_glass(panel, x, y, x + width, y + height);
     ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to,
                                     transform(panel));
-    ASurfaceTransaction_setBuffer(t, picture_layer, picture, fence);
+    ASurfaceTransaction_setBuffer(t, picture_layer, buffer, fence);
   }
   if (picture_shown != (picture != NULL)) {
     ASurfaceTransaction_setZOrder(t, picture_layer, 1);
