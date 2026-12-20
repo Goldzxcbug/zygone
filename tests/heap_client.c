@@ -2,12 +2,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* For a phone: one fullscreen window whose picture is in a dma-heap's memory,
  * as a GPU's would be, so Zygone shows it without a copy. The left half is
- * red, the right half blue, to see whether anything swaps them.
+ * red, the right half blue, to see whether anything swaps them, and the top
+ * eighth green, to see whether anything turns it upside down.
  *
  * WAYLAND_DISPLAY=... DMA_HEAP=/dev/dma_heap/system heap-client [SECONDS]
  * ALIGN (pixels, 64 when not set) is the row length gralloc would give. Before
  * Linux 5.6 there are no dma-heaps: DMA_HEAP=/dev/ion uses ION, with the heaps
- * in ION_HEAPS (a mask, 1 when not set). */
+ * in ION_HEAPS (a mask, 1 when not set). With FLIP set it shows two buffers of
+ * that memory in turn, one each frame, and prints how many frames it got. */
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/dma-buf.h>
@@ -17,6 +19,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
@@ -39,6 +42,7 @@ struct ion_allocation_data {
 #define XRGB8888 0x34325258
 #define RED 0x00ff0000u /* XRGB8888: bytes B, G, R, X */
 #define BLUE 0x000000ffu
+#define GREEN 0x0000ff00u
 
 static struct wl_compositor *compositor;
 static struct xdg_wm_base *base;
@@ -89,6 +93,14 @@ static void size(void *data, struct xdg_toplevel *toplevel, int32_t w,
   if (w > 0 && h > 0)
     width = w, height = h;
 }
+static void frame_done(void *data, struct wl_callback *callback,
+                       uint32_t time) {
+  (void)time;
+  *(int *)data = 1;
+  wl_callback_destroy(callback);
+}
+static const struct wl_callback_listener frame_listener = {frame_done};
+
 static void closed(void *data, struct xdg_toplevel *toplevel) {
   (void)data;
   (void)toplevel;
@@ -162,23 +174,44 @@ int main(int argc, char **argv) {
   ioctl(buffer_fd, DMA_BUF_IOCTL_SYNC, &sync);
   for (int y = 0; y < height; y++)
     for (int x = 0; x < row; x++)
-      pixels[(size_t)y * (size_t)row + (size_t)x] = x < width / 2 ? RED : BLUE;
+      pixels[(size_t)y * (size_t)row + (size_t)x] = y < height / 8  ? GREEN
+                                                    : x < width / 2 ? RED
+                                                                    : BLUE;
   sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
   ioctl(buffer_fd, DMA_BUF_IOCTL_SYNC, &sync);
 
-  struct zwp_linux_buffer_params_v1 *params =
-      zwp_linux_dmabuf_v1_create_params(dmabuf);
-  zwp_linux_buffer_params_v1_add(params, buffer_fd, 0, 0, (uint32_t)row * 4, 0,
-                                 0);
-  struct wl_buffer *buffer = zwp_linux_buffer_params_v1_create_immed(
-      params, width, height, XRGB8888, 0);
-  wl_surface_attach(surface, buffer, 0, 0);
+  /* Two of the same memory: the server takes each as a picture of its own. */
+  struct wl_buffer *buffers[2];
+  for (int i = 0; i < 2; i++) {
+    struct zwp_linux_buffer_params_v1 *params =
+        zwp_linux_dmabuf_v1_create_params(dmabuf);
+    zwp_linux_buffer_params_v1_add(params, buffer_fd, 0, 0, (uint32_t)row * 4,
+                                   0, 0);
+    buffers[i] = zwp_linux_buffer_params_v1_create_immed(params, width, height,
+                                                         XRGB8888, 0);
+  }
+  wl_surface_attach(surface, buffers[0], 0, 0);
   wl_surface_damage(surface, 0, 0, width, height);
   wl_surface_commit(surface);
-  printf("%dx%d, rows of %d pixels, from %s; red left, blue right\n", width,
-         height, row, heap);
+  printf("%dx%d, rows of %d pixels, from %s; green top, red left, blue right\n",
+         width, height, row, heap);
   fflush(stdout);
   wl_display_flush(display);
-  sleep((unsigned)seconds);
+  if (!getenv("FLIP")) {
+    sleep((unsigned)seconds);
+    return 0;
+  }
+  const time_t end = time(NULL) + seconds;
+  int frames = 0;
+  while (time(NULL) < end) {
+    int done = 0;
+    wl_callback_add_listener(wl_surface_frame(surface), &frame_listener, &done);
+    wl_surface_attach(surface, buffers[++frames % 2], 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_surface_commit(surface);
+    while (!done && wl_display_dispatch(display) >= 0)
+      ;
+  }
+  printf("%d frames in %d seconds\n", frames, seconds);
   return 0;
 }
