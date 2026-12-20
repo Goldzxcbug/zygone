@@ -85,7 +85,8 @@ void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y) {
     }
     return;
   }
-  /* A window that did not take our size sits in the middle. */
+  /* A window that did not take our size sits in the middle, of the space above
+   * Zygone's keyboard while it is up. */
   const bool set = !rect_empty(xdg->geometry);
   const int width =
       set ? xdg->geometry.x2 - xdg->geometry.x1 : surface_width(xdg->surface);
@@ -93,7 +94,8 @@ void xdg_surface_place(const struct xdg_surface *xdg, int *x, int *y) {
       set ? xdg->geometry.y2 - xdg->geometry.y1 : surface_height(xdg->surface);
   *x = (server->panel->width - to_panel(width, scale)) / 2 -
        to_panel(xdg->geometry.x1, scale);
-  *y = (server->panel->height - to_panel(height, scale)) / 2 -
+  *y = (server->panel->height - osk_height(server) - to_panel(height, scale)) /
+           2 -
        to_panel(xdg->geometry.y1, scale);
 }
 
@@ -199,8 +201,10 @@ static void toplevel_configure(struct xdg_surface *xdg) {
   }
   const struct panel *panel = xdg->surface->server->panel;
   xdg->scale = xdg_surface_scale(xdg);
-  xdg_toplevel_send_configure(xdg->role, panel->width / xdg->scale,
-                              panel->height / xdg->scale, &states);
+  /* Above Zygone's keyboard while it is up. */
+  xdg_toplevel_send_configure(
+      xdg->role, panel->width / xdg->scale,
+      (panel->height - osk_height(xdg->surface->server)) / xdg->scale, &states);
   wl_array_release(&states);
   send_configure(xdg);
 }

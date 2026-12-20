@@ -151,6 +151,13 @@ phone with a render node.
   setting the way a line in the control pipe does, and the change comes back the same way. Where the handle
   was put is kept as a setting too.
 
+- Zygone's keyboard (`osk.c`, designed in `docs/research/osk.md`) is a third layer, `panel->keyboard`, docked
+  at the bottom below the cursor. Its keys go through `keyboard_key()`, the path a plugged-in keyboard takes,
+  so a client reads them with the US keymap it was given. Each finger on it is its own, for a layer key held
+  while another finger types. While it is up, `toplevel_configure()` tells windows the height above it and
+  the menu's handle stays above it. It is the server's alone: More's row shows it without a round trip
+  through `zygone`, and each visit starts with it hidden.
+
 It knows its panel only through `struct panel` (`panel.h`): `android.c` is a SurfaceFlinger layer,
 `tests/fake_panel.c` is a file.
 

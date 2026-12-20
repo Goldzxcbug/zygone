@@ -23,6 +23,7 @@ struct finger {
   int surface_x, surface_y, surface_scale;
   bool down;
   bool menu; /* went down on Zygone's menu or its handle: never the guest's */
+  bool keys; /* went down on Zygone's keyboard: the same */
 };
 
 struct touch_device {
@@ -112,7 +113,7 @@ static void end_packet(struct touch_device *device) {
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct finger *finger = &device->fingers[i];
     if (!finger->changed) {
-      touching += pressed(device, finger) && !finger->menu;
+      touching += pressed(device, finger) && !finger->menu && !finger->keys;
       continue;
     }
     finger->changed = false;
@@ -143,6 +144,14 @@ static void end_packet(struct touch_device *device) {
        * for a new finger, and one that slid off the handle went to the guest
        * in the middle of it. */
       finger->menu = finger->touching = pressed(device, finger);
+      continue;
+    }
+    if (pressed(device, finger) && !finger->touching && !finger->down)
+      finger->keys = osk_wants(server, i, x, y);
+    if (finger->keys) { /* it stays on its key wherever it moves */
+      finger->keys = finger->touching = pressed(device, finger);
+      if (!finger->keys)
+        osk_lift(server, i);
       continue;
     }
     const bool on = pressed(device, finger);
@@ -189,6 +198,7 @@ static void lift_all(struct touch_device *device) {
     device->fingers[i].changed = device->fingers[i].down;
     device->fingers[i].touching = false;
     device->fingers[i].menu = false; /* taken away, not a tap */
+    device->fingers[i].keys = false;
     device->fingers[i].id = -1;
   }
   end_packet(device);
@@ -444,6 +454,7 @@ void seat_drop(struct server *server) {
 void seat_release_all(struct server *server) {
   if (server->touch_device)
     lift_all(server->touch_device);
+  osk_release(server);
   keyboard_release_all(server);
   pointer_release_all(server);
 }

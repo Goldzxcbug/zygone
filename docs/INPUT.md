@@ -27,15 +27,16 @@ card opens beside it, like a monitor's own menu, with a tab for each setting:
 | Speed | The [mouse's speed](#the-mouses-speed), a quarter slower or faster |
 | More | A list of the smaller settings, below |
 
-More has a row for each:
+More has a row for each. Drag the list up for the last one:
 
+- **Keyboard** shows [Zygone's own keyboard](#zygones-keyboard) at the bottom of the screen, or hides it.
+- **Use the camera area** lets the desktop have the strip beside the camera too. Off, as at first, the screen
+  begins below the camera, and the strip stays black. Phones without a cutout show the row dimmed.
 - **Brightness** of the phone's screen, 10 percent dimmer or brighter, on the same scale as Android's own
   slider. With Android's UI on, Android keeps it as its own brightness, so it is still set when you go back.
   During `--takeover` it lasts until Android comes back.
-- **Use the camera area** lets the desktop have the strip beside the camera too. Off, as at first, the screen
-  begins below the camera, and the strip stays black. Phones without a cutout show the row dimmed.
 - **Android** and its Return button: back to Android, as Volume Down held for 5 seconds does. See [the
-  phone's own keys](#the-phones-own-keys). It takes two taps, More and then Return.
+  phone's own keys](#the-phones-own-keys).
 
 A tap anywhere beside the card closes it. To move the bar, hold a finger still on it for half a second, then drag
 it up or down, or across to the other edge. It stays where it was put the next time, and fades when it has not
@@ -47,6 +48,28 @@ turn is one more tap.
 The bar and the card are Zygone's, not the desktop's: a finger on them never reaches the desktop. So they work
 even when a desktop has turned or scaled itself and its own touch no longer lands where it should. A touch that
 starts in the bar's strip, about 6 mm wide, is the menu's: drag a window's scroll bar from below or above it.
+
+## Zygone's keyboard
+
+For a guest with no keyboard of its own, such as a terminal shown alone. Open it from the menu: More, then
+Keyboard. It sits at the bottom of the screen, and the desktop or terminal is made shorter to stay above it, as
+with Android's own keyboard. Close it from the same row, or on the keyboard with Fn and then Hide keyboard. That
+takes two taps on purpose, so a stray thumb cannot take away the only way to type.
+
+- The strip on top is the same on every page: Esc, Tab, Ctrl, Alt, `|`, `~` and the arrows, in vim's h j k l
+  order.
+- `?123` has the digits and the symbols a shell types most. `1/2` swaps its middle row for the rest, and `ABC`
+  goes back to the letters. Fn has F1 to F12, Super, Home, End, Page Up, Page Down, Insert and Delete.
+- `-`, `.` and `/` are on the bottom row of every page.
+- A tap on a page key stays on that page. To type one symbol, hold the page key, tap the symbol with another
+  finger, and let go: it goes back.
+- Shift, Ctrl, Alt and Super stay down for the next key: tap Ctrl, then C, for Ctrl+C. Tap one twice to keep it
+  down, and once more to let it go. Shift kept down is Caps Lock, which changes only the letters, so `-` stays
+  `-`.
+- A held key repeats, as on any keyboard.
+
+Its keys reach the desktop as a keyboard's do, through the US layout, and its labels are US. Each visit starts
+with it hidden.
 
 ## The touchscreen as a touchpad
 

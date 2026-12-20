@@ -49,6 +49,22 @@ struct keyboard {
   struct wl_listener focus_gone;
 };
 
+struct osk_key;
+/* Zygone's own keyboard, osk.c's. */
+struct osk {
+  bool shown;
+  int layer, fn_from; /* osk.c's enum, and where Fn goes back to */
+  int holder;         /* the finger on a layer key, plus one: 0 for none */
+  int held_from;      /* the layer before that key went down */
+  bool used;          /* another key went down while it was held */
+  int mods[4];        /* Shift, Ctrl, Alt, Super: off, once or locked */
+  struct {
+    const struct osk_key *key; /* NULL when it is on none */
+    int layer, row, col;       /* where that key was */
+    bool shift;                /* Shift went down for it alone */
+  } fingers[MAX_FINGERS];
+};
+
 struct server {
   struct wl_display *display;
   struct wl_event_loop *loop;
@@ -96,6 +112,7 @@ struct server {
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;
+  struct osk osk;
   struct wl_list data_devices;   /* wl_data_device resources */
   struct data_source *selection; /* what a paste gets, or NULL */
   struct wl_list touches;        /* wl_touch resources */
@@ -345,6 +362,19 @@ void menu_destroy(struct server *server);
 bool menu_wants(struct server *server, double x, double y);
 /* A finger that the menu took moved, or lifted when down is false. */
 void menu_finger(struct server *server, bool down, double x, double y);
+
+/* osk.c: Zygone's own keyboard, docked at the bottom, for a guest with none. */
+void osk_show(struct server *server, bool on);
+/* For the panel as it is now, or gone when hidden. */
+void osk_draw(struct server *server);
+/* In the panel's pixels, 0 while hidden: the windows are this much shorter. */
+int osk_height(const struct server *server);
+/* A finger going down at x, y belongs to the keyboard, and pressed its key. */
+bool osk_wants(struct server *server, int finger, double x, double y);
+/* A finger the keyboard took lifted. */
+void osk_lift(struct server *server, int finger);
+/* Every key and modifier it holds goes up, and it is on its letters again. */
+void osk_release(struct server *server);
 
 /* keyboard.c */
 void keyboard_init(struct server *server);

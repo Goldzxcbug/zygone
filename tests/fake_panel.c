@@ -108,14 +108,14 @@ static void setting(void *data, int kind, int value) {
   }
 }
 
-/* MENU: Zygone's menu and its button, laid over the picture as SurfaceFlinger
- * would, the button on top. */
+/* MENU: Zygone's keyboard, menu and button, laid over the picture as
+ * SurfaceFlinger would, in that order from the bottom. */
 struct overlay {
   uint32_t *image;
   int width, height, x, y; /* the picture's size, the panel's place */
   double density;          /* the picture's pixels to the panel's one */
 };
-static struct overlay overlays[2]; /* the menu, the button */
+static struct overlay overlays[3]; /* the keyboard, the menu, the button */
 
 static void lay(const struct panel *panel, const struct overlay *o) {
   const int stride = panel->width + PAD;
@@ -139,7 +139,7 @@ static void lay(const struct panel *panel, const struct overlay *o) {
 }
 
 static void lay_menu(const struct panel *panel) {
-  for (int i = 0; i < 2; i++)
+  for (int i = 0; i < 3; i++)
     lay(panel, &overlays[i]);
 }
 
@@ -164,14 +164,19 @@ static void put(struct panel *panel, struct overlay *o, const uint32_t *image,
   lay_menu(panel);
 }
 
+static void keyboard(struct panel *panel, const uint32_t *image, int width,
+                     int height, int x, int y, double density) {
+  put(panel, &overlays[0], image, width, height, x, y, density);
+}
+
 static void menu(struct panel *panel, const uint32_t *image, int width,
                  int height, int x, int y, double density) {
-  put(panel, &overlays[0], image, width, height, x, y, density);
+  put(panel, &overlays[1], image, width, height, x, y, density);
 }
 
 static void button(struct panel *panel, const uint32_t *image, int width,
                    int height, int x, int y, double density) {
-  put(panel, &overlays[1], image, width, height, x, y, density);
+  put(panel, &overlays[2], image, width, height, x, y, density);
 }
 
 /* SIGUSR2, as zygone's CONTROL_HIDE and then CONTROL_SHOW: Android's UI over a
@@ -349,6 +354,7 @@ int main(int argc, char **argv) {
   if (getenv("MENU")) {
     panel.menu = menu;
     panel.button = button;
+    panel.keyboard = keyboard;
   }
   /* WIDTH and HEIGHT are the glass's; the guest sees them turned and zoomed. */
   panel_view(&panel, getenv("TURN") ? atoi(getenv("TURN")) : 0,

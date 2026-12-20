@@ -77,8 +77,9 @@ static int (*from_handle)(const AHardwareBuffer_Desc *desc,
 /* One panel in this process. */
 static ANativeWindow *window;
 static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer,
-    *menu_layer, *button_layer;
-static bool pixels_shown, picture_shown, cursor_shown, menu_shown, button_shown;
+    *menu_layer, *button_layer, *keyboard_layer;
+static bool pixels_shown, picture_shown, cursor_shown, menu_shown, button_shown,
+    keyboard_shown;
 static const struct panel *the_panel;
 
 /* Where a rectangle of the turned and zoomed picture is on the glass, below the
@@ -516,8 +517,9 @@ static bool own_init(struct panel *panel) {
   return true;
 }
 
-/* A layer of premultiplied pixels above the picture: the mouse's cursor, and
- * the menu above that. Moving it moves the layer, and nothing is drawn. */
+/* A layer of premultiplied pixels above the picture: Zygone's keyboard, the
+ * mouse's cursor above it, and the menu above that. Moving it moves the layer,
+ * and nothing is drawn. */
 static void overlay(ASurfaceControl *layer, bool *shown, int z,
                     struct panel *panel, const uint32_t *pixels, int width,
                     int height, int x, int y, double density) {
@@ -575,20 +577,26 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
 
 static void cursor(struct panel *panel, const uint32_t *pixels, int width,
                    int height, int x, int y) {
-  overlay(cursor_layer, &cursor_shown, 2, panel, pixels, width, height, x, y,
+  overlay(cursor_layer, &cursor_shown, 3, panel, pixels, width, height, x, y,
           1);
 }
 
 static void menu(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y, double density) {
-  overlay(menu_layer, &menu_shown, 3, panel, pixels, width, height, x, y,
+  overlay(menu_layer, &menu_shown, 4, panel, pixels, width, height, x, y,
           density);
 }
 
 static void button(struct panel *panel, const uint32_t *pixels, int width,
                    int height, int x, int y, double density) {
-  overlay(button_layer, &button_shown, 4, panel, pixels, width, height, x, y,
+  overlay(button_layer, &button_shown, 5, panel, pixels, width, height, x, y,
           density);
+}
+
+static void keyboard(struct panel *panel, const uint32_t *pixels, int width,
+                     int height, int x, int y, double density) {
+  overlay(keyboard_layer, &keyboard_shown, 2, panel, pixels, width, height, x,
+          y, density);
 }
 
 void layer_view(struct panel *panel, int turn, int zoom) {
@@ -625,9 +633,11 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
   }
   menu_layer = ASurfaceControl_createFromWindow(window, "zygone menu");
   button_layer = ASurfaceControl_createFromWindow(window, "zygone button");
-  if (menu_layer && button_layer) {
+  keyboard_layer = ASurfaceControl_createFromWindow(window, "zygone keyboard");
+  if (menu_layer && button_layer && keyboard_layer) {
     panel->menu = menu;
     panel->button = button;
+    panel->keyboard = keyboard;
   }
   if (!panel->gpu)
     return;

@@ -66,22 +66,32 @@ static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_DIMMER_X 194
 #define MENU_BRIGHTER_X 282
 #define MENU_BRIGHTNESS_LEAST 10 /* the menu never blacks the panel out */
-#define MENU_ROWS 3
+#define MENU_ROWS 4              /* Keyboard, Camera, Brightness, Android */
 /* How far the list scrolls, in u. The scroll bar at card x 323 to 326. */
 #define MENU_LIST_MOST                                                         \
   (MENU_ROWS * MENU_ROW_H > MENU_LIST_H ? MENU_ROWS * MENU_ROW_H - MENU_LIST_H \
                                         : 0)
 #define MENU_SCROLL_X 323
 
+/* The highest and the lowest the handle's middle goes. With Zygone's keyboard
+ * up, keyboard pixels tall, its zone stays 8u clear of the keys. */
+static inline void menu_handle_range(int width, int height, int keyboard,
+                                     double *top, double *bottom) {
+  const double u = menu_u(width, height);
+  *top = (MENU_CORNER + MENU_ZONE_H / 2) * u;
+  *bottom = keyboard > 0 ? height - keyboard - (MENU_ZONE_H / 2 + 8) * u
+                         : height - *top;
+}
+
 /* The handle's middle where it was put: on the left or the right side, place
  * of 1000 of the way down what it can reach. */
-static inline void menu_button_at(int width, int height, int right, int place,
-                                  double *x, double *y) {
-  const double u = menu_u(width, height),
-               top = (MENU_CORNER + MENU_ZONE_H / 2) * u,
-               middle = (MENU_BAR_D + MENU_BAR_W / 2) * u;
+static inline void menu_button_at(int width, int height, int keyboard,
+                                  int right, int place, double *x, double *y) {
+  const double middle = (MENU_BAR_D + MENU_BAR_W / 2) * menu_u(width, height);
+  double top, bottom;
+  menu_handle_range(width, height, keyboard, &top, &bottom);
   *x = right ? width - middle : middle;
-  *y = top + (height - 2 * top) * place / 1000;
+  *y = top + (bottom - top) * place / 1000;
 }
 
 /* Whether a finger at x, y is on the handle whose middle is at bx, by. */

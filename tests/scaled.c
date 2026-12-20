@@ -14,6 +14,7 @@
  * cropped by wp_viewporter, as a nested KWin and Xwayland ask. With pixel it
  * is one pixel of one colour, stretched, with a see-through one on it. */
 #include "../src/server/menu.h"
+#include "../src/server/osk.h"
 #include "../src/server/ring.h"
 
 #include <fcntl.h>
@@ -344,7 +345,7 @@ static void tap(const char *path, int fingers) {
 }
 
 /* The keys a wl_keyboard got, as pressed and released. */
-static uint32_t keys_got[8];
+static uint32_t keys_got[32];
 static int keys_count;
 static void keymap(void *data, struct wl_keyboard *keyboard, uint32_t format,
                    int fd, uint32_t size) {
@@ -375,7 +376,7 @@ static void key(void *data, struct wl_keyboard *keyboard, uint32_t serial,
   (void)keyboard;
   (void)serial;
   (void)time;
-  if (keys_count < 8)
+  if (keys_count < 32)
     keys_got[keys_count++] = code * 2 + state; /* the code, and down or up */
 }
 static void modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial,
@@ -527,9 +528,10 @@ int main(int argc, char **argv) {
              ghost = argc > 7 && !strcmp(argv[7], "ghost"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
+             keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
-                          !more && !ghost && !hidden && !volume,
+                          !more && !ghost && !hidden && !volume && !keyboard,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -538,6 +540,11 @@ int main(int argc, char **argv) {
   const int glass_w = width, glass_h = height,
             view_turn = turned ? atoi(argv[8]) : 0,
             zoom = turned && argc > 9 ? atoi(argv[9]) : 100;
+  const int keys_turn = keyboard && argc > 8 ? atoi(argv[8]) : 0;
+  if (keys_turn) {
+    width = glass_h;
+    height = glass_w;
+  }
   if (turned) {
     width = (view_turn % 180 ? glass_h : glass_w) * 100 / zoom;
     height = (view_turn % 180 ? glass_w : glass_h) * 100 / zoom;
@@ -724,6 +731,136 @@ int main(int argc, char **argv) {
     return failed;
   }
 
+  if (keyboard) {
+    /* Zygone's own keyboard, opened from the menu's More: the window is told
+     * the space above it, and its keys reach the window as a keyboard's. Shift
+     * and Ctrl once, a layer held for one symbol, Caps Lock on and off, then
+     * Fn and Hide give the window its height back. Turned 90 when argv[8]
+     * says so: the glass is then the panel on its side. */
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
+                             NULL);
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    const double taps[][2] = {
+        {bx, by},
+        {cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u,
+         cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
+        {cx + (MENU_LIST_X + 100) * u,
+         cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u}};
+    for (int i = 0; i < 3; i++) {
+      const int x = (int)taps[i][0], y = (int)taps[i][1];
+      tap_at(argv[3], keys_turn ? glass_w - 1 - y : x, keys_turn ? x : y);
+      settle(display);
+    }
+    const struct osk_grid g = osk_grid(width / u, width > height);
+    const int tall = (int)lround(g.height * u);
+    for (int i = 0; i < 30 && told_height == height; i++)
+      settle(display);
+    expect("the window above the keyboard", told_width, told_height, width,
+           height - tall);
+    /* It takes that size, and sits at the top: no black above it. */
+    wl_surface_attach(surface, buffer(width, height - tall, 0xff204060, false),
+                      0, 0);
+    wl_surface_damage(surface, 0, 0, width, height - tall);
+    wl_surface_commit(surface);
+    settle(display);
+    usleep(100000);
+    settle(display);
+    const uint8_t *seen = panel_open(argv[2], width, height);
+    expect("the window's top and bottom lines, flush with the keyboard",
+           panel_at(seen, width, width / 2, 0) == 0xff204060u,
+           panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
+           1, 1);
+
+    /* Each: finger, row, its kind, slot, and whether this packet lifts it. */
+    static const struct {
+      int slot, row, kind, col;
+      bool down, up;
+    } presses[] = {
+        {0, 1, OSK_TEN, 0, true, true},     /* q */
+        {0, 3, OSK_SHIFT, 0, true, true},   /* Shift, once */
+        {0, 2, OSK_STAGGER, 0, true, true}, /* a */
+        {0, 4, OSK_BOTTOM, 0, true, true},  /* ?123 */
+        {0, 1, OSK_TEN, 1, true, true},     /* 2 */
+        {0, 4, OSK_BOTTOM, 0, true, true},  /* ABC */
+        {0, 0, OSK_TEN, 2, true, true},     /* Ctrl, once */
+        {0, 3, OSK_SHIFT, 3, true, true},   /* c */
+        {0, 4, OSK_BOTTOM, 0, true, false}, /* ?123 held */
+        {1, 2, OSK_TEN, 2, true, true},     /* $ with another finger */
+        {0, 4, OSK_BOTTOM, 0, false, true}, /* ?123 let go: letters again */
+        {0, 1, OSK_TEN, 0, true, true},     /* q */
+        {0, 3, OSK_SHIFT, 0, true, true},   /* Shift, once */
+        {0, 3, OSK_SHIFT, 0, true, true},   /* locked: Caps Lock */
+        {0, 3, OSK_SHIFT, 0, true, true},   /* off */
+        {0, 4, OSK_BOTTOM, 1, true, true},  /* Fn */
+        {0, 2, OSK_FN_TOP, 3, true, true},  /* Hide keyboard */
+    };
+    for (size_t i = 0; i < sizeof(presses) / sizeof(presses[0]); i++) {
+      double x, w;
+      osk_slot(&g, (enum osk_row)presses[i].kind, presses[i].col, &x, &w);
+      const int px = (int)((x + w / 2) * u),
+                py =
+                    height - tall +
+                    (int)((g.top[presses[i].row] + g.tall[presses[i].row] / 2) *
+                          u);
+      const int gx = keys_turn ? glass_w - 1 - py : px,
+                gy = keys_turn ? px : py;
+      if (presses[i].down)
+        finger_at(argv[3], presses[i].slot, gx, gy, true);
+      if (presses[i].up)
+        finger_at(argv[3], presses[i].slot, -1, 0, true);
+      usleep(20000);
+      settle(display);
+    }
+    static const uint32_t wanted[] = {KEY_Q * 2 + 1,
+                                      KEY_Q * 2,
+                                      KEY_LEFTSHIFT * 2 + 1,
+                                      KEY_A * 2 + 1,
+                                      KEY_A * 2,
+                                      KEY_LEFTSHIFT * 2,
+                                      KEY_2 * 2 + 1,
+                                      KEY_2 * 2,
+                                      KEY_LEFTCTRL * 2 + 1,
+                                      KEY_C * 2 + 1,
+                                      KEY_C * 2,
+                                      KEY_LEFTCTRL * 2,
+                                      KEY_LEFTSHIFT * 2 + 1,
+                                      KEY_4 * 2 + 1,
+                                      KEY_4 * 2,
+                                      KEY_LEFTSHIFT * 2,
+                                      KEY_Q * 2 + 1,
+                                      KEY_Q * 2,
+                                      KEY_LEFTSHIFT * 2 + 1,
+                                      KEY_LEFTSHIFT * 2,
+                                      KEY_CAPSLOCK * 2 + 1,
+                                      KEY_CAPSLOCK * 2,
+                                      KEY_CAPSLOCK * 2 + 1,
+                                      KEY_CAPSLOCK * 2};
+    const int count = (int)(sizeof(wanted) / sizeof(wanted[0]));
+    for (int i = 0; i < 40 && keys_count < count; i++) {
+      usleep(50000);
+      settle(display);
+    }
+    expect("keys heard", keys_count, 0, count, 0);
+    for (int i = 0; i < count && i < keys_count; i++)
+      if (keys_got[i] != wanted[i]) {
+        fprintf(stderr, "key %d: got %u %s, wanted %u %s\n", i, keys_got[i] / 2,
+                keys_got[i] % 2 ? "down" : "up", wanted[i] / 2,
+                wanted[i] % 2 ? "down" : "up");
+        failed = 1;
+      }
+    for (int i = 0; i < 30 && told_height != height; i++)
+      settle(display);
+    expect("Hide keyboard: the window's height back", told_width, told_height,
+           width, height);
+    return failed;
+  }
+
   if (hidden) {
     /* Back to Android without a takeover: the guest stays connected but gets
      * no frame and no touch until it is shown again. argv[8] is the fake
@@ -772,7 +909,7 @@ int main(int argc, char **argv) {
            300);
     const uint8_t *panel = panel_open(argv[2], width, height);
     double bx, by, cx, cy;
-    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
     ghost_tap_at(argv[3], (int)bx, (int)by);
     settle(display);
     const double u = menu_u(width, height);
@@ -803,7 +940,7 @@ int main(int argc, char **argv) {
     touch_x = -1;
     const uint8_t *panel = panel_open(argv[2], width, height);
     double bx, by, cx, cy;
-    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
     expect("the handle: its light line",
            (panel_at(panel, width, (int)bx, (int)by) & 0xff) > 0xc0, 0, 1, 0);
     tap_at(argv[3], (int)bx, (int)by);
@@ -836,7 +973,7 @@ int main(int argc, char **argv) {
     panel = panel_open(argv[2], zoomed_w, zoomed_h);
     u = menu_u(zoomed_w, zoomed_h);
     double lx, ly;
-    menu_button_at(zoomed_w, zoomed_h, 0, 0, &lx, &ly);
+    menu_button_at(zoomed_w, zoomed_h, 0, 0, 0, &lx, &ly);
     ly = (by + 68) / 1.25;
     expect("held and dragged: on the left",
            (panel_at(panel, zoomed_w, (int)lx, (int)ly) & 0xff) > 0xc0, 0, 1,
@@ -875,7 +1012,7 @@ int main(int argc, char **argv) {
     settle(display);
     const double u = menu_u(width, height);
     double bx, by, cx, cy;
-    menu_button_at(width, height, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
     menu_card_at(width, height, bx, by, &cx, &cy);
     tap_at(argv[3], (int)bx, (int)by + top);
     settle(display);
@@ -883,7 +1020,7 @@ int main(int argc, char **argv) {
            (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u) + top);
     settle(display);
     tap_at(argv[3], (int)(cx + (MENU_LIST_X + MENU_BRIGHTER_X) * u),
-           (int)(cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u) + top);
+           (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u) + top);
     settle(display);
     tap_at(argv[3], (int)(cx + (MENU_LIST_X + 100) * u),
            (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u) + top);

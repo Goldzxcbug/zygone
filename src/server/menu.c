@@ -39,6 +39,7 @@ enum target {
   DIMMER, /* More's list */
   BRIGHTER,
   CUTOUT,
+  KEYBOARD_ROW,
   SCROLL, /* a finger that went down on the list and moved: it scrolls */
 };
 
@@ -64,7 +65,8 @@ enum glyph {
   ANDROID,
   SLIDERS, /* More */
   SUN,
-  NOTCH, /* a phone with its camera's notch */
+  NOTCH,    /* a phone with its camera's notch */
+  KEYBOARD, /* a keyboard's outline, its keys and space */
 };
 
 /* A glyph drawn on a 24 by 24 grid, the box's top left at x, y. ground is the
@@ -168,6 +170,12 @@ static void glyph(const struct canvas *c, enum glyph which, double x, double y,
     OUTLINE(6, 2, 18, 22, 3, 1.75);
     draw_round_rect(c, x + 9.5 * s, y + 2 * s, 5 * s, 3 * s, 1.5 * s, ink);
     break;
+  case KEYBOARD:
+    OUTLINE(2, 6, 22, 18, 2.5, 1.75);
+    for (int i = 0; i < 4; i++)
+      draw_circle(c, x + (6 + 4 * i) * s, y + 10 * s, s, ink);
+    LINE(8, 14, 16, 14, 2);
+    break;
   }
 #undef LINE
 #undef ARC
@@ -187,7 +195,8 @@ static double density(const struct panel *panel) {
 /* The handle's middle, where it was put. */
 static void handle_middle(const struct server *server, double *x, double *y) {
   const struct panel *panel = server->panel;
-  menu_button_at(panel->width, panel->height, !server->menu.left,
+  menu_button_at(panel->width, panel->height, osk_height(server),
+                 !server->menu.left,
                  server->menu.placed ? server->menu.place : MENU_PLACE, x, y);
 }
 
@@ -310,6 +319,26 @@ static int dimmer(int percent) {
   return next < MENU_BRIGHTNESS_LEAST ? MENU_BRIGHTNESS_LEAST : next;
 }
 
+/* A row of More's with a switch, its top at t: on or off, or greyed out when
+ * the phone cannot do it. A finger on the row shows on all of it. */
+static void switch_row(const struct canvas *c, double u, double t, bool pressed,
+                       enum glyph which, const char *name, bool can, bool on) {
+  if (pressed)
+    draw_round_rect(c, 0, t * u, MENU_LIST_W * u, MENU_ROW_H * u, 10 * u,
+                    draw_colour(KEY, 0.60));
+  glyph(c, which, 12 * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
+        draw_colour(0, 0.88));
+  text_from(c, u, 44, t + 24, 14, 200, draw_colour(can ? INK : LABEL, 1), name);
+  draw_round_rect(c, 256 * u, (t + 12) * u, 40 * u, 24 * u, 12 * u,
+                  !can ? draw_colour(KEY, 0.40)
+                  : on ? draw_colour(INK, 1)
+                       : draw_colour(KEY, 1));
+  draw_circle(c, (on ? 284 : 268) * u, (t + 24) * u, 9 * u,
+              !can ? draw_colour(INK, 0.25)
+              : on ? draw_colour(0, 1)
+                   : draw_colour(LABEL, 1));
+}
+
 /* More's rows, in a picture of their own from the first row's top left, which
  * the card shows through its window from scroll down. Each row: an icon, its
  * name, and a small control at its right. */
@@ -322,7 +351,18 @@ static void more_stage(const struct canvas *c, const struct server *server,
   for (int i = 1; i < MENU_ROWS; i++)
     draw_round_rect(c, (l + 44) * u, rh * i * u, 252 * u, u, 0, divider);
 
+  /* Two switches, then Brightness and Android. */
   double t = 0; /* the row's top */
+  switch_row(c, u, t, target == KEYBOARD_ROW, KEYBOARD, "Keyboard", true,
+             server->osk.shown);
+
+  t += rh;
+  const bool camera = has_camera(panel);
+  switch_row(c, u, t, target == CUTOUT, NOTCH,
+             camera ? "Use the camera area" : "No camera cutout", camera,
+             under_camera(panel));
+
+  t += rh;
   const int percent = server->menu.brightness;
   char value[16];
   snprintf(value, sizeof(value), percent > 0 ? "%d%%" : "-", percent);
@@ -335,24 +375,6 @@ static void more_stage(const struct canvas *c, const struct server *server,
             value);
   key(c, u, l + MENU_BRIGHTER_X, t + 24, 28, PLUS, 14, target == BRIGHTER,
       percent <= 0 || percent >= 100);
-
-  t += rh;
-  const bool camera = has_camera(panel), on = under_camera(panel);
-  if (target == CUTOUT)
-    draw_round_rect(c, l * u, t * u, w * u, rh * u, 10 * u,
-                    draw_colour(KEY, 0.60));
-  glyph(c, NOTCH, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
-        sheet);
-  text_from(c, u, l + 44, t + 24, 14, 200, draw_colour(camera ? INK : LABEL, 1),
-            camera ? "Use the camera area" : "No camera cutout");
-  draw_round_rect(c, (l + 256) * u, (t + 12) * u, 40 * u, 24 * u, 12 * u,
-                  !camera ? draw_colour(KEY, 0.40)
-                  : on    ? draw_colour(INK, 1)
-                          : draw_colour(KEY, 1));
-  draw_circle(c, (l + (on ? 284 : 268)) * u, (t + 24) * u, 9 * u,
-              !camera ? draw_colour(INK, 0.25)
-              : on    ? draw_colour(0, 1)
-                      : draw_colour(LABEL, 1));
 
   t += rh;
   const bool pressed = target == LEAVE;
@@ -582,22 +604,24 @@ static int card_target(const struct server *server, double x, double y) {
       return TOUCHPAD;
   } else {
     /* More's list, in row coordinates. The keys and Return take the row's
-     * height, the camera's switch the whole row. */
+     * height, the switches the whole row. */
     x += MENU_STAGE_X - MENU_LIST_X;
     y += MENU_STAGE_Y - MENU_LIST_Y;
     if (x < 0 || x > MENU_LIST_W || y < 0 || y > MENU_LIST_H)
       return -1;
     const int row = (int)((y + server->menu.scroll) / MENU_ROW_H);
     const int percent = server->menu.brightness;
-    if (row == 0 && fabs(x - MENU_DIMMER_X) <= 22 &&
-        percent > MENU_BRIGHTNESS_LEAST)
-      return DIMMER;
-    if (row == 0 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
-        percent < 100)
-      return BRIGHTER;
+    if (row == 0)
+      return KEYBOARD_ROW;
     if (row == 1 && has_camera(server->panel))
       return CUTOUT;
-    if (row == 2 && x >= 216 && x <= 304)
+    if (row == 2 && fabs(x - MENU_DIMMER_X) <= 22 &&
+        percent > MENU_BRIGHTNESS_LEAST)
+      return DIMMER;
+    if (row == 2 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
+        percent < 100)
+      return BRIGHTER;
+    if (row == 3 && x >= 216 && x <= 304)
       return LEAVE;
   }
   return -1;
@@ -668,6 +692,10 @@ static void act(void *data) {
     const int now = server->menu.brightness;
     ask(server, CONTROL_BRIGHTNESS,
         action == DIMMER ? dimmer(now) : brighter(now));
+  } else if (action == KEYBOARD_ROW) { /* then it is typed on: the card goes */
+    server->menu.open = false;
+    osk_show(server, !server->osk.shown);
+    menu_draw(server);
   } else if (action == CUTOUT) {
     ask(server, CONTROL_CUTOUT, !under_camera(panel));
   } else if (action == TOUCHSCREEN || action == TOUCHPAD) {
@@ -724,11 +752,13 @@ static void handle_finger(struct server *server, bool down, double x,
     }
     break;
   case MOVING: {
-    const double e = MENU_EDGE * u, top = (MENU_CORNER + MENU_ZONE_H / 2) * u;
+    const double e = MENU_EDGE * u;
+    double top, bottom;
+    menu_handle_range(panel->width, panel->height, osk_height(server), &top,
+                      &bottom);
     const double gx = fmin(fmax(x + server->menu.grab_x, e + 8 * u),
                            panel->width - e - 8 * u),
-                 gy = fmin(fmax(y + server->menu.grab_y, top),
-                           panel->height - top);
+                 gy = fmin(fmax(y + server->menu.grab_y, top), bottom);
     if (down) { /* only the layer moves, nothing is drawn */
       put_handle(server, NULL, true, gx, gy);
       break;
@@ -736,7 +766,7 @@ static void handle_finger(struct server *server, bool down, double x,
     server->menu.phase = DONE;
     server->menu.left = gx < panel->width / 2.0;
     server->menu.place =
-        (int)fmin(lround((gy - top) / (panel->height - 2 * top) * 1000), 999);
+        (int)fmin(lround((gy - top) / (bottom - top) * 1000), 999);
     server->menu.placed = true;
     ask(server, CONTROL_BUTTON,
         server->menu.place + (server->menu.left ? 0 : 1000));
@@ -812,9 +842,9 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   }
   /* A choice stays pressed until zygone's answer draws it made: drawn plain
    * in between, it flashed off first. */
-  const bool choice =
-      target == CUTOUT || ((target == TOUCHSCREEN || target == TOUCHPAD) &&
-                           server->pad.on != (target == TOUCHPAD));
+  const bool choice = target == CUTOUT || target == KEYBOARD_ROW ||
+                      ((target == TOUCHSCREEN || target == TOUCHPAD) &&
+                       server->pad.on != (target == TOUCHPAD));
   if (!choice || target != lifted)
     menu_draw(server); /* no longer pressed */
   if (target > HANDLE && target == lifted) {

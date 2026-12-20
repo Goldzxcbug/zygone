@@ -93,5 +93,6 @@ void server_resized(struct server *server) {
    * larger than the new one, and Exynos' gralloc then refuses to lock. */
   server->damage = (struct rect){0};
   server_damage_all(server);
-  menu_draw(server); /* at the new size, turned */
+  osk_draw(server); /* at the new size, turned */
+  menu_draw(server);
 }

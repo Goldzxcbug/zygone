@@ -64,6 +64,10 @@ struct panel {
    * cannot show it. */
   void (*menu)(struct panel *panel, const uint32_t *pixels, int width,
                int height, int x, int y, double density);
+  /* Above the picture, below the cursor: Zygone's keyboard. As menu(), and
+   * NULL where menu is. */
+  void (*keyboard)(struct panel *panel, const uint32_t *pixels, int width,
+                   int height, int x, int y, double density);
   /* Above that: the handle that opens the menu. NULL where menu is. */
   void (*button)(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y, double density);
