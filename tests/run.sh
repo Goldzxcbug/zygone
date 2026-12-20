@@ -34,6 +34,11 @@ check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
 check "the server ends after the last window" ended
 
+# Turned, he is wider than tall, and each hop lifts him toward the top.
+TURN=90 server
+check "Clawd on a panel turned 90" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "the server ends after him" ended
+
 # Clawd draws as fast as it is told to. The panel says 90 Hz here, and its clock says otherwise.
 VSYNC_MS=50 server
 check "Clawd on a panel with a slow clock" timeout 10 "$BIN/clawd" "$T/socket" 2

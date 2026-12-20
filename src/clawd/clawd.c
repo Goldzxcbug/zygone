@@ -54,7 +54,12 @@ static long long now_ms(void) {
 
 static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {
   const int width = c->width, height = c->height;
-  const int cell_w = width / 27, cell_h = cell_w * 12 / 5;
+  /* From the width, or the height when that is less, as on a panel turned on
+   * its side: he is centred, and a hop lifts him a row, so ROWS rows and a row
+   * on each side must fit. */
+  const int by_height = height * 5 / (12 * (ROWS + 2));
+  const int cell_w = width / 27 < by_height ? width / 27 : by_height,
+            cell_h = cell_w * 12 / 5;
   const int range = width > COLS * cell_w ? width - COLS * cell_w : 0;
 
   /* walk: there and back in 8 s; hop: 0.5 s each, one leg swap per hop; blink:
@@ -69,7 +74,7 @@ static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {
   for (int y = 0; y < height; y++) {
     uint32_t *line = pixels + (size_t)y * (size_t)width;
     const int row = y < top || cell_h == 0 ? ROWS : (y - top) / cell_h;
-    if (row < ROWS && y > top && (y - top) % cell_h != 0) {
+    if (row < ROWS && y > 0 && y > top && (y - top) % cell_h != 0) {
       memcpy(line, line - width,
              (size_t)width * 4); /* every line of a cell is the same */
       continue;
