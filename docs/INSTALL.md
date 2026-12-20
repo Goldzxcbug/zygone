@@ -25,44 +25,52 @@ Android 10 is enough for all of it. A few parts need more, and without them Zygo
 
 ## Install
 
-Zygone is one file, `zygone`. It installs no app, no module and no service.
+Zygone is one program, `zygone`, shipped as a Magisk and KernelSU module that puts it on the PATH. It
+installs no app and no service.
 
-1. **Get the file.** Download the tarball, `zygone-vVERSION-COMMIT.tar.gz`, from the
-   [releases page](https://github.com/ravindu644/zygone/releases), and unpack it with `tar -xzf`. Its
-   `aarch64/zygone` is for a phone with a 64-bit kernel, also when its Android is 32-bit. Only a phone whose
-   kernel is 32-bit ARM takes `armhf/zygone`, which was built and has not run on a phone yet. `SHA256SUMS`
-   on the same page has the tarball's checksum.
+1. **Get the zip,** `zygone-vVERSION-COMMIT.zip`, from the
+   [releases page](https://github.com/ravindu644/zygone/releases). `SHA256SUMS` on the same page has its
+   checksum.
 
-   Or build it yourself:
+2. **Install it** in Magisk or KernelSU as a module, from the zip, and reboot. It keeps the program this
+   phone's kernel runs: the 64-bit one for a 64-bit kernel, also when Android is 32-bit, or the 32-bit ARM
+   one for a 32-bit kernel, which was built but has not run on a phone yet. KernelSU puts a module's
+   programs in `/system/bin` only through a metamodule that mounts them, such as
+   [meta-magic_mount-rs](https://github.com/Tools-cx-app/meta-magic_mount-rs): install one first.
+
+   Then open a root shell, with `adb shell` and `su`, or in a terminal app on the phone. Every command but
+   `zygone help` needs root. `zygone` leaves the terminal app's groups, so it outlives the app, also when
+   `--takeover` stops it.
+
+   **By hand,** without a module manager: unzip the zip. Its `bin/zygone` is the 64-bit program and
+   `bin/zygone-armhf` the 32-bit one. Copy the one you need to `/data/local/tmp`, not to `/data/local/zygone`,
+   which is the folder Zygone keeps its settings in, and use it from there as `./zygone`:
 
    ```
-   git clone --recurse-submodules https://github.com/ravindu644/zygone
-   cd zygone
-   make          # output/zygone, for a 64-bit kernel
-   make armhf    # output/zygone-armhf, for a 32-bit one
-   ```
-
-   What the build needs, and the script that installs it on Debian 13, is in
-   [TOOLCHAINS.md](../TOOLCHAINS.md).
-
-2. **Copy it to the phone,** and open a root shell there:
-
-   ```
-   adb push zygone /data/local/tmp/      # output/zygone if you built it
+   adb push bin/zygone /data/local/tmp/
    adb shell
    su
    cd /data/local/tmp
    chmod 755 zygone
    ```
 
-   The other pages write `zygone` for `/data/local/tmp/zygone`. Every command but `zygone help` needs root.
-   A root shell in a terminal app on the phone does as well: `zygone` leaves the app's groups, so it
-   outlives the app, also when `--takeover` stops it.
+   **Or build it yourself:**
+
+   ```
+   git clone --recurse-submodules https://github.com/ravindu644/zygone
+   cd zygone
+   make          # output/zygone, for a 64-bit kernel
+   make armhf    # output/zygone-armhf, for a 32-bit one
+   make module   # both, as the module zip in output/
+   ```
+
+   What the build needs, and the script that installs it on Debian 13, is in
+   [TOOLCHAINS.md](../TOOLCHAINS.md).
 
 3. **Ask whether this phone can do it.** This changes nothing on the phone:
 
    ```
-   ./zygone check
+   zygone check
    ```
 
    Each line starts with `ok` or `FAIL`. With no `FAIL`, go on. What each line means is under
@@ -71,7 +79,7 @@ Zygone is one file, `zygone`. It installs no app, no module and no service.
 4. **Show Clawd.** He is Zygone's own small test program:
 
    ```
-   ./zygone clawd
+   zygone clawd
    ```
 
    Clawd walks, hops and blinks on the phone's screen for 15 seconds. Then Android's screen is back. Volume
@@ -84,8 +92,8 @@ Zygone is one file, `zygone`. It installs no app, no module and no service.
 2. **Start Zygone for it,** in the root shell on the phone:
 
    ```
-   ./zygone start -n "Debian 13"         # a Droidspaces container, by its name
-   ./zygone start --root /data/debian    # or a chroot, by its folder
+   zygone start -n "Debian 13"           # a Droidspaces container, by its name
+   zygone start --root /data/debian      # or a chroot, by its folder
    ```
 
    It prints this and goes to the background:
@@ -108,12 +116,15 @@ Zygone is one file, `zygone`. It installs no app, no module and no service.
    desktop.
 
 5. **Back to Android:** tap the bar on the screen's right edge, then More, then Return. Or hold
-   Volume Down for 5 seconds. The desktop waits, and `./zygone show` brings it back. `./zygone stop` ends it all.
+   Volume Down for 5 seconds. The desktop waits, and `zygone show` brings it back. `zygone stop` ends it all.
 
 Android runs on underneath the whole time: apps go on, and notifications make sounds. To give the phone to
 Linux alone, read [Takeover](TAKEOVER.md).
 
 ## Uninstall
+
+Run `zygone stop`, then remove the module in Magisk or KernelSU and reboot. That also removes
+`/data/local/zygone`, its log and its settings. Installed by hand:
 
 ```
 zygone stop

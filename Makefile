@@ -88,7 +88,7 @@ help:
 	@echo "Zygone v$(VERSION)"
 	@echo "make          build output/zygone, the one file for the phone"
 	@echo "make armhf    build output/zygone-armhf, for a phone with a 32-bit ARM kernel"
-	@echo "make all-tarball   both, as output/zygone-v$(VERSION)-COMMIT.tar.gz"
+	@echo "make module        both, as a Magisk/KernelSU zip, output/zygone-v$(VERSION)-COMMIT.zip"
 	@echo "make host     build the tests for this machine"
 	@echo "make check    build and run the tests"
 	@echo "make check-asan   the same with the sanitizers"
@@ -215,17 +215,20 @@ endef
 $(eval $(call zygone,static64,$(OUT)/zygone))
 $(eval $(call zygone,static32,$(OUT)/zygone-armhf))
 
-.PHONY: zygone armhf all-tarball FORCE
+.PHONY: zygone armhf module FORCE
 zygone: $(OUT)/zygone
 armhf: $(OUT)/zygone-armhf
 
-# One folder per architecture, each with a file named zygone, as Droidspaces releases its own
-TARBALL := zygone-v$(VERSION)
-all-tarball: zygone armhf
-	rm -rf $(OUT)/$(TARBALL) && mkdir -p $(OUT)/$(TARBALL)/aarch64 $(OUT)/$(TARBALL)/armhf
-	cp $(OUT)/zygone $(OUT)/$(TARBALL)/aarch64/zygone
-	cp $(OUT)/zygone-armhf $(OUT)/$(TARBALL)/armhf/zygone
-	tar -czf $(OUT)/$(TARBALL)-$(shell git rev-parse --short HEAD).tar.gz -C $(OUT) $(TARBALL)
+# A Magisk and KernelSU module with both programs: customize.sh keeps the one
+# the kernel runs. Unzipped, either is the program for a phone without one.
+VERSION_CODE := $(shell echo $(VERSION) | awk -F. '{print $$1 * 10000 + $$2 * 100 + $$3}')
+MODULE := zygone-v$(VERSION)-$(shell git rev-parse --short HEAD).zip
+module: zygone armhf
+	rm -rf $(OUT)/module && mkdir -p $(OUT)/module/bin
+	cp $(OUT)/zygone $(OUT)/zygone-armhf $(OUT)/module/bin/
+	cp module/module.prop module/customize.sh module/uninstall.sh $(OUT)/module/
+	sed -i 's/^version=.*/version=v$(VERSION)/; s/^versionCode=.*/versionCode=$(VERSION_CODE)/' $(OUT)/module/module.prop
+	rm -f $(OUT)/$(MODULE) && cd $(OUT)/module && zip -qr9 ../$(MODULE) .
 
 # Tests, on this machine
 

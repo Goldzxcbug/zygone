@@ -2,8 +2,8 @@
 
 Every command and option of `zygone`. For a first run, read [Getting started](INSTALL.md) instead.
 
-`zygone` is one file. This page writes `zygone` for wherever you put it, for example
-`/data/local/tmp/zygone`. Every command but `help` needs root on the phone.
+`zygone` is one file, on the PATH once the module is installed. Put on the phone by hand, it is
+`/data/local/tmp/zygone`, or wherever you put it. Every command but `help` needs root on the phone.
 
 ```
 zygone check                    can this phone do it? changes nothing

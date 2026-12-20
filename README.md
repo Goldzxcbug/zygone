@@ -66,22 +66,22 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
 1. Have a rooted phone with Android 10 or newer, and a Linux guest on it with a desktop installed: a
    Droidspaces container or a chroot. A few parts need Android 11 or 12: see
    [what you need](docs/INSTALL.md#what-you-need).
-2. Put `zygone` on the phone: `aarch64/zygone` from the tarball on the
-   [releases page](https://github.com/ravindu644/zygone/releases), or `output/zygone` built with `make`.
-   Copy it to `/data/local/tmp`, with `adb push zygone /data/local/tmp/`, and not to `/data/local/zygone`,
-   which is the folder Zygone keeps its settings in. Then ask it as root, in `/data/local/tmp`:
+2. Install the zip from the [releases page](https://github.com/ravindu644/zygone/releases) as a module in
+   Magisk or KernelSU, and reboot. Then ask it as root:
 
    ```
-   ./zygone check   # can this phone do it? changes nothing
-   ./zygone clawd   # shows Clawd, the test program, for 15 seconds
+   zygone check   # can this phone do it? changes nothing
+   zygone clawd   # shows Clawd, the test program, for 15 seconds
    ```
+
+   Without a module manager, [Getting started](docs/INSTALL.md#install) has the way by hand.
 
 3. Start it for your guest, and then the desktop inside the guest. The guest here is a
    [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container named `Debian 13`, and it must be
    running. With `--takeover` it may be stopped, as Zygone boots it then:
 
    ```
-   ./zygone start -n "Debian 13"   # on the phone, as root. Waits for a desktop
+   zygone start -n "Debian 13"     # on the phone, as root. Waits for a desktop
    . /run/zygone/env               # in the guest. Then start a Wayland desktop, or Xwayland
    ```
 

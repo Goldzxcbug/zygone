@@ -18,7 +18,7 @@ apt-get update
 # autoconf, automake and libtool make libffi's configure, which also wants a
 # macro out of libltdl-dev. libwayland-bin is wayland-scanner. python3 and
 # xwayland are for the tests, libx11-6 for test_x11.py
-apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev \
+apt-get install -y --no-install-recommends ca-certificates git make zip gcc libc6-dev \
 	musl-dev:arm64 musl-dev:armhf gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
 	linux-libc-dev:arm64 linux-libc-dev:armhf \
 	autoconf automake libtool libltdl-dev libwayland-bin \

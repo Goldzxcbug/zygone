@@ -22,14 +22,14 @@ On an amd64 Debian 13, one script installs the whole Debian column, and `make` n
 
 ```
 sudo scripts/setup-debian.sh
-make all-tarball     # output/zygone, output/zygone-armhf, and a tarball of both
+make module          # output/zygone, output/zygone-armhf, and the module zip of both
 ```
 
 The musl compilers there are Debian's cross GCC with Debian's musl, behind an `aarch64-linux-musl-gcc` and
 an `arm-linux-musleabihf-gcc` in `/usr/local/bin`. The SDK and NDK go to `/opt/android-sdk`, or to
 `ANDROID_HOME` when it is set.
 
-Seen on 18 December: the script, `make all-tarball`, `make check`, `make check-asan` and `make format` on a
+Seen on 18 December: the script, `make all-tarball` (now `make module`), `make check`, `make check-asan` and `make format` on a
 fresh clone in a Debian 13 container. That container had the compilers and the JDK from before, and the
 laptop's SDK in `/opt/android-sdk`, so `sdkmanager` had nothing to fetch. A Debian 13 with nothing on it is
 what CI starts from.
@@ -38,7 +38,7 @@ what CI starts from.
 
 `make bump NEW=x.y.z` sets `ZG_VERSION` in `src/include/zygone.h`, the only copy of the version. Commit it,
 tag the commit `vx.y.z` and push the tag: `.github/workflows/ci.yml` builds it and publishes
-the tarball of both programs and its `SHA256SUMS`. `zygone help` names the commit, and its "Built on" is
+the module zip of both programs and its `SHA256SUMS`. `zygone help` names the commit, and its "Built on" is
 the commit's time in UTC, so two builds of one commit print the same help. A tag that does not match `ZG_VERSION`
 fails there.
 

@@ -1,0 +1,6 @@
+id=zygone
+name=Zygone
+version=v0.0.0
+versionCode=0
+author=ravindu644
+description=A Linux desktop on the phone's own screen, through SurfaceFlinger: puts zygone on the PATH. Run 'zygone check' as root.

@@ -2,8 +2,9 @@ name: Zygone CI
 
 # Every push and pull request builds zygone for both architectures from a fresh
 # clone, runs the tests with and without the sanitizers, checks the formatting,
-# and uploads the tarball and both programs as an artifact. A v* tag, or a
-# manual run with tag_name, also publishes them as a GitHub release.
+# and uploads the Magisk and KernelSU module, a zip of both programs, as an
+# artifact. A v* tag, or a manual run with tag_name, also publishes it as a
+# GitHub release.
 #
 # The build runs in Debian 13 after scripts/setup-debian.sh, the same script a
 # person runs there.
@@ -68,8 +69,8 @@ jobs:
     - name: Install the toolchains
       run: scripts/setup-debian.sh
 
-    - name: Build both architectures
-      run: make all-tarball
+    - name: Build both architectures, as a Magisk and KernelSU module
+      run: make module
 
     - name: Test
       run: make check
@@ -80,11 +81,11 @@ jobs:
     - name: Check the formatting
       run: make format && git diff --exit-code
 
-    # The tarball and its checksum, as Droidspaces releases them
+    # The module zip and its checksum
     - name: Stage artifacts
       run: |
         mkdir -p dist
-        mv output/zygone-v*-*.tar.gz dist/
+        mv output/zygone-v*-*.zip dist/
         (cd dist && sha256sum * > SHA256SUMS)
 
     - name: Upload artifacts
@@ -135,6 +136,6 @@ jobs:
         name: Zygone ${{ env.TAG }}
         target_commitish: ${{ github.sha }}
         files: |
-          dist/*.tar.gz
+          dist/*.zip
           dist/SHA256SUMS
         body_path: dist/CHANGELOG.md
