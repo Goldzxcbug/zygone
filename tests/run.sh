@@ -19,6 +19,10 @@ check() { # NAME COMMAND...
 }
 not_in() { ! grep -i "$2" "$1"; } # FILE TEXT
 ended() { timeout 5 tail --pid=$SERVER -f /dev/null && wait $SERVER; }
+menus() { # LEAST MOST: how many pictures of the menu's card the panel got
+    local n; n=$(sed -n 's/^frames .*, menu pictures \([0-9]*\)$/\1/p' "$T/log"); echo "menu pictures: ${n:-none}"
+    [ "${n:-0}" -ge "$1" ] && [ "${n:-0}" -le "$2" ]
+}
 frames() { # LEAST MOST: how many the panel got in all
     local n; n=$(sed -n 's/^frames \([0-9]*\),.*/\1/p' "$T/log"); echo "frames: ${n:-none}"
     [ "${n:-0}" -ge "$1" ] && [ "${n:-0}" -le "$2" ]
@@ -96,6 +100,11 @@ MENU=1 TOP=40 server
 check "the menu's More: Brightness's plus, and the camera's lines for the window" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H more 40
 check "the server ends after it" ended
 check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/log"
+MENU=1 server
+check "More's list: 40 moves read at once, then Return at its bottom" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H scroll 0
+check "the server ends after it" ended
+check "the 40 moves were drawn a few times, not 40" menus 1 20
+check "Return was where the list's bottom shows" grep -q "^leave$" "$T/log"
 MENU=1 server
 check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended

@@ -42,7 +42,7 @@
 
 static uint32_t *pixels; /* IMAGE: what the panel shows */
 static size_t pixels_size;
-static unsigned long frames;
+static unsigned long frames, menus; /* menus: pictures of the menu card */
 static struct server *server;
 
 /* Drawn into one of three pictures, as on a phone, and only what lock() asks
@@ -171,6 +171,7 @@ static void keyboard(struct panel *panel, const uint32_t *image, int width,
 
 static void menu(struct panel *panel, const uint32_t *image, int width,
                  int height, int x, int y, double density) {
+  menus += image && width;
   put(panel, &overlays[1], image, width, height, x, y, density);
 }
 
@@ -467,6 +468,7 @@ int main(int argc, char **argv) {
   }
   server_run(server);
   server_destroy(server);
-  printf("frames %lu, without a copy %lu\n", frames, shows);
+  printf("frames %lu, without a copy %lu, menu pictures %lu\n", frames, shows,
+         menus);
   return 0;
 }

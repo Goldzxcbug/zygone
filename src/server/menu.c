@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define IDLE_MS 4000 /* untouched this long, the handle fades */
 #define IDLE_FADE 0.45
@@ -409,10 +410,44 @@ static void keys_stage(const struct canvas *c, double u, int target,
             draw_colour(INK, 1), value);
 }
 
+static void forget_more(struct server *server) {
+  free(server->menu.card.pixels);
+  free(server->menu.list.pixels);
+  server->menu.card = server->menu.list = (struct canvas){0};
+}
+
+/* More's list through the card's window, from scroll down, and its bar. */
+static void list_window(const struct server *server, const struct canvas *c,
+                        double u) {
+  draw_picture(c, &server->menu.list, (int)lround(MENU_LIST_X * u),
+               (int)lround(MENU_LIST_Y * u),
+               (int)lround(server->menu.scroll * u),
+               (int)lround(MENU_LIST_H * u));
+  if (MENU_LIST_MOST > 0) {
+    const double most = MENU_LIST_MOST, all = MENU_ROWS * MENU_ROW_H,
+                 length = fmax(24, MENU_LIST_H * MENU_LIST_H / all);
+    draw_round_rect(
+        c, MENU_SCROLL_X * u,
+        (MENU_LIST_Y + (MENU_LIST_H - length) * server->menu.scroll / most) * u,
+        3 * u, length * u, 1.5 * u, draw_colour(INK, 0.30));
+  }
+}
+
+/* Hands the card's picture to its layer, and frees it. */
+static void show_card(struct server *server, struct canvas *c) {
+  struct panel *panel = server->panel;
+  double x, y;
+  card_corner(server, &x, &y);
+  panel->menu(panel, c->pixels, c->width, c->height, (int)lround(x),
+              (int)lround(y), density(panel));
+  free(c->pixels);
+}
+
 static void draw_card(struct server *server) {
   struct panel *panel = server->panel;
   const double u = u_of(panel) * density(panel); /* in the glass's pixels */
   const int w = (int)ceil(MENU_CARD_W * u), h = (int)ceil(MENU_CARD_H * u);
+  forget_more(server);
   struct canvas c = {calloc((size_t)w * (size_t)h, 4), w, h};
   if (!c.pixels)
     return;
@@ -485,28 +520,43 @@ static void draw_card(struct server *server) {
     struct canvas list = {NULL, (int)ceil(MENU_LIST_W * u),
                           (int)ceil(MENU_ROWS * MENU_ROW_H * u)};
     list.pixels = calloc((size_t)list.width * (size_t)list.height, 4);
-    if (list.pixels) {
+    struct canvas card = {malloc((size_t)w * (size_t)h * 4), w, h};
+    if (list.pixels && card.pixels) {
       more_stage(&list, server, u, target);
-      draw_picture(
-          &c, &list, (int)lround(MENU_LIST_X * u), (int)lround(MENU_LIST_Y * u),
-          (int)lround(server->menu.scroll * u), (int)lround(MENU_LIST_H * u));
+      memcpy(card.pixels, c.pixels, (size_t)w * (size_t)h * 4);
+      server->menu.list = list;
+      server->menu.card = card;
+      list_window(server, &c, u);
+    } else {
       free(list.pixels);
-    }
-    if (MENU_LIST_MOST > 0) {
-      const double most = MENU_LIST_MOST, all = MENU_ROWS * MENU_ROW_H,
-                   length = fmax(24, MENU_LIST_H * MENU_LIST_H / all);
-      draw_round_rect(
-          &c, MENU_SCROLL_X * u,
-          (MENU_LIST_Y + (MENU_LIST_H - length) * server->menu.scroll / most) *
-              u,
-          3 * u, length * u, 1.5 * u, draw_colour(INK, 0.30));
+      free(card.pixels);
     }
   }
-  double x, y;
-  card_corner(server, &x, &y);
-  panel->menu(panel, c.pixels, w, h, (int)lround(x), (int)lround(y),
-              density(panel));
-  free(c.pixels);
+  show_card(server, &c);
+}
+
+/* A scroll step: the card kept by the last whole draw, with the list laid on
+ * it again from the new scroll. */
+static void scrolled(void *data) {
+  struct server *server = data;
+  struct panel *panel = server->panel;
+  server->menu.scroll_queued = false;
+  if (!panel->menu || !server->shown || !server->menu.open ||
+      server->menu.tab != MENU_MORE)
+    return;
+  const double u = u_of(panel) * density(panel);
+  const struct canvas *kept = &server->menu.card;
+  const size_t size = (size_t)kept->width * (size_t)kept->height * 4;
+  struct canvas c = {NULL, kept->width, kept->height};
+  if (!kept->pixels || kept->width != (int)ceil(MENU_CARD_W * u) ||
+      kept->height != (int)ceil(MENU_CARD_H * u) ||
+      !(c.pixels = malloc(size))) {
+    draw_card(server);
+    return;
+  }
+  memcpy(c.pixels, kept->pixels, size);
+  list_window(server, &c, u);
+  show_card(server, &c);
 }
 
 static int idle(void *data) {
@@ -543,8 +593,10 @@ void menu_draw(struct server *server) {
     awake(server);
   if (server->menu.open)
     draw_card(server);
-  else
+  else {
+    forget_more(server);
     panel->menu(panel, NULL, 0, 0, 0, 0, 1);
+  }
   draw_handle(server);
 }
 
@@ -554,6 +606,7 @@ void menu_destroy(struct server *server) {
   if (server->menu.hold_timer)
     wl_event_source_remove(server->menu.hold_timer);
   server->menu.idle_timer = server->menu.hold_timer = NULL;
+  forget_more(server);
 }
 
 void server_brightness(struct server *server, int percent) {
@@ -794,9 +847,10 @@ static bool on_list(const struct server *server, double x, double y) {
 }
 
 /* A finger that went down on the list and moved past the slop scrolls it, from
- * then on wherever it goes, and does nothing when it lifts.
- * shortcut: each step draws the whole card again; copy a kept picture of the
- * list if scrolling is ever slow on a small phone. */
+ * then on wherever it goes, and does nothing when it lifts. A step is drawn
+ * once per read of the touchscreen, from the kept card: drawn whole for each
+ * packet, it took 33 ms on the A16, whose packets come every 8, and the list
+ * went on scrolling for seconds after the finger lifted. */
 static void list_finger(struct server *server, double x, double y) {
   const double u = u_of(server->panel);
   if (MENU_LIST_MOST <= 0 ||
@@ -806,12 +860,17 @@ static void list_finger(struct server *server, double x, double y) {
       hypot(x - server->menu.press_x, y - server->menu.press_y) <=
           MENU_SLOP * u)
     return;
+  const bool first = server->menu.target != SCROLL;
   server->menu.target = SCROLL;
   const double dy = (y - server->menu.press_y) / u; /* down: back up */
   const double travel = fabs(dy) > MENU_SLOP ? dy - copysign(MENU_SLOP, dy) : 0;
   server->menu.scroll =
       fmin(fmax(server->menu.scroll0 - travel, 0), MENU_LIST_MOST);
-  menu_draw(server);
+  if (first)
+    menu_draw(server); /* the row it went down on is no longer pressed */
+  else if (!server->menu.scroll_queued)
+    server->menu.scroll_queued =
+        wl_event_loop_add_idle(server->loop, scrolled, server) != NULL;
 }
 
 void menu_finger(struct server *server, bool down, double x, double y) {

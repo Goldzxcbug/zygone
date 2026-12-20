@@ -3,6 +3,7 @@
 #ifndef ZG_SERVER_INTERNAL_H
 #define ZG_SERVER_INTERNAL_H
 
+#include "draw.h"
 #include "server.h"
 
 #include <wayland-server-core.h>
@@ -107,8 +108,12 @@ struct server {
     double last_x, last_y;   /* where it is now */
     double grab_x, grab_y;   /* the handle's middle less the finger, held */
     double scroll, scroll0;  /* More's list, in u: now, and when it went down */
-    int action;              /* what act() does */
-    int brightness;          /* the panel's, in percent: 0 for not known */
+    bool scroll_queued;      /* scrolled() is on its way */
+    /* More as last drawn whole, less the list's window onto list: a scroll
+     * step only lays them out again. */
+    struct canvas card, list;
+    int action;     /* what act() does */
+    int brightness; /* the panel's, in percent: 0 for not known */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;

@@ -524,7 +524,8 @@ int main(int argc, char **argv) {
              pixel = argc > 7 && !strcmp(argv[7], "pixel"),
              liar = argc > 7 && !strcmp(argv[7], "liar"),
              menu = argc > 7 && !strcmp(argv[7], "menu"),
-             more = argc > 7 && !strcmp(argv[7], "more"),
+             scroll = argc > 7 && !strcmp(argv[7], "scroll"),
+             more = scroll || (argc > 7 && !strcmp(argv[7], "more")),
              ghost = argc > 7 && !strcmp(argv[7], "ghost"),
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
@@ -1024,6 +1025,35 @@ int main(int argc, char **argv) {
     tap_at(argv[3], (int)(cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u),
            (int)(cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u) + top);
     settle(display);
+    if (scroll) {
+      /* A finger down on the list and 40 moves up, all read at once as a phone
+       * reads a backlog: drawn a few times, not 40 (run.sh counts). At the
+       * bottom of the list, Android's Return is where Brightness was. */
+      struct input_event burst[2 + 41 * 2 + 2];
+      size_t n = 0;
+      const int lx = (int)(cx + (MENU_LIST_X + 100) * u),
+                ly = (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u) + top;
+      burst[n++] =
+          (struct input_event){.type = EV_ABS, .code = ABS_MT_TRACKING_ID};
+      burst[n++] = (struct input_event){
+          .type = EV_ABS, .code = ABS_MT_POSITION_X, .value = lx};
+      for (int i = 0; i <= 40; i++) {
+        burst[n++] = (struct input_event){.type = EV_ABS,
+                                          .code = ABS_MT_POSITION_Y,
+                                          .value = ly - (int)(i * 2 * u)};
+        burst[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
+      }
+      burst[n++] = (struct input_event){
+          .type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1};
+      burst[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
+      send_events(argv[3], burst, n * sizeof(burst[0]));
+      settle(display);
+      tap_at(argv[3], (int)(cx + (MENU_LIST_X + 260) * u),
+             (int)(cy + (MENU_LIST_Y + MENU_LIST_H - MENU_ROW_H / 2.0) * u) +
+                 top);
+      settle(display);
+      return failed;
+    }
     tap_at(argv[3], (int)(cx + (MENU_LIST_X + MENU_BRIGHTER_X) * u),
            (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u) + top);
     settle(display);
