@@ -48,7 +48,7 @@ struct osk_key {
 static const struct osk_key strip[] = {
     WORD("Esc", KEY_ESC),       WORD("Tab", KEY_TAB),
     WORD("Ctrl", KEY_LEFTCTRL), WORD("Alt", KEY_LEFTALT),
-    S("|", KEY_BACKSLASH),      S("~", KEY_GRAVE),
+    S("|", KEY_BACKSLASH),      K("-", "_", KEY_MINUS),
     DRAWN(LEFT, KEY_LEFT),      DRAWN(DOWN, KEY_DOWN), /* as h j k l */
     DRAWN(UP, KEY_UP),          DRAWN(RIGHT, KEY_RIGHT)};
 static const struct osk_key qwerty[] = {L("q", "Q", KEY_Q), L("w", "W", KEY_W),
@@ -68,8 +68,9 @@ static const struct osk_key zxcv[] = {
     DRAWN(BKSP, KEY_BACKSPACE)};
 /* The bottom row of every layer but its first key. */
 #define BOTTOM_REST                                                            \
-  GO("Fn", TO_FN), K("-", "_", KEY_MINUS), WORD("English (US)", KEY_SPACE),    \
-      K(".", ">", KEY_DOT), K("/", "?", KEY_SLASH), DRAWN(ENTER, KEY_ENTER)
+  GO("Fn", TO_FN), {"", NULL, 0, 0, HIDE, HIDDEN},                             \
+      WORD("English (US)", KEY_SPACE), K(".", ">", KEY_DOT),                   \
+      K("/", "?", KEY_SLASH), DRAWN(ENTER, KEY_ENTER)
 static const struct osk_key bottom_letters[] = {GO("?123", TO_PAGE1),
                                                 BOTTOM_REST};
 static const struct osk_key bottom_others[] = {GO("ABC", TO_LETTERS),
@@ -82,7 +83,7 @@ static const struct osk_key digits[] = {K("1", "!", KEY_1), K("2", "@", KEY_2),
 /* The symbols a shell types most, then the rest. */
 static const struct osk_key symbols1[] = {
     S("@", KEY_2), S("#", KEY_3),
-    S("$", KEY_4), S("_", KEY_MINUS),
+    S("$", KEY_4), S("~", KEY_GRAVE),
     S("&", KEY_7), K("=", "+", KEY_EQUAL),
     S("!", KEY_1), S("(", KEY_9),
     S(")", KEY_0), K("\\", "|", KEY_BACKSLASH)};
@@ -109,15 +110,14 @@ static const struct osk_key f1[] = {WORD("F1", KEY_F1), WORD("F2", KEY_F2),
                                     WORD("F7", KEY_F7), WORD("F8", KEY_F8),
                                     WORD("F9", KEY_F9), WORD("F10", KEY_F10)};
 static const struct osk_key f11[] = {
-    WORD("F11", KEY_F11),
-    WORD("F12", KEY_F12),
-    WORD("Super", KEY_LEFTMETA),
-    {"Hide keyboard", NULL, 0, 0, HIDE, HIDDEN}};
+    WORD("F11", KEY_F11),        WORD("F12", KEY_F12),
+    WORD("Super", KEY_LEFTMETA), WORD("Ins", KEY_INSERT),
+    WORD("Del", KEY_DELETE),     WORD("PrtSc", KEY_SYSRQ),
+    WORD("Menu", KEY_COMPOSE)};
 static const struct osk_key nav[] = {
     DRAWN(SHIFT, KEY_LEFTSHIFT), WORD("Home", KEY_HOME),
     WORD("End", KEY_END),        WORD("PgUp", KEY_PAGEUP),
-    WORD("PgDn", KEY_PAGEDOWN),  WORD("Ins", KEY_INSERT),
-    WORD("Del", KEY_DELETE),     DRAWN(BKSP, KEY_BACKSPACE)};
+    WORD("PgDn", KEY_PAGEDOWN),  DRAWN(BKSP, KEY_BACKSPACE)};
 
 struct row {
   enum osk_row kind;
@@ -142,8 +142,8 @@ static const struct row layers[][OSK_ROWS] = {
                {OSK_BOTTOM, 7, bottom_others}},
     [FN] = {{OSK_TEN, 10, strip},
             {OSK_TEN, 10, f1},
-            {OSK_FN_TOP, 4, f11},
-            {OSK_FN_NAV, 8, nav},
+            {OSK_FN_TOP, 7, f11},
+            {OSK_FN_NAV, 6, nav},
             {OSK_BOTTOM, 7, bottom_others}}};
 
 /* Shift, Ctrl, Alt, Super: server->osk.mods in this order. */
@@ -271,17 +271,12 @@ static void draw_key(const struct canvas *c, const struct server *server,
     draw_round_rect(c, (x + w / 2 - 7) * s, (y + h - 7) * s, 14 * s, 3 * s,
                     1.5 * s, draw_colour(0, 1));
   const double cx = x + w / 2, cy = y + h / 2;
-  if (key->glyph == HIDDEN) { /* the glyph, 8u, the words, centred together */
-    const double words = draw_text_width(13 * s, key->label) / s,
-                 left = cx - (20 + 8 + words) / 2;
-    glyph(c, HIDDEN, left * s, (cy - 10) * s, 20 * s, ink);
-    draw_text(c, (left + 28 + words / 2) * s, cy * s, 13 * s, words * s, ink,
-              key->label);
-  } else if (key->glyph) {
-    const double box = key->glyph == BKSP    ? 22
-                       : key->glyph == SHIFT ? 20
-                       : key->glyph == ENTER ? 20
-                                             : 18;
+  if (key->glyph) {
+    const double box =
+        key->glyph == BKSP ? 22
+        : key->glyph == SHIFT || key->glyph == ENTER || key->glyph == HIDDEN
+            ? 20
+            : 18;
     glyph(c, key->glyph, (cx - box / 2) * s, (cy - box / 2) * s, box * s, ink);
   } else {
     const char *label = label_of(server, key);

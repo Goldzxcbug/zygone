@@ -9,6 +9,10 @@
 >   said nothing extra).
 > - The strip's keys get no bubble: there is no room above them in the keyboard's picture.
 > - The keyboard's layer is below the mouse's cursor, not above it.
+> - After trying it on the S10, Ravindu changed the layout: Hide is a key beside Fn on every page (one tap, its
+>   glyph alone), `-` takes `~`'s place in the strip, `~` takes `_`'s place on ?123 page 1 (Shift and `-` give
+>   `_`). Fn's second row is on the ten columns of F1 to F10: F11, F12, Super across four columns, Ins, Del,
+>   PrtSc (`KEY_SYSRQ`) and Menu (`KEY_COMPOSE`), which leaves Home, End, PgUp and PgDn wider in its third. The tables below are the first layout; `osk.c`'s are the one built.
 
 Design canvas: https://claude.ai/artifact/M4rzHYwMMDimy7tf5iB7jx. Board "B. Phone keys + terminal strip: live" can be
 played: type into a fake terminal, switch layers, hide it. The canvas draws 1 CSS px = 1u.

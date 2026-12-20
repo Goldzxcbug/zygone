@@ -19,8 +19,8 @@ enum osk_row {
   OSK_STAGGER, /* nine, half a key in: a to l */
   OSK_SHIFT,   /* a wide key, seven, a wide key */
   OSK_BOTTOM,  /* a wide key, three, the space, two, a wide key */
-  OSK_FN_TOP,  /* F11, F12, Super, and Hide to the right edge */
-  OSK_FN_NAV,  /* Shift, six navigation keys, Backspace */
+  OSK_FN_TOP,  /* the ten columns, with Super across four of them */
+  OSK_FN_NAV,  /* Shift, four navigation keys, Backspace */
 };
 
 struct osk_grid {
@@ -44,7 +44,7 @@ static inline struct osk_grid osk_grid(double width, bool landscape) {
   g.wide = g.unit + g.half;
   g.x1 = OSK_EDGE + g.wide + OSK_GAP;
   g.space = 3 * g.unit + 2 * OSK_GAP;
-  g.nav = (width - 2 * OSK_EDGE - 2 * g.wide - 12 - 5 * OSK_GAP) / 6;
+  g.nav = (width - 2 * OSK_EDGE - 2 * g.wide - 12 - 3 * OSK_GAP) / 4;
   return g;
 }
 
@@ -72,14 +72,14 @@ static inline void osk_slot(const struct osk_grid *g, enum osk_row row, int i,
     break;
   }
   case OSK_FN_TOP:
-    *x = i < 3 ? OSK_EDGE + i * g->step : g->x1 + 2 * g->step;
-    *width = i == 2 ? g->wide : i == 3 ? g->width - OSK_EDGE - *x : g->unit;
+    *x = OSK_EDGE + (i < 3 ? i : i + 3) * g->step;
+    *width = i == 2 ? 4 * g->step - OSK_GAP : g->unit;
     break;
   case OSK_FN_NAV:
     *x = i == 0   ? OSK_EDGE
-         : i == 7 ? right
+         : i == 5 ? right
                   : OSK_EDGE + g->wide + 6 + (i - 1) * (g->nav + OSK_GAP);
-    *width = i == 0 || i == 7 ? g->wide : g->nav;
+    *width = i == 0 || i == 5 ? g->wide : g->nav;
     break;
   }
 }

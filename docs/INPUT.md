@@ -53,14 +53,13 @@ starts in the bar's strip, about 6 mm wide, is the menu's: drag a window's scrol
 
 For a guest with no keyboard of its own, such as a terminal shown alone. Open it from the menu: More, then
 Keyboard. It sits at the bottom of the screen, and the desktop or terminal is made shorter to stay above it, as
-with Android's own keyboard. Close it from the same row, or on the keyboard with Fn and then Hide keyboard. That
-takes two taps on purpose, so a stray thumb cannot take away the only way to type.
+with Android's own keyboard. Close it from the same row, or with the key beside Fn that shows a keyboard.
 
-- The strip on top is the same on every page: Esc, Tab, Ctrl, Alt, `|`, `~` and the arrows, in vim's h j k l
-  order.
+- The strip on top is the same on every page: Esc, Tab, Ctrl, Alt, `|`, `-` and the arrows, in vim's h j k l
+  order. Shift and then `-` types `_`.
 - `?123` has the digits and the symbols a shell types most. `1/2` swaps its middle row for the rest, and `ABC`
-  goes back to the letters. Fn has F1 to F12, Super, Home, End, Page Up, Page Down, Insert and Delete.
-- `-`, `.` and `/` are on the bottom row of every page.
+  goes back to the letters. Fn has F1 to F12, Super, Insert, Delete, Print Screen, the Menu key, Home, End, Page Up and Page Down.
+- `.` and `/` are on the bottom row of every page.
 - A tap on a page key stays on that page. To type one symbol, hold the page key, tap the symbol with another
   finger, and let go: it goes back.
 - Shift, Ctrl, Alt and Super stay down for the next key: tap Ctrl, then C, for Ctrl+C. Tap one twice to keep it

@@ -794,11 +794,12 @@ int main(int argc, char **argv) {
         {1, 2, OSK_TEN, 2, true, true},     /* $ with another finger */
         {0, 4, OSK_BOTTOM, 0, false, true}, /* ?123 let go: letters again */
         {0, 1, OSK_TEN, 0, true, true},     /* q */
+        {0, 0, OSK_TEN, 5, true, true},     /* the strip's - */
         {0, 3, OSK_SHIFT, 0, true, true},   /* Shift, once */
         {0, 3, OSK_SHIFT, 0, true, true},   /* locked: Caps Lock */
         {0, 3, OSK_SHIFT, 0, true, true},   /* off */
         {0, 4, OSK_BOTTOM, 1, true, true},  /* Fn */
-        {0, 2, OSK_FN_TOP, 3, true, true},  /* Hide keyboard */
+        {0, 4, OSK_BOTTOM, 2, true, true},  /* Hide, beside Fn */
     };
     for (size_t i = 0; i < sizeof(presses) / sizeof(presses[0]); i++) {
       double x, w;
@@ -817,30 +818,34 @@ int main(int argc, char **argv) {
       usleep(20000);
       settle(display);
     }
+    /* Each key's code, twice, and 1 if it went down. */
     static const uint32_t wanted[] = {KEY_Q * 2 + 1,
-                                      KEY_Q * 2,
+                                      KEY_Q * 2, /* q */
                                       KEY_LEFTSHIFT * 2 + 1,
-                                      KEY_A * 2 + 1,
+                                      KEY_A * 2 + 1, /* Shift once, a */
                                       KEY_A * 2,
-                                      KEY_LEFTSHIFT * 2,
+                                      KEY_LEFTSHIFT * 2, /* Shift let go */
                                       KEY_2 * 2 + 1,
-                                      KEY_2 * 2,
+                                      KEY_2 * 2, /* 2 */
                                       KEY_LEFTCTRL * 2 + 1,
-                                      KEY_C * 2 + 1,
+                                      KEY_C * 2 + 1, /* Ctrl once, c */
                                       KEY_C * 2,
-                                      KEY_LEFTCTRL * 2,
+                                      KEY_LEFTCTRL * 2, /* Ctrl let go */
                                       KEY_LEFTSHIFT * 2 + 1,
-                                      KEY_4 * 2 + 1,
+                                      KEY_4 * 2 + 1, /* $ wraps a Shift */
                                       KEY_4 * 2,
-                                      KEY_LEFTSHIFT * 2,
+                                      KEY_LEFTSHIFT * 2, /* around 4 */
                                       KEY_Q * 2 + 1,
-                                      KEY_Q * 2,
+                                      KEY_Q * 2, /* q */
+                                      KEY_MINUS * 2 + 1,
+                                      KEY_MINUS * 2, /* - */
                                       KEY_LEFTSHIFT * 2 + 1,
-                                      KEY_LEFTSHIFT * 2,
+                                      KEY_LEFTSHIFT *
+                                          2, /* Shift once, locked */
                                       KEY_CAPSLOCK * 2 + 1,
-                                      KEY_CAPSLOCK * 2,
+                                      KEY_CAPSLOCK * 2, /* is Caps Lock */
                                       KEY_CAPSLOCK * 2 + 1,
-                                      KEY_CAPSLOCK * 2};
+                                      KEY_CAPSLOCK * 2}; /* off */
     const int count = (int)(sizeof(wanted) / sizeof(wanted[0]));
     for (int i = 0; i < 40 && keys_count < count; i++) {
       usleep(50000);
