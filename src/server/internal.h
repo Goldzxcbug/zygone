@@ -90,6 +90,7 @@ struct server {
     double press_x, press_y; /* where the finger went down */
     double last_x, last_y;   /* where it is now */
     double grab_x, grab_y;   /* the handle's middle less the finger, held */
+    double scroll, scroll0;  /* More's list, in u: now, and when it went down */
     int action;              /* what act() does */
     int brightness;          /* the panel's, in percent: 0 for not known */
     struct wl_event_source *idle_timer, *hold_timer;

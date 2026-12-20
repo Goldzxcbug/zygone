@@ -39,6 +39,7 @@ enum target {
   DIMMER, /* More's list */
   BRIGHTER,
   CUTOUT,
+  SCROLL, /* a finger that went down on the list and moved: it scrolls */
 };
 
 /* What a finger on the handle is doing. */
@@ -309,19 +310,19 @@ static int dimmer(int percent) {
   return next < MENU_BRIGHTNESS_LEAST ? MENU_BRIGHTNESS_LEAST : next;
 }
 
-/* More's rows, the window's top left at 12, 76 in the card. Each row: an icon,
- * its name, and a small control at its right. */
+/* More's rows, in a picture of their own from the first row's top left, which
+ * the card shows through its window from scroll down. Each row: an icon, its
+ * name, and a small control at its right. */
 static void more_stage(const struct canvas *c, const struct server *server,
                        double u, int target) {
   const struct panel *panel = server->panel;
-  const double l = MENU_LIST_X, w = MENU_LIST_W, rh = MENU_ROW_H;
+  const double l = 0, w = MENU_LIST_W, rh = MENU_ROW_H;
   const uint32_t divider = draw_colour(INK, 0.12), sheet = draw_colour(0, 0.88);
-  draw_round_rect(c, l * u, MENU_LIST_Y * u, w * u, u, 0, divider);
-  for (int i = 1; i < 3; i++)
-    draw_round_rect(c, (l + 44) * u, (MENU_LIST_Y + rh * i) * u, 252 * u, u, 0,
-                    divider);
+  draw_round_rect(c, l * u, 0, w * u, u, 0, divider);
+  for (int i = 1; i < MENU_ROWS; i++)
+    draw_round_rect(c, (l + 44) * u, rh * i * u, 252 * u, u, 0, divider);
 
-  double t = MENU_LIST_Y; /* the row's top */
+  double t = 0; /* the row's top */
   const int percent = server->menu.brightness;
   char value[16];
   snprintf(value, sizeof(value), percent > 0 ? "%d%%" : "-", percent);
@@ -459,7 +460,25 @@ static void draw_card(struct server *server) {
                 draw_colour(chosen || pressed ? KEY : LABEL, 1), hints[i]);
     }
   } else {
-    more_stage(&c, server, u, target);
+    struct canvas list = {NULL, (int)ceil(MENU_LIST_W * u),
+                          (int)ceil(MENU_ROWS * MENU_ROW_H * u)};
+    list.pixels = calloc((size_t)list.width * (size_t)list.height, 4);
+    if (list.pixels) {
+      more_stage(&list, server, u, target);
+      draw_picture(
+          &c, &list, (int)lround(MENU_LIST_X * u), (int)lround(MENU_LIST_Y * u),
+          (int)lround(server->menu.scroll * u), (int)lround(MENU_LIST_H * u));
+      free(list.pixels);
+    }
+    if (MENU_LIST_MOST > 0) {
+      const double most = MENU_LIST_MOST, all = MENU_ROWS * MENU_ROW_H,
+                   length = fmax(24, MENU_LIST_H * MENU_LIST_H / all);
+      draw_round_rect(
+          &c, MENU_SCROLL_X * u,
+          (MENU_LIST_Y + (MENU_LIST_H - length) * server->menu.scroll / most) *
+              u,
+          3 * u, length * u, 1.5 * u, draw_colour(INK, 0.30));
+    }
   }
   double x, y;
   card_corner(server, &x, &y);
@@ -568,7 +587,7 @@ static int card_target(const struct server *server, double x, double y) {
     y += MENU_STAGE_Y - MENU_LIST_Y;
     if (x < 0 || x > MENU_LIST_W || y < 0 || y > MENU_LIST_H)
       return -1;
-    const int row = (int)(y / MENU_ROW_H);
+    const int row = (int)((y + server->menu.scroll) / MENU_ROW_H);
     const int percent = server->menu.brightness;
     if (row == 0 && fabs(x - MENU_DIMMER_X) <= 22 &&
         percent > MENU_BRIGHTNESS_LEAST)
@@ -615,6 +634,7 @@ bool menu_wants(struct server *server, double x, double y) {
     return false;
   server->menu.target = target;
   server->menu.phase = PRESSED;
+  server->menu.scroll0 = server->menu.scroll;
   server->menu.press_x = server->menu.last_x = x;
   server->menu.press_y = server->menu.last_y = y;
   if (target == HANDLE) {
@@ -687,6 +707,7 @@ static void handle_finger(struct server *server, bool down, double x,
       stop_hold(server);
       server->menu.phase = DONE;
       server->menu.open = !down ? !moved : true; /* a tap, or a swipe */
+      server->menu.scroll = 0;
       menu_draw(server);
     } else if (moved) { /* along the edge, or out: not for us */
       stop_hold(server);
@@ -731,6 +752,38 @@ static void handle_finger(struct server *server, bool down, double x,
   }
 }
 
+/* Whether x, y is in More's window onto its list. */
+static bool on_list(const struct server *server, double x, double y) {
+  const double u = u_of(server->panel);
+  double cx, cy;
+  card_corner(server, &cx, &cy);
+  x = (x - cx) / u - MENU_LIST_X;
+  y = (y - cy) / u - MENU_LIST_Y;
+  return server->menu.tab == MENU_MORE && x >= 0 && x <= MENU_LIST_W &&
+         y >= 0 && y <= MENU_LIST_H;
+}
+
+/* A finger that went down on the list and moved past the slop scrolls it, from
+ * then on wherever it goes, and does nothing when it lifts.
+ * shortcut: each step draws the whole card again; copy a kept picture of the
+ * list if scrolling is ever slow on a small phone. */
+static void list_finger(struct server *server, double x, double y) {
+  const double u = u_of(server->panel);
+  if (MENU_LIST_MOST <= 0 ||
+      !on_list(server, server->menu.press_x, server->menu.press_y))
+    return;
+  if (server->menu.target != SCROLL &&
+      hypot(x - server->menu.press_x, y - server->menu.press_y) <=
+          MENU_SLOP * u)
+    return;
+  server->menu.target = SCROLL;
+  const double dy = (y - server->menu.press_y) / u; /* down: back up */
+  const double travel = fabs(dy) > MENU_SLOP ? dy - copysign(MENU_SLOP, dy) : 0;
+  server->menu.scroll =
+      fmin(fmax(server->menu.scroll0 - travel, 0), MENU_LIST_MOST);
+  menu_draw(server);
+}
+
 void menu_finger(struct server *server, bool down, double x, double y) {
   const int target = server->menu.target;
   server->menu.last_x = x;
@@ -740,8 +793,10 @@ void menu_finger(struct server *server, bool down, double x, double y) {
     handle_finger(server, down, x, y);
     return;
   }
-  if (down)
+  if (down) {
+    list_finger(server, x, y);
     return;
+  }
   const int lifted = card_target(server, x, y);
   server->menu.target = NOTHING;
   if (target == NOTHING && lifted == NOTHING) { /* beside it: done */
@@ -751,6 +806,7 @@ void menu_finger(struct server *server, bool down, double x, double y) {
   }
   if (target >= TAB && target < TAB + MENU_TABS && target == lifted) {
     server->menu.tab = target - TAB; /* drawn once, on its new tab */
+    server->menu.scroll = 0;
     menu_draw(server);
     return;
   }

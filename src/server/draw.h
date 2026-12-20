@@ -41,5 +41,9 @@ void draw_text(const struct canvas *c, double cx, double cy, double size,
                double room, uint32_t colour, const char *line);
 /* How wide that line is at size, before any room makes it smaller. */
 double draw_text_width(double size, const char *line);
+/* src's rows from src_y, rows of them, over c at x, y: premultiplied, as the
+ * shapes are. */
+void draw_picture(const struct canvas *c, const struct canvas *src, int x,
+                  int y, int src_y, int rows);
 
 #endif

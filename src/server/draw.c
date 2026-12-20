@@ -166,6 +166,22 @@ void draw_arc(const struct canvas *c, double cx, double cy, double radius,
   fill(c, cx - out, cy - out, cx + out, cy + out, arc, s, colour);
 }
 
+void draw_picture(const struct canvas *c, const struct canvas *src, int x,
+                  int y, int src_y, int rows) {
+  for (int row = 0; row < rows; row++) {
+    const int from = src_y + row, to = y + row;
+    if (from < 0 || from >= src->height || to < 0 || to >= c->height)
+      continue;
+    for (int px = 0; px < src->width && x + px < c->width; px++) {
+      const uint32_t colour =
+          src->pixels[(size_t)from * (size_t)src->width + (size_t)px];
+      if (colour && x + px >= 0)
+        over(&c->pixels[(size_t)to * (size_t)c->width + (size_t)(x + px)],
+             colour, 255);
+    }
+  }
+}
+
 double draw_text_width(double size, const char *line) {
   return splash_text_width(size, line);
 }
