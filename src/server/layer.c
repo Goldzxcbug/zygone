@@ -375,6 +375,17 @@ static bool black(void) {
   return done = ANativeWindow_unlockAndPost(window) == 0;
 }
 
+/* Android shows the newest picture it has when a refresh starts, and one that
+ * came before it in the same refresh is never seen: 47 of 1,075 on the A16.
+ * With backpressure on a layer, SurfaceFlinger keeps the later one for the next
+ * refresh instead, as for Android's own windows (Android 12 and newer). Both
+ * layers: our own pictures and the guest's, shown without a copy. Not by
+ * waiting for an answer of ours: ASurfaceTransaction_setOnCommit()'s froze
+ * SurfaceFlinger for good under a screenshot, and the one that comes after the
+ * picture was shown came a refresh late now and then (findings.md, 20 Dec). */
+static void (*back_pressure)(ASurfaceTransaction *t, ASurfaceControl *layer,
+                             bool on);
+
 static bool show(struct panel *panel, void *picture, int fence, int x, int y,
                  int width, int height) {
   if (picture && !picture_shown && !black())
@@ -390,6 +401,8 @@ static bool show(struct panel *panel, void *picture, int fence, int x, int y,
   if (picture_shown != (picture != NULL)) {
     ASurfaceTransaction_setZOrder(t, picture_layer, 1);
     ASurfaceTransaction_setBufferTransparency(t, picture_layer, OPAQUE);
+    if (back_pressure)
+      back_pressure(t, picture_layer, true);
   }
   ASurfaceTransaction_setVisibility(t, picture_layer, picture != NULL);
   if (picture && pixels_shown) {
@@ -441,15 +454,6 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   return pixels;
 }
 
-/* Android shows the newest picture it has when a refresh starts, and one that
- * came before it in the same refresh is never seen: 47 of 1,075 on the A16.
- * With backpressure on a layer, SurfaceFlinger keeps the later one for the next
- * refresh instead, as for Android's own windows (Android 12 and newer). Not by
- * waiting for an answer of ours: ASurfaceTransaction_setOnCommit()'s froze
- * SurfaceFlinger for good under a screenshot, and the one that comes after the
- * picture was shown came a refresh late now and then (findings.md, 20 Dec). */
-static void (*back_pressure)(ASurfaceTransaction *t, ASurfaceControl *layer,
-                             bool on);
 static int given = -1; /* the last one Android got */
 
 /* On a thread of Android's. context is the picture that was shown before. */
