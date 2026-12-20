@@ -32,7 +32,6 @@
 #define FORMAT_ANY 0x22
 #define METHOD_CLONE 3 /* of AHardwareBuffer_createFromHandle */
 #define MAX_LINES 16384
-#define TAKEN_MS 100 /* Android takes a picture within a refresh or two */
 
 /* android/surface_control.h is C++ only, whatever it says. */
 typedef struct ASurfaceControl ASurfaceControl;
@@ -442,37 +441,19 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
 }
 
 /* Android shows the newest picture it has when a refresh starts, and one that
- * came before it in the same refresh is never seen. Its own windows hold a
- * picture back until the one before was taken, and so do we, until the answer
- * that the one before was shown. Not ASurfaceTransaction_setOnCommit(): its
- * answer is waited for under a lock a screenshot needs, and a screenshot then
- * froze SurfaceFlinger for good (findings.md, 20 Dec). */
-static int given = -1;   /* the last one Android got */
-static int held = -1;    /* drawn, and waiting for Android to take that one */
-static int64_t given_ms; /* 0 once Android took it */
-
-static int64_t ms(void) {
-  struct timespec now;
-  clock_gettime(CLOCK_MONOTONIC, &now);
-  return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
-
-static void give(int which, int before, const struct panel *first);
+ * came before it in the same refresh is never seen: 47 of 1,075 on the A16.
+ * With backpressure on a layer, SurfaceFlinger keeps the later one for the next
+ * refresh instead, as for Android's own windows (Android 12 and newer). Not by
+ * waiting for an answer of ours: ASurfaceTransaction_setOnCommit()'s froze
+ * SurfaceFlinger for good under a screenshot, and the one that comes after the
+ * picture was shown came a refresh late now and then (findings.md, 20 Dec). */
+static void (*back_pressure)(ASurfaceTransaction *t, ASurfaceControl *layer,
+                             bool on);
+static int given = -1; /* the last one Android got */
 
 /* On a thread of Android's. context is the picture that was shown before. */
 static void posted_done(void *context, ASurfaceTransactionStats *stats) {
   const int before = (int)(intptr_t)context;
-  /* First the held one, which may go at once: the release below comes a
-   * refresh later. */
-  pthread_mutex_lock(&ring_mutex);
-  const int which = held, last = given;
-  held = -1;
-  given_ms = which < 0 ? 0 : ms();
-  if (which >= 0)
-    given = which;
-  pthread_mutex_unlock(&ring_mutex);
-  if (which >= 0)
-    give(which, last, NULL);
   wait_fence(
       ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, pixels_layer));
   if (before < 0)
@@ -497,6 +478,8 @@ static void give(int which, int before, const struct panel *first) {
     ASurfaceTransaction_setZOrder(t, pixels_layer, 0);
     ASurfaceTransaction_setBufferTransparency(t, pixels_layer, OPAQUE);
     ASurfaceTransaction_setVisibility(t, pixels_layer, true);
+    if (back_pressure)
+      back_pressure(t, pixels_layer, true);
   }
   ASurfaceTransaction_setOnComplete(t, (void *)(intptr_t)before, posted_done);
   ASurfaceTransaction_apply(t);
@@ -508,26 +491,10 @@ static void post(struct panel *panel) {
   if (!pixels_shown && !black())
     LOGE("the line next to the camera is not black");
   pthread_mutex_lock(&ring_mutex);
-  /* An answer that is this late does not come any more. And the first one
-   * after a GPU's picture has to bring the layer back, so it goes at once. */
-  const bool wait = pixels_shown && given_ms && ms() - given_ms < TAKEN_MS;
   const int before = given;
-  if (wait) {
-    if (held >= 0) { /* never shown: the client was faster than the panel */
-      ring_back(&ring, held);
-      pthread_cond_signal(&ring_freed);
-    }
-    held = drawn;
-  } else {
-    if (held >= 0) /* its answer never came */
-      ring_back(&ring, held);
-    held = -1;
-    given = drawn;
-    given_ms = ms();
-  }
+  given = drawn;
   pthread_mutex_unlock(&ring_mutex);
-  if (!wait)
-    give(drawn, before, pixels_shown ? NULL : panel);
+  give(drawn, before, pixels_shown ? NULL : panel);
   pixels_shown = true;
 }
 
@@ -632,8 +599,7 @@ void layer_view(struct panel *panel, int turn, int zoom) {
   pthread_mutex_lock(&ring_mutex);
   for (int i = 0; i < RING_SIZE; i++)
     AHardwareBuffer_release(own[i]);
-  held = given = -1;
-  given_ms = 0;
+  given = -1;
   if (!own_init(panel))
     LOGE("no pictures of our own at the new size");
   pthread_cond_broadcast(&ring_freed);
@@ -644,6 +610,13 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
   window = on;
   the_panel = panel;
   pixels_layer = ASurfaceControl_createFromWindow(window, "zygone pixels");
+  void *android = dlopen("libandroid.so", RTLD_NOW);
+  if (android)
+    back_pressure =
+        (void (*)(ASurfaceTransaction *, ASurfaceControl *, bool))dlsym(
+            android, "ASurfaceTransaction_setEnableBackPressure");
+  if (!back_pressure)
+    LOGE("no backpressure before Android 12: a picture is lost now and then");
   if (pixels_layer && own_init(panel)) {
     panel->lock = lock;
     panel->post = post;
