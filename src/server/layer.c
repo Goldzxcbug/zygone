@@ -284,7 +284,12 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   (void)panel;
   const off_t size = lseek(fd, 0, SEEK_END);
   const off_t lines = size / stride;
-  AHardwareBuffer_Desc desc = {.width = (uint32_t)width,
+  /* As wide as the guest's rows, not as its picture: gralloc rounds a row up
+   * to its own step, 16 pixels on the A16 and more elsewhere, while the guest's
+   * GPU rounded to its own, and 2340 became 2352 against the guest's 2368. A
+   * width that already is the guest's row is a whole number of either step.
+   * show() cuts the picture to its width. */
+  AHardwareBuffer_Desc desc = {.width = (uint32_t)(stride / 4),
                                .height = (uint32_t)lines,
                                .layers = 1,
                                .format = FORMAT_BGRA,
@@ -294,8 +299,8 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
                                    AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
                                    AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN};
   AHardwareBuffer *shell = NULL, *picture = NULL;
-  if (!whole || lines < height || lines > MAX_LINES ||
-      AHardwareBuffer_allocate(&desc, &shell) != 0)
+  if (!whole || stride % 4 || stride / 4 < width || lines < height ||
+      lines > MAX_LINES || AHardwareBuffer_allocate(&desc, &shell) != 0)
     return NULL;
   AHardwareBuffer_describe(shell, &desc);
   const struct handle *handle = get_handle(shell);
