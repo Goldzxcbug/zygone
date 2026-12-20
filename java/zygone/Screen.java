@@ -4,6 +4,7 @@ package zygone;
 
 import android.content.Context;
 import android.graphics.PixelFormat;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.view.Surface;
@@ -27,12 +28,34 @@ public final class Screen {
         for (int i = 1; i < args.length; i++)
             n[i] = Integer.parseInt(args[i]);
         System.load(args[0]);
+        leaveWithSurfaceFlinger();
         // No buffer yet and not visible: Android stays on the panel until show().
         layer = new SurfaceControl.Builder().setName("zygone").setBufferSize(n[3], n[4])
                 .setFormat(PixelFormat.RGBA_8888).setOpaque(true).build();
         boolean served = serve(new Surface(layer), n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10],
                 n[11], n[12], n[13], n[14]);
         System.exit(served ? 0 : 1);
+    }
+
+    /**
+     * Without this, a SurfaceFlinger that died and came back finds this process still serving, and zygone still
+     * holding the touchscreen for it: Android is back with no touch. Ending here ends the visit, which gives the
+     * touchscreen and keys back. Halted, not exited: anything that waits on the dead SurfaceFlinger would wait.
+     */
+    private static void leaveWithSurfaceFlinger() {
+        try {
+            IBinder flinger = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("checkService", String.class).invoke(null, "SurfaceFlinger");
+            if (flinger == null)
+                throw new IllegalStateException("no SurfaceFlinger service");
+            flinger.linkToDeath(() -> {
+                System.err.println("SurfaceFlinger is gone");
+                pin(0); // audioserver's, so it still answers
+                Runtime.getRuntime().halt(1);
+            }, 0);
+        } catch (ReflectiveOperationException | RuntimeException | android.os.RemoteException e) {
+            System.err.println("a SurfaceFlinger that dies would keep the touchscreen: " + e);
+        }
     }
 
     private static native boolean serve(Surface surface, int listenFd, int controlFd, int width, int height,
