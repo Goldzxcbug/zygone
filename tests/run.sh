@@ -84,6 +84,11 @@ check "the server ends after them" ended
 server
 check "a scaled window: size, pixels, touch, mouse" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
 check "the server ends after it" ended
+# As on a phone: the root side accepts each client and hands the server its connection.
+BY_FD=1 server
+check "the same, with each client handed over by its fd" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H
+check "the server ends after it" ended
+check "it came by fd, not through a socket of the server's" grep -q "^clients by fd [1-9]" "$T/log"
 
 server
 check "a window that comes at its own size is told the panel's again" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H small
@@ -175,6 +180,10 @@ if [ -w /dev/udmabuf ]; then
     check "dma-bufs without a copy, and never drawn into on screen" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
     check "the server ends after those" ended
     check "they really were not copied" grep -q "without a copy 2[0-9]" "$T/log"
+    BY_FD=1 DIRECT=1 server
+    check "the same, the client handed over by its fd" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
+    check "the server ends after those" ended
+    check "not copied either, and it came by fd" sh -c 'grep -q "without a copy 2[0-9]" "$1" && grep -q "^clients by fd [1-9]" "$1"' _ "$T/log"
     DIRECT=1 RELEASE_MS=100 server
     check "four buffers, and a panel that gives them back late" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H four
     check "the server ends after them" ended

@@ -35,9 +35,12 @@ struct server_events {
 };
 
 /* Serves the listening socket until the last picture is gone, then returns.
- * control_fd, if not -1, is watched and handed to control() when readable. */
+ * listen_fd -1: there is no socket, and clients come by server_add_client(). */
 struct server *server_create(int listen_fd, struct panel *panel,
                              const struct server_events *events);
+/* A connected client, which whoever accepted it let in. Takes the fd, and
+ * closes it if it cannot be served. */
+bool server_add_client(struct server *server, int fd);
 void server_watch(struct server *server, int fd,
                   void (*readable)(int fd, void *data), void *data);
 /* Reads lines such as "rotate 90" from fd, the guest's control pipe, and hands

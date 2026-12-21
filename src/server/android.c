@@ -235,6 +235,12 @@ static void control(int control_fd, void *data) {
     if (fd >= 0)
       server_add_gpu(screen->server, message.pid, fd);
     break;
+  case CONTROL_CLIENT:
+    if (fd >= 0)
+      server_add_client(screen->server, fd);
+    else
+      server_log("a client came without its connection");
+    break;
   case CONTROL_HIDE:
     server_hide(screen->server);
     call(screen, screen->hide, 0);

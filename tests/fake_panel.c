@@ -199,6 +199,17 @@ static const char *touch_path;
 static int touch_keeper = -1, touch_max_x, touch_max_y;
 static bool hidden;
 
+/* BY_FD: as zygone's root side on a phone, which accepts each client itself
+ * and hands the connection over. */
+static unsigned long by_fd;
+
+static void hand_over(int listen_fd, void *data) {
+  (void)data;
+  const int fd = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC);
+  if (fd >= 0 && server_add_client(server, fd))
+    by_fd++;
+}
+
 static void hide_or_show(int fd, void *data) {
   (void)data;
   struct signalfd_siginfo info;
@@ -548,7 +559,7 @@ int main(int argc, char **argv) {
     perror(argv[1]);
     return 1;
   }
-  server = server_create(fd, &panel,
+  server = server_create(getenv("BY_FD") ? -1 : fd, &panel,
                          &(struct server_events){.picture = picture,
                                                  .setting = setting,
                                                  .leave = leave,
@@ -574,6 +585,8 @@ int main(int argc, char **argv) {
     touch_max_x = glass_w - 1;
     touch_max_y = panel.top + glass_h - 1;
   }
+  if (getenv("BY_FD")) /* server_watch() has room for one */
+    server_watch(server, fd, hand_over, NULL);
   if (getenv("VOLUME")) { /* after the window is there */
     const int timer = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
     timerfd_settime(
@@ -619,5 +632,7 @@ int main(int argc, char **argv) {
   printf("frames %lu, without a copy %lu, menu pictures %lu, stacked %lu, "
          "copied by the GPU %lu\n",
          frames, shows, menus, stacked, copied);
+  if (getenv("BY_FD"))
+    printf("clients by fd %lu\n", by_fd);
   return 0;
 }

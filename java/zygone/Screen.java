@@ -17,6 +17,8 @@ import android.view.SurfaceControl;
  *
  * usage: Screen LIB LISTEN_FD CONTROL_FD WIDTH HEIGHT HZ WIDTH_MM HEIGHT_MM EMPTY_MS TOP SPEAKER_FD TURN ZOOM
  * SETTINGS_FD CUTOUT
+ *
+ * LISTEN_FD -1: no socket here. zygone accepts each client itself and sends it over CONTROL_FD.
  */
 public final class Screen {
     private static SurfaceControl layer;

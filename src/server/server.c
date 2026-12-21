@@ -3,8 +3,10 @@
 #include "internal.h"
 #include "menu.h"
 
+#include <errno.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -257,7 +259,8 @@ struct server *server_create(int listen_fd, struct panel *panel,
   server->empty_timer = wl_event_loop_add_timer(server->loop, empty, server);
   if (!server->vsync_source || !server->late_timer || !server->empty_timer ||
       wl_display_init_shm(server->display) < 0 ||
-      wl_display_add_socket_fd(server->display, listen_fd) < 0) {
+      (listen_fd >= 0 &&
+       wl_display_add_socket_fd(server->display, listen_fd) < 0)) {
     wl_display_destroy(server->display);
     free(server);
     return NULL;
@@ -277,6 +280,15 @@ struct server *server_create(int listen_fd, struct panel *panel,
   data_init(server);
   direct_init(server);
   return server;
+}
+
+bool server_add_client(struct server *server, int fd) {
+  /* wl_client_create() emits client_created, as an accept on the socket does */
+  if (wl_client_create(server->display, fd))
+    return true;
+  server_log("a client that was let in cannot be served: %s", strerror(errno));
+  close(fd);
+  return false;
 }
 
 void server_run(struct server *server) { wl_display_run(server->display); }
