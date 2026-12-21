@@ -46,18 +46,19 @@ enum control_type {
   CONTROL_DEVICE, /* with the descriptor of a keyboard or a mouse */
   CONTROL_SLEEP,  /* the panel goes off */
   CONTROL_WAKE,
-  CONTROL_MOUSE,      /* a new speed */
-  CONTROL_VOLUME,     /* a tap of Volume Up or Down for the guest */
-  CONTROL_GPU,        /* with that program's own descriptor of the GPU */
-  CONTROL_TOUCHPAD,   /* the touchscreen moves the mouse, or is one again */
-  CONTROL_TURN,       /* the picture turns on the glass */
-  CONTROL_ZOOM,       /* the picture is shown larger or smaller */
-  CONTROL_BUTTON,     /* where the menu's button was put */
-  CONTROL_HIDE,       /* Android's UI shows again; the guest stays, still. SHOW
-                         brings it back */
-  CONTROL_PIN,        /* Android's media volume on the speaker held at its top,
-                         or put back */
-  CONTROL_CUTOUT,     /* the picture goes under the camera too, or not */
+  CONTROL_MOUSE,    /* a new speed */
+  CONTROL_VOLUME,   /* a tap of Volume Up or Down for the guest */
+  CONTROL_GPU,      /* with that program's own descriptor of the GPU */
+  CONTROL_TOUCHPAD, /* the touchscreen moves the mouse, or is one again */
+  CONTROL_TURN,     /* the picture turns on the glass */
+  CONTROL_ZOOM,     /* the picture is shown larger or smaller */
+  CONTROL_BUTTON,   /* where the menu's button was put */
+  CONTROL_HIDE,     /* Android's UI shows again; the guest stays, still. SHOW
+                       brings it back */
+  CONTROL_PIN,      /* Android's media volume on the speaker held at its top,
+                       or put back */
+  CONTROL_CUTOUT,   /* the picture goes under the camera too, or not */
+  CONTROL_CLIENT,   /* with a client's connection, which the root side let in */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
 };

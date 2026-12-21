@@ -77,6 +77,19 @@ pid_t target_init(const struct target *target);
 bool container_start(const char *name);
 void container_stop(const char *name);
 
+/* session/owner.c: one PID namespace owns the screen at a time. The host and
+ * its chroots are one, the init's; each Droidspaces container is another. */
+struct owner {
+  unsigned long long ns; /* 0: nobody owns it */
+};
+/* The inode of that process's PID namespace, 0 if it cannot be read. */
+unsigned long long ns_of(pid_t pid);
+/* May a client of that pid connect? The first one makes its namespace the
+ * owner, the same namespace is welcome, any other is refused. ours: a child of
+ * Zygone's own, let in without making or needing an owner. */
+bool owner_admit(struct owner *owner, pid_t pid, bool ours);
+void owner_release(struct owner *owner);
+
 /* android/screen.c */
 struct screen_info {
   int width, height, hz, width_mm, height_mm;
