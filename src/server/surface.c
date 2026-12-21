@@ -106,7 +106,9 @@ static struct buffer *buffer_create(struct server *server,
     wl_resource_post_no_memory(resource);
     return NULL;
   }
+  static uint64_t serials;
   buffer->fence = -1;
+  buffer->serial = ++serials;
   if (shm) {
     buffer->shm = wl_shm_buffer_ref(shm);
     buffer->width = wl_shm_buffer_get_width(shm);
@@ -768,6 +770,20 @@ int black_below(const struct placed *placed, int count) {
          placed[i].surface->current.buffer->pixel == 0xff000000u)
     i++;
   return i;
+}
+
+int first_seen(const struct placed *placed, int count, int black,
+               struct rect area) {
+  int first = 0;
+  for (int i = 0; i < count; i++) {
+    const struct surface *s = placed[i].surface;
+    if ((s->current.buffer->opaque || i <= black) && placed[i].x <= area.x1 &&
+        placed[i].y <= area.y1 &&
+        placed[i].x + to_panel(surface_width(s), placed[i].scale) >= area.x2 &&
+        placed[i].y + to_panel(surface_height(s), placed[i].scale) >= area.y2)
+      first = i + 1;
+  }
+  return first;
 }
 
 void scene_presented(struct server *server, bool zero_copy) {

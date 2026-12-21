@@ -20,7 +20,7 @@ check() { # NAME COMMAND...
 not_in() { ! grep -i "$2" "$1"; } # FILE TEXT
 ended() { timeout 5 tail --pid=$SERVER -f /dev/null && wait $SERVER; }
 menus() { # LEAST MOST: how many pictures of the menu's card the panel got
-    local n; n=$(sed -n 's/^frames .*, menu pictures \([0-9]*\)$/\1/p' "$T/log"); echo "menu pictures: ${n:-none}"
+    local n; n=$(sed -n 's/^frames .*, menu pictures \([0-9]*\),.*$/\1/p' "$T/log"); echo "menu pictures: ${n:-none}"
     [ "${n:-0}" -ge "$1" ] && [ "${n:-0}" -le "$2" ]
 }
 frames() { # LEAST MOST: how many the panel got in all
@@ -72,6 +72,10 @@ check "hostile clients" timeout 60 "$BIN/hostile" "$T/socket"
 check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1
 check "the server ends cleanly" ended
 kill $MOUSE
+DIRECT=1 server
+check "hostile clients, on a panel that shows the GPU's memory as layers" timeout 60 "$BIN/hostile" "$T/socket"
+check "Clawd still runs after them there" timeout 10 "$BIN/clawd" "$T/socket" 1
+check "the server ends cleanly after that" ended
 
 server
 check "copy in one client, paste in the other when it has the keyboard" timeout 20 "$BIN/clipboard" "$T/socket"
@@ -194,10 +198,27 @@ if [ -w /dev/udmabuf ]; then
     server
     check "the same copied: rows as they are, half alpha as its colour on black" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin
     check "the server ends after that" ended
-    DIRECT=1 server # so the overlay's alpha is what makes it a copy
-    check "KWin 6.8's overlay above its picture: blended, pixel for pixel" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin overlay
+    DIRECT=1 server
+    check "KWin 6.8's overlay above its picture, and then without it" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin overlay
     check "the server ends after that" ended
-    check "and the log says why it is copied" grep -q "alpha and something other than black is under it" "$T/log"
+    check "the two went to the panel as layers, not copied" grep -q "stacked [1-9]" "$T/log"
+    check "and the log says so" grep -q "the desktop is shown as 2 layers" "$T/log"
+    DIRECT=1 server
+    check "a small window on top, stretched and off the corner, as glmark2 in KWin 6.8" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin window
+    check "the server ends after that" ended
+    check "it went as a layer too" grep -q "stacked [1-9]" "$T/log"
+    DIRECT=1 GPU=1 RELEASE_MS=200 READ_MS=4 server
+    check "KWin's overlay drawn into RGBA by the panel's GPU first, as a phone does" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin overlay
+    check "the server ends after that" ended
+    check "its alpha went through the GPU, not to the composer as BGRA" grep -q "copied by the GPU [1-9]" "$T/log"
+    check "and the log says so" grep -q "drawn by our GPU into RGBA_8888 first" "$T/log"
+    LAYERS=1 DIRECT=1 server
+    check "a panel that takes one layer: the overlay copied, pixel for pixel" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin overlay
+    check "the server ends after that" ended
+    check "and the log says why it is copied" grep -q "the panel did not take 2 surfaces" "$T/log"
+    server
+    check "the window copied by a panel that shows no GPU memory, pixel for pixel" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin window
+    check "the server ends after that" ended
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi

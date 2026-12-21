@@ -18,7 +18,8 @@
  *
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
  * It reads each one until 8 ms after the next is there, or RELEASE_MS, and
- * complains when somebody draws into it before that. */
+ * complains when somebody draws into it before that. It takes stacks of them,
+ * as layers, up to LAYERS if that is set. */
 #include "../src/include/control.h"
 #include "../src/server/ring.h"
 #include "../src/server/server.h"
@@ -31,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
@@ -265,7 +267,8 @@ struct reading {
 };
 static struct reading front;
 static int released_write;
-static unsigned long shows;
+static unsigned long shows, stacked; /* stacked: of more than one picture */
+static unsigned long copied;         /* drawn by "our GPU" first: GPU */
 
 static uint32_t sum(const uint32_t *pixels, size_t count) {
   uint32_t total = 0;
@@ -286,6 +289,30 @@ static void *give_back(void *data) {
   if (write(released_write, "", 1) != 1)
     perror("give back");
   free(was);
+  return NULL;
+}
+
+/* GPU: what a phone's GPU copied is read until the fence it gave, an eventfd
+ * here written READ_MS later, and checked not to be drawn into before. */
+struct read {
+  int fence;
+  struct reading was;
+};
+
+static void *read_back(void *data) {
+  struct read *r = data;
+  const char *late = getenv("READ_MS");
+  usleep(late ? (useconds_t)atoi(late) * 1000 : 4000);
+  for (int i = 0; i < r->was.count; i++)
+    if (sum(r->was.pixels[i], r->was.size[i]) != r->was.sum[i]) {
+      puts("FAILED: drawn into while our GPU copied it");
+      exit(1);
+    }
+  const uint64_t one = 1;
+  if (write(r->fence, &one, sizeof(one)) != sizeof(one))
+    perror("read back");
+  close(r->fence);
+  free(r);
   return NULL;
 }
 
@@ -322,8 +349,13 @@ static void valid(struct rect r, const char *what) {
 
 /* Each picture's from, stretched over its to, on black: the window under the
  * layers is black. */
-static bool show(struct panel *panel, const struct shown *stack, int count) {
+static bool show(struct panel *panel, struct shown *stack, int count,
+                 int *read) {
   const int stride = panel->width + PAD;
+  *read = -1;
+  /* LAYERS: a phone that takes no more than that many, to test the copy. */
+  if (getenv("LAYERS") && count > atoi(getenv("LAYERS")))
+    return false;
   struct reading *before = malloc(sizeof(*before));
   if (!before)
     return false;
@@ -343,6 +375,7 @@ static bool show(struct panel *panel, const struct shown *stack, int count) {
     front.pixels[i] = a->pixels;
     front.size[i] = (size_t)a->width * (size_t)a->height;
     front.sum[i] = sum(a->pixels, front.size[i]);
+    stack[i].copied = getenv("GPU") && !stack[i].opaque;
     const int64_t tw = (int64_t)to.x2 - to.x1, th = (int64_t)to.y2 - to.y1;
     for (int y = to.y1 < 0 ? 0 : to.y1; y < to.y2 && y < panel->height; y++)
       for (int x = to.x1 < 0 ? 0 : to.x1; x < to.x2 && x < panel->width; x++) {
@@ -354,19 +387,52 @@ static bool show(struct panel *panel, const struct shown *stack, int count) {
           continue;
         uint32_t p = a->pixels[sy * a->width + sx];
         p = (p & 0xff00ff00u) | (p & 0xff) << 16 | (p >> 16 & 0xff);
-        uint32_t *under = &pixels[y * stride + x], out = 0;
+        uint32_t *under = &pixels[y * stride + x];
         if (stack[i].opaque) {
           *under = p | 0xff000000u;
           continue;
         }
-        for (int shift = 0; shift < 32; shift += 8) /* premultiplied */
-          out |= ((p >> shift & 0xff) +
-                  (*under >> shift & 0xff) * (255 - (p >> 24)) / 255)
-                 << shift;
-        *under = out;
+        /* render.c's over(): premultiplied, rounded, so a layer and a copy
+         * come out alike */
+        const uint32_t keep = 255 - (p >> 24);
+        uint32_t rb = (*under & 0xff00ff) * keep + 0x800080,
+                 ga = (*under >> 8 & 0xff00ff) * keep + 0x800080;
+        rb = (rb + (rb >> 8 & 0xff00ff)) >> 8 & 0xff00ff;
+        ga = (ga + (ga >> 8 & 0xff00ff)) & 0xff00ff00u;
+        *under = p + (rb | ga);
       }
   }
   shows += count > 0;
+  stacked += count > 1;
+  /* What was copied is read until the fence, not until it is given back. */
+  struct read *r = NULL;
+  for (int i = 0, kept = 0; i < count; i++) {
+    if (!stack[i].copied) {
+      front.pixels[kept] = front.pixels[i];
+      front.size[kept] = front.size[i];
+      front.sum[kept++] = front.sum[i];
+      continue;
+    }
+    if (!r && (r = calloc(1, sizeof(*r))) &&
+        (r->fence = eventfd(0, EFD_CLOEXEC)) < 0) {
+      free(r);
+      return false;
+    }
+    if (!r)
+      return false;
+    r->was.pixels[r->was.count] = front.pixels[i];
+    r->was.size[r->was.count] = front.size[i];
+    r->was.sum[r->was.count++] = front.sum[i];
+    copied++;
+  }
+  front.count -= r ? r->was.count : 0;
+  if (r) {
+    pthread_t reader;
+    *read = dup(r->fence);
+    if (*read < 0 || pthread_create(&reader, NULL, read_back, r) != 0 ||
+        pthread_detach(reader) != 0)
+      return false;
+  }
   pthread_t thread;
   return pthread_create(&thread, NULL, give_back, before) == 0 &&
          pthread_detach(thread) == 0;
@@ -540,7 +606,8 @@ int main(int argc, char **argv) {
   }
   server_run(server);
   server_destroy(server);
-  printf("frames %lu, without a copy %lu, menu pictures %lu\n", frames, shows,
-         menus);
+  printf("frames %lu, without a copy %lu, menu pictures %lu, stacked %lu, "
+         "copied by the GPU %lu\n",
+         frames, shows, menus, stacked, copied);
   return 0;
 }

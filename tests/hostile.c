@@ -3,6 +3,8 @@
 /* Clients that try to crash the server. A guest is not trusted, so the worst
  * that may happen to the server is that it ends that client. usage: hostile
  * SOCKET */
+#include "../src/server/panel.h"
+
 #include <fcntl.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/udmabuf.h>
@@ -315,6 +317,130 @@ static void pulled(struct wl_display *display) {
     }
     usleep(10000);
   }
+}
+
+/* Stacks of the guest's GPU memory, which a panel that shows it puts on layers
+ * of their own. */
+
+/* A real 32x32 ARGB8888 dma-buf, or NULL where there is no /dev/udmabuf. */
+static struct wl_buffer *real_buffer(void) {
+  const int fd = real_dmabuf();
+  if (fd < 0)
+    return NULL;
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  zwp_linux_buffer_params_v1_add(params, fd, 0, 0, 128, 0, 0);
+  struct wl_buffer *made = zwp_linux_buffer_params_v1_create_immed(
+      params, 32, 32, 0x34325241 /* ARGB8888 */, 0);
+  close(fd);
+  return made;
+}
+
+/* A window of GPU memory with count more over it, at x, y from it. */
+static struct wl_surface *stack(struct wl_display *display, int count,
+                                struct wl_surface **subs,
+                                struct wl_buffer **buffers, int x, int y) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  for (int i = 0; i < count; i++) {
+    subs[i] = wl_compositor_create_surface(compositor);
+    wl_subsurface_set_position(
+        wl_subcompositor_get_subsurface(subcompositor, subs[i], surface),
+        x * (i % 2 ? -1 : 1), y * (i % 2 ? -1 : 1));
+    wl_surface_attach(subs[i], buffers[i], 0, 0);
+    wl_surface_commit(subs[i]);
+  }
+  wl_surface_attach(surface, buffers[count], 0, 0);
+  wl_surface_commit(surface);
+  return surface;
+}
+
+static void frames(struct wl_display *display, struct wl_surface *surface,
+                   int count, const char *what) {
+  for (int i = 0; i < count; i++) {
+    wl_surface_damage(surface, 0, 0, 32, 32);
+    wl_surface_commit(surface);
+    if (wl_display_roundtrip(display) < 0) {
+      fail(what);
+      return;
+    }
+  }
+}
+
+/* One more than show() takes, then as deep as one and back, frame by frame. */
+static void deep(struct wl_display *display) {
+  struct wl_surface *subs[MAX_SHOWN + 1];
+  struct wl_buffer *buffers[MAX_SHOWN + 2];
+  for (int i = 0; i < MAX_SHOWN + 2; i++)
+    if (!(buffers[i] = real_buffer()))
+      return;
+  struct wl_surface *surface =
+      stack(display, MAX_SHOWN + 1, subs, buffers, 3, 5);
+  for (int i = 0; i < 300; i++) {
+    for (int j = 0; j < MAX_SHOWN + 1; j++) {
+      wl_surface_attach(subs[j], i % 2 ? NULL : buffers[j], 0, 0);
+      wl_surface_commit(subs[j]);
+    }
+    wl_surface_commit(surface);
+    if (i % 30 == 0 && wl_display_roundtrip(display) < 0) {
+      fail("a stack that grows and shrinks ended us");
+      return;
+    }
+  }
+  frames(display, surface, 5, "a stack too deep ended us");
+}
+
+/* One buffer on two surfaces of a stack, then the surface and the buffer
+ * gone while they may be shown. */
+static void twice(struct wl_display *display) {
+  struct wl_buffer *one = real_buffer();
+  if (!one)
+    return;
+  struct wl_surface *sub;
+  struct wl_buffer *buffers[] = {one, one};
+  struct wl_surface *surface = stack(display, 1, &sub, buffers, 0, 0);
+  frames(display, surface, 3, "a buffer on two layers ended us");
+  wl_surface_destroy(sub);
+  wl_buffer_destroy(one);
+  frames(display, surface, 5, "a buffer on two layers, gone, ended us");
+}
+
+/* Far past the panel's edges, either way. */
+static void far_layers(struct wl_display *display) {
+  struct wl_surface *subs[2];
+  struct wl_buffer *buffers[3];
+  for (int i = 0; i < 3; i++)
+    if (!(buffers[i] = real_buffer()))
+      return;
+  frames(display, stack(display, 2, subs, buffers, 1 << 20, 1 << 20), 10,
+         "layers far off the panel ended us");
+}
+
+/* A viewport that cuts a pixel: render() takes 256ths, Android whole ones. */
+static void cut_pixel(struct wl_display *display) {
+  struct wl_surface *sub;
+  struct wl_buffer *buffers[2] = {real_buffer(), real_buffer()};
+  if (!buffers[0] || !buffers[1])
+    return;
+  struct wl_surface *surface = stack(display, 1, &sub, buffers, 0, 0);
+  struct wp_viewport *view = wp_viewporter_get_viewport(viewporter, sub);
+  wp_viewport_set_source(view, 1, 1, wl_fixed_from_int(8),
+                         wl_fixed_from_int(8));
+  wp_viewport_set_destination(view, 64, 64);
+  wl_surface_commit(sub);
+  frames(display, surface, 10, "a viewport cutting a pixel ended us");
+}
+
+/* The memory gone while it is a layer: the server holds what it needs. */
+static void pulled_layer(struct wl_display *display) {
+  struct wl_surface *sub;
+  struct wl_buffer *buffers[2] = {real_buffer(), real_buffer()};
+  if (!buffers[0] || !buffers[1])
+    return;
+  struct wl_surface *surface = stack(display, 1, &sub, buffers, 4, 4);
+  frames(display, surface, 3, "a stack ended us");
+  wl_buffer_destroy(buffers[0]);
+  frames(display, surface, 10, "a layer's buffer gone ended us");
 }
 
 /* A stride of one byte for each pixel: libwayland lets that through, and the
@@ -971,16 +1097,17 @@ static void vanishing(struct wl_display *display) {
 
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      far,        narrow,        roles,        joined,        joined_popups,
-      shrink,     numbers,       nested,       popups,        cursors,
-      posing,     asking,        tall,         wide,          shifted,
-      huge,       negative,      planes,       formats,       nothing_added,
-      pulled,     minus_source,  empty_source, half_unset,    half_pixels,
-      far_source, empty_dest,    minus_dest,   huge_scale,    cached_out,
-      two_views,  orphan,        stretched,    odd_pixels,    constrained,
-      mimes,      reused,        stale,        dragged,       drag_selection,
-      actions,    actions_twice, finished,     offer_actions, odd_order,
-      vanishing};
+      far,         narrow,        roles,        joined,        joined_popups,
+      shrink,      numbers,       nested,       popups,        cursors,
+      posing,      asking,        tall,         wide,          shifted,
+      huge,        negative,      planes,       formats,       nothing_added,
+      pulled,      minus_source,  empty_source, half_unset,    half_pixels,
+      far_source,  empty_dest,    minus_dest,   huge_scale,    cached_out,
+      two_views,   orphan,        stretched,    odd_pixels,    constrained,
+      mimes,       reused,        stale,        dragged,       drag_selection,
+      actions,     actions_twice, finished,     offer_actions, odd_order,
+      vanishing,   deep,          twice,        far_layers,    cut_pixel,
+      pulled_layer};
   if (argc != 2)
     return 2;
   socket_path = argv[1];

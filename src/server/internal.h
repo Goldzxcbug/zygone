@@ -13,6 +13,7 @@
 #define KEYS 256     /* above are buttons */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
+#define FENCE_MS 1000 /* a GPU that takes longer hangs */
 /* Pictures that the panel has not given back yet. With the one it shows that
  * is three of a client's, and a client that has four, as wlroots and Mesa do,
  * keeps one to draw into. One less halves a 90 Hz panel: Android has three on
@@ -139,7 +140,12 @@ struct server {
    * before, oldest first, until it gives each group back. */
   struct group front, leaving[MAX_LEAVING];
   int leaving_count;
-  struct shown places[MAX_SHOWN]; /* front's, as show() was told */
+  struct shown places[MAX_SHOWN]; /* what the panel shows, as show() was told */
+  int places_count;
+  /* What the panel's GPU copies, until reading_fence says it is done. */
+  struct group reading;
+  int reading_fence;
+  struct wl_event_source *reading_source;
   bool resend; /* the panel turned: the same pictures go again */
   struct wl_event_source *released_source;
   bool waiting;        /* for one of them, to show the next */
@@ -172,10 +178,11 @@ struct dmabuf {
 struct buffer {
   struct wl_shm_buffer *shm; /* one of these two, or a single pixel */
   struct dmabuf *dmabuf;
-  uint32_t pixel; /* ARGB, as wl_shm's */
-  bool synced;    /* a dmabuf, since it was attached */
-  int fence;      /* until the client's GPU is done with it, or -1 */
-  int holds;      /* by the panel. It goes when they end. */
+  uint32_t pixel;  /* ARGB, as wl_shm's */
+  bool synced;     /* a dmabuf, since it was attached */
+  int fence;       /* until the client's GPU is done with it, or -1 */
+  int holds;       /* by the panel. It goes when they end. */
+  uint64_t serial; /* none other has it */
   bool gone, release;
   bool opaque;
   struct wl_resource *resource; /* NULL once the client destroyed it */
@@ -296,6 +303,10 @@ const struct placed *scene(struct server *server, int *count, int *windows);
 /* How many at the bottom are opaque black single pixels: placed[i] is over
  * black when i <= that. */
 int black_below(const struct placed *placed, int count);
+/* Nothing under the topmost surface that covers area, and is opaque or over
+ * black, can be seen: that one plus one, or 0 when none covers it. */
+int first_seen(const struct placed *placed, int count, int black,
+               struct rect area);
 void buffer_drop(struct buffer *buffer); /* ends a hold, NULL is fine */
 /* The topmost that takes input there, or NULL. */
 const struct placed *placed_at(struct server *server, double x, double y);

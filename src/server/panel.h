@@ -17,10 +17,12 @@ struct rect {
 /* One of the guest's pictures in what show() is given, bottom first. */
 struct shown {
   void *picture;    /* adopt()'s */
+  uint64_t serial;  /* another for each picture the guest puts in it */
   int fence;        /* until the guest's GPU is done with it, or -1 */
   struct rect from; /* the part of the picture, in its pixels */
   struct rect to;   /* where on the panel, which it may reach past */
   bool opaque;      /* its alpha can be left out */
+  bool copied; /* set by show(): its GPU drew it into a picture of its own */
 };
 
 /* Where the picture goes: a SurfaceFlinger layer on a phone, a file in the
@@ -63,8 +65,9 @@ struct panel {
   /* Puts count pictures above what lock() draws, all on the same refresh, once
    * their fences are ready. 0 takes them away. Takes the fences if it works.
    * For each call that worked, released_fd gives one byte when what the call
-   * before showed is not read any more. */
-  bool (*show)(struct panel *panel, const struct shown *stack, int count);
+   * before showed is not read any more. The ones it marks copied are read only
+   * until *read signals, a fence it gives, or not at all when that is -1. */
+  bool (*show)(struct panel *panel, struct shown *stack, int count, int *read);
   int released_fd;
   /* Above show()'s picture. pixels are premultiplied RGBA without padding, or
    * NULL for the same as before. No width means no cursor. */

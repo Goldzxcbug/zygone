@@ -13,32 +13,6 @@
 
 #define CURSOR_SIZE 512
 
-/* Why the top surface is not the whole panel as it is, or NULL. A window at
- * scale N can be up to N - 1 pixels short of the panel. */
-static const char *not_covering(const struct server *server,
-                                const struct placed *top, char *why,
-                                size_t size) {
-  const struct surface *surface = top->surface;
-  const int width = server->panel->width, height = server->panel->height,
-            right = top->x + to_panel(surface_width(surface), top->scale),
-            bottom = top->y + to_panel(surface_height(surface), top->scale);
-  if (surface->current.scale != top->scale) {
-    snprintf(why, size, "its buffer is at scale %d, its window at %d",
-             surface->current.scale, top->scale);
-    return why;
-  }
-  if (surface_viewed(surface))
-    return "a viewport stretches or crops it";
-  if (top->x < 0 || top->y < 0 || right > width || bottom > height ||
-      top->x + width - right >= MAX_SCALE ||
-      top->y + height - bottom >= MAX_SCALE) {
-    snprintf(why, size, "it is %dx%d at %d,%d on a panel of %dx%d",
-             right - top->x, bottom - top->y, top->x, top->y, width, height);
-    return why;
-  }
-  return NULL;
-}
-
 /* Says how the desktop goes to the panel, each time that changes: the log is
  * all a report brings, and a copy that says nothing costs days. */
 static void decide(const char *format, ...)
@@ -105,16 +79,17 @@ static bool same_rect(struct rect a, struct rect b) {
   return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
 }
 
-/* Whether the panel already shows this, as the last show() put it. */
-static bool shown_already(const struct server *server, const struct group *next,
-                          const struct shown *stack) {
-  if (server->resend || server->front.count != next->count)
+/* Whether the panel already shows this, as the last show() put it. By serial:
+ * a buffer given back early can be freed, and the next can get its address. */
+static bool shown_already(const struct server *server,
+                          const struct shown *stack, int count) {
+  if (server->resend || server->places_count != count)
     return false;
-  for (int i = 0; i < next->count; i++) {
+  for (int i = 0; i < count; i++) {
     const struct shown *was = &server->places[i], *is = &stack[i];
-    if (server->front.buffers[i] != next->buffers[i] ||
-        was->picture != is->picture || !same_rect(was->from, is->from) ||
-        !same_rect(was->to, is->to) || was->opaque != is->opaque)
+    if (was->serial != is->serial || was->picture != is->picture ||
+        !same_rect(was->from, is->from) || !same_rect(was->to, is->to) ||
+        was->opaque != is->opaque)
       return false;
   }
   return true;
@@ -124,6 +99,39 @@ static void drop(struct group *group) {
   for (int i = 0; i < group->count; i++)
     buffer_drop(group->buffers[i]);
   group->count = 0;
+}
+
+/* Waits for the panel's GPU to be done with what it copied. A GPU that takes
+ * longer hangs: the guest gets it back all the same, and the log says so. */
+static void read_wait(struct server *server) {
+  struct pollfd done = {.fd = server->reading_fence, .events = POLLIN};
+  if (poll(&done, 1, FENCE_MS) <= 0)
+    server_log("the panel's GPU did not copy the guest's picture in %d ms: it "
+               "gets it back anyway",
+               FENCE_MS);
+}
+
+/* The panel's GPU is done with what it copied: the guest may draw into it. */
+static void read_done(struct server *server) {
+  if (server->reading_source)
+    wl_event_source_remove(server->reading_source);
+  server->reading_source = NULL;
+  if (server->reading_fence >= 0)
+    close(server->reading_fence);
+  server->reading_fence = -1;
+  drop(&server->reading);
+}
+
+static int was_read(int fd, uint32_t mask, void *data) {
+  (void)fd;
+  (void)mask;
+  struct server *server = data;
+  read_done(server);
+  if (server->waiting && server->leaving_count < MAX_LEAVING) {
+    server->waiting = false;
+    server_schedule_frame(server);
+  }
+  return 0;
 }
 
 static int released(int fd, uint32_t mask, void *data) {
@@ -172,6 +180,25 @@ static void show_cursor(struct server *server, const struct placed *placed,
   server->cursor_changed = false;
 }
 
+/* The part of the buffer that the surface shows, in its pixels, or false when
+ * its viewport cuts a pixel: Android takes whole ones, render() 256ths. */
+static bool part_of(const struct surface *surface, struct rect *part) {
+  const struct buffer *buffer = surface->current.buffer;
+  const struct view *view = &surface->current.view;
+  const int64_t scale = surface->current.scale;
+  if (view->width <= 0) {
+    *part = (struct rect){0, 0, buffer->width, buffer->height};
+    return true;
+  }
+  const int64_t x = view->x * scale, y = view->y * scale,
+                w = view->width * scale, h = view->height * scale;
+  if (x % 256 || y % 256 || w % 256 || h % 256)
+    return false;
+  *part = (struct rect){(int)(x / 256), (int)(y / 256), (int)((x + w) / 256),
+                        (int)((y + h) / 256)};
+  return true;
+}
+
 bool direct_show(struct server *server) {
   struct panel *panel = server->panel;
   int count, windows;
@@ -182,80 +209,158 @@ bool direct_show(struct server *server) {
   }
   if (windows == 0)
     return false;
-  const struct placed *top = &placed[windows - 1];
-  struct buffer *buffer = top->surface->current.buffer;
-  char why[120];
-  const char *reason = NULL;
-  if (!buffer->dmabuf) {
-    snprintf(why, sizeof(why), "its top surface (%dx%d) is %s", buffer->width,
-             buffer->height,
+  /* What can be seen: from the topmost surface that covers the panel and is
+   * opaque, or over black, up. Our window is black under all of it, and
+   * premultiplied ARGB over black is its own colour, so the bottom one's alpha
+   * changes nothing. */
+  const int black = black_below(placed, windows),
+            seen = first_seen(placed, windows, black,
+                              (struct rect){0, 0, panel->width, panel->height});
+  int bottom = seen > 0 ? seen - 1 : 0;
+  if (bottom < black)
+    bottom = black; /* single black pixels: the window is black already */
+  const int n = windows - bottom;
+  if (n == 0) {
+    decide("the desktop is copied: it is a single colour");
+    return false;
+  }
+  if (n > MAX_SHOWN) {
+    decide("the desktop is copied: %d surfaces over each other, more than %d",
+           n, MAX_SHOWN);
+    return false;
+  }
+  struct group next = {.count = n};
+  struct shown stack[MAX_SHOWN];
+  for (int i = 0; i < n; i++) {
+    const struct placed *p = &placed[bottom + i];
+    struct buffer *buffer = p->surface->current.buffer;
+    struct rect part;
+    if (!buffer->dmabuf) {
+      decide("the desktop is copied: surface %d of %d (%dx%d) is %s", i + 1, n,
+             buffer->width, buffer->height,
              buffer->shm ? "in shared memory, not a GPU's" : "a single colour");
-    reason = why;
-  } else if (!buffer->opaque && black_below(placed, windows) < windows - 1) {
-    reason = "its buffer has alpha and something other than black is under it";
-  } else {
-    reason = not_covering(server, top, why, sizeof(why));
-  }
-  if (reason) {
-    decide("the desktop is copied: %s", reason);
-    return false;
-  }
-  void *picture = adopted(server, buffer->dmabuf);
-  if (!picture) {
-    decide("the desktop is copied: the phone refused its memory (the line "
-           "before says why)");
-    return false;
+      return false;
+    }
+    if (!part_of(p->surface, &part)) {
+      decide("the desktop is copied: a viewport cuts surface %d of %d inside "
+             "a pixel",
+             i + 1, n);
+      return false;
+    }
+    void *picture = adopted(server, buffer->dmabuf);
+    if (!picture) {
+      decide("the desktop is copied: the phone refused surface %d of %d (the "
+             "line before says why)",
+             i + 1, n);
+      return false;
+    }
+    next.buffers[i] = buffer;
+    stack[i] = (struct shown){
+        picture,
+        buffer->serial,
+        buffer->fence,
+        part,
+        (struct rect){p->x, p->y,
+                      p->x + to_panel(surface_width(p->surface), p->scale),
+                      p->y + to_panel(surface_height(p->surface), p->scale)},
+        i == 0 || buffer->opaque,
+        false};
   }
 
-  const struct group next = {{buffer}, 1};
-  const struct shown stack[] = {
-      {picture,
-       buffer->fence,
-       {0, 0, buffer->width, buffer->height},
-       {top->x, top->y, top->x + buffer->width, top->y + buffer->height},
-       true}};
-  if (!shown_already(server, &next, stack)) {
-    if (!is_drawn(server, buffer->dmabuf)) {
-      show_cursor(server, placed + windows, count - windows);
-      return true;
-    }
+  if (!shown_already(server, stack, n)) {
+    for (int i = 0; i < n; i++)
+      if (!is_drawn(server, next.buffers[i]->dmabuf)) {
+        show_cursor(server, placed + windows, count - windows);
+        return true;
+      }
     if (server->leaving_count == MAX_LEAVING) {
       server->waiting = true; /* the panel is behind, released() goes on */
       show_cursor(server, placed + windows, count - windows);
       return true;
     }
-    if (!panel->show(panel, stack, next.count)) {
-      decide("the desktop is copied: the panel did not take it");
+    /* What it copied last time may still be read: the next frame comes when
+     * was_read() says it is done, as for released(). */
+    if (server->reading.count) {
+      struct pollfd done = {.fd = server->reading_fence, .events = POLLIN};
+      if (poll(&done, 1, 0) <= 0) {
+        server->waiting = true;
+        show_cursor(server, placed + windows, count - windows);
+        return true;
+      }
+      read_done(server);
+    }
+    int read = -1;
+    if (!panel->show(panel, stack, n, &read)) {
+      decide("the desktop is copied: the panel did not take %d surface%s", n,
+             n > 1 ? "s" : "");
       return false;
     }
-    buffer->fence = -1;
-    memcpy(server->places, stack, sizeof(stack));
+    /* What it shows as it is, it reads until it gives it back. What it
+     * copied, until its GPU is done. */
+    struct group kept = {0}, copied = {0};
+    for (int i = 0; i < n; i++) {
+      struct group *in = stack[i].copied ? &copied : &kept;
+      in->buffers[in->count++] = next.buffers[i];
+      next.buffers[i]->fence = -1;
+      server->places[i] = stack[i];
+    }
+    server->places_count = n;
     server->resend = false;
-    replace(server, &next);
+    replace(server, &kept);
+    if (copied.count && read >= 0) {
+      server->reading = copied;
+      for (int i = 0; i < copied.count; i++)
+        copied.buffers[i]->holds++;
+      server->reading_fence = read;
+      server->reading_source = wl_event_loop_add_fd(
+          server->loop, read, WL_EVENT_READABLE, was_read, server);
+      if (!server->reading_source) {
+        read_wait(server);
+        read_done(server);
+      }
+    } else if (read >= 0) {
+      close(read);
+    }
   }
-  decide(buffer->opaque ? "the desktop is shown as it is"
-                        : "the desktop is shown as it is: ARGB8888 over black, "
-                          "as if opaque");
+  int copies = 0;
+  for (int i = 0; i < n; i++)
+    copies += server->places[i].copied;
+  if (n > 1 && copies)
+    decide("the desktop is shown as %d layers, %d of them drawn by our GPU "
+           "into RGBA_8888 first",
+           n, copies);
+  else if (n > 1)
+    decide("the desktop is shown as %d layers", n);
+  else
+    decide(next.buffers[0]->opaque
+               ? "the desktop is shown as it is"
+               : "the desktop is shown as it is: ARGB8888 over black, as if "
+                 "opaque");
   show_cursor(server, placed + windows, count - windows);
   scene_presented(server, true);
   return true;
 }
 
 void direct_hide(struct server *server) {
-  if (!server->front.count)
+  if (!server->places_count)
     return;
   if (server->leaving_count == MAX_LEAVING) {
     server_damage_all(server); /* once more, a little later */
     return;
   }
   server->panel->cursor(server->panel, NULL, 0, 0, 0, 0);
-  server->panel->show(server->panel, NULL, 0);
+  int read = -1;
+  server->panel->show(server->panel, NULL, 0, &read);
+  if (read >= 0)
+    close(read);
+  server->places_count = 0;
   replace(server, &(struct group){0});
   server->cursor_changed = true;
 }
 
 void direct_init(struct server *server) {
   server->cursor_changed = true;
+  server->reading_fence = -1;
   if (server->panel->adopt)
     server->released_source =
         wl_event_loop_add_fd(server->loop, server->panel->released_fd,
@@ -265,6 +370,7 @@ void direct_init(struct server *server) {
 void direct_finish(struct server *server) {
   if (server->released_source)
     wl_event_source_remove(server->released_source);
+  read_done(server);
   drop(&server->front);
   for (int i = 0; i < server->leaving_count; i++)
     drop(&server->leaving[i]);

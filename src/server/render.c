@@ -11,8 +11,7 @@
 #include <arm_neon.h>
 #endif
 
-#define FENCE_MS 1000 /* a GPU that takes longer hangs */
-#define CHUNK 256     /* pixels read from a client's memory at once */
+#define CHUNK 256 /* pixels read from a client's memory at once */
 
 static inline uint32_t to_rgba(uint32_t argb) {
   return (argb & 0xff00ff00u) | (argb & 0xff) << 16 | (argb >> 16 & 0xff);
@@ -138,19 +137,10 @@ void render(struct server *server, uint32_t *pixels, int stride,
             struct rect damage) {
   damage = rect_intersect(
       damage, (struct rect){0, 0, server->panel->width, server->panel->height});
-  int count, first = 0;
+  int count;
   const struct placed *placed = scene(server, &count, NULL);
   const int black = black_below(placed, count);
-  /* Nothing under the topmost surface that covers the damage can be seen. */
-  for (int i = 0; i < count; i++) {
-    const struct surface *s = placed[i].surface;
-    if ((s->current.buffer->opaque || i <= black) && placed[i].x <= damage.x1 &&
-        placed[i].y <= damage.y1 &&
-        placed[i].x + to_panel(surface_width(s), placed[i].scale) >=
-            damage.x2 &&
-        placed[i].y + to_panel(surface_height(s), placed[i].scale) >= damage.y2)
-      first = i + 1;
-  }
+  int first = first_seen(placed, count, black, damage);
   bool blends = false;
   for (int i = first > 0 ? first - 1 : 0; i < count; i++)
     blends |= !placed[i].surface->current.buffer->opaque && i > black;

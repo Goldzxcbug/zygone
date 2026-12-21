@@ -548,6 +548,7 @@ int main(int argc, char **argv) {
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
+             window = kwin && argc > 8 && !strcmp(argv[8], "window"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
                           !more && !ghost && !hidden && !volume && !keyboard,
@@ -627,59 +628,87 @@ int main(int argc, char **argv) {
       wl_buffer_add_listener(frames[i], &buffer_listener, &back[i]);
     }
     /* KWin 6.8 puts a client's window on its own subsurface above the picture
-     * (seen on the S10 with glmark2, on the A16 after a turn). */
-    if (overlay) {
-      struct wl_surface *top = wl_compositor_create_surface(compositor);
-      wl_subcompositor_get_subsurface(subcompositor, top, surface);
+     * (seen on the S10 with glmark2, on the A16 after a turn). overlay: as the
+     * A16's, all of the panel with a hole; window: as the S10's, a small one,
+     * stretched twice its size and put off the corner. */
+    struct wl_surface *top = NULL;
+    const int top_w = window ? 40 : w, top_h = window ? 30 : h,
+              top_x = window ? 13 : 0, top_y = window ? 21 : 0,
+              stretch = window ? 2 : 1;
+    if (overlay || window) {
+      top = wl_compositor_create_surface(compositor);
+      struct wl_subsurface *sub =
+          wl_subcompositor_get_subsurface(subcompositor, top, surface);
+      wl_subsurface_set_position(sub, top_x, top_y);
       wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, top),
-                                  w, h);
-      wl_surface_attach(top, buffer(w, h, 0, true), 0, 0);
-      memset(last_pixels, 0, (size_t)w * (size_t)h * 4);
-      last_pixels[7 * w + 7] = 0x80404040u;
-      last_pixels[9 * w + 9] = 0xff102030u;
-      last_pixels[11 * w + w - 3] = 0x80404040u; /* in the last part of a row */
-      wl_surface_damage(top, 0, 0, w, h);
+                                  top_w * stretch, top_h * stretch);
+      wl_surface_attach(top, buffer(top_w, top_h, 0, true), 0, 0);
+      for (int i = 0; i < top_w * top_h; i++)
+        last_pixels[i] = window ? 0x80202020u : 0;
+      last_pixels[7 * top_w + 7] = 0x80404040u;
+      last_pixels[9 * top_w + 9] = 0xff102030u;
+      /* in the last part of a row */
+      last_pixels[11 * top_w + top_w - 3] = 0x80404040u;
+      wl_surface_damage(top, 0, 0, top_w, top_h);
       wl_surface_commit(top);
     }
-    for (turn = 1; turn <= 20; turn++) {
-      const int next = turn % 2;
-      for (int i = 0; i < 200 && !back[next]; i++) {
-        wl_display_roundtrip(display);
-        usleep(1000);
+    /* With something on top, once more after it is taken away. */
+    for (int round = 0; round < (top ? 2 : 1); round++) {
+      if (round == 1) {
+        wl_surface_attach(top, NULL, 0, 0);
+        wl_surface_commit(top);
       }
-      if (!back[next]) {
-        fprintf(stderr, "picture %d never came back\n", turn);
-        return 1;
+      for (turn = round * 20 + 1; turn <= round * 20 + 20; turn++) {
+        const int next = turn % 2;
+        for (int i = 0; i < 200 && !back[next]; i++) {
+          wl_display_roundtrip(display);
+          usleep(1000);
+        }
+        if (!back[next]) {
+          fprintf(stderr, "picture %d never came back\n", turn);
+          return 1;
+        }
+        back[next] = false;
+        for (int y = 0; y < h; y++)
+          for (int x = 0; x < w; x++)
+            memory[next][y * w + x] = pattern(x, y);
+        memory[next][5 * w + 5] = 0x80404040u;
+        wl_surface_attach(picture, frames[next], 0, 0);
+        wl_surface_damage(picture, 0, 0, w, h);
+        wl_surface_commit(picture);
+        wl_surface_damage(surface, 0, 0, w, h);
+        wl_surface_commit(surface);
+        wl_display_flush(display);
       }
-      back[next] = false;
-      for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-          memory[next][y * w + x] = pattern(x, y);
-      memory[next][5 * w + 5] = 0x80404040u;
-      wl_surface_attach(picture, frames[next], 0, 0);
-      wl_surface_damage(picture, 0, 0, w, h);
-      wl_surface_commit(picture);
-      wl_surface_damage(surface, 0, 0, w, h);
-      wl_surface_commit(surface);
-      wl_display_flush(display);
-    }
-    turn--;
-    settle(display);
-    if (!getenv("DIRECT")) { /* copied: the panel's own picture */
+      turn--;
+      settle(display);
+      if (getenv("DIRECT"))
+        continue;
+      /* The panel's own picture: copied, or the layers as Android would show
+       * them. */
       const uint8_t *panel = panel_open(argv[2], width, height);
       int wrong = 0;
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
           uint32_t want = x == 5 && y == 5 ? 0xff404040u : pattern(x, y);
-          if (overlay && ((x == 7 && y == 7) || (x == w - 3 && y == 11)))
-            /* half alpha over it, rounded */
-            want = over(0x80404040u, want);
-          else if (overlay && x == 9 && y == 9)
-            want = 0xff102030u;
+          const int tx = (x - top_x) / stretch, ty = (y - top_y) / stretch;
+          if (round == 0 && top && x >= top_x && y >= top_y && tx < top_w &&
+              ty < top_h) {
+            const uint32_t p =
+                tx == 9 && ty == 9 ? 0xff102030u
+                : (tx == 7 && ty == 7) || (tx == top_w - 3 && ty == 11)
+                    ? 0x80404040u
+                : window ? 0x80202020u
+                         : 0;
+            want = p >> 24 == 255 ? p : over(p, want);
+          }
           wrong += panel_at(panel, width, x, y) != want;
         }
-      expect("pixels off, with the half-alpha one as its colour on black",
-             wrong, 0, 0, 0);
+      if (round == 0)
+        expect("pixels off, with the half-alpha one as its colour on black",
+               wrong, 0, 0, 0);
+      else
+        expect("pixels off after what was on top went", wrong, 0, 0, 0);
     }
     return failed;
   }

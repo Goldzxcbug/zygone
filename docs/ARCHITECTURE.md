@@ -105,9 +105,18 @@ phone with a render node.
   bytes, and the rest are not offered.
 - The mouse's cursor is shown at its own scale, not the window's: a desktop that scales itself draws it for that
   scale already.
-- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. If such a picture fills the panel, SurfaceFlinger
-  gets the guest's own memory and nothing is copied (`direct.c`, and `layer.c` for how). The mouse cursor is then a
-  small layer of its own.
+- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. What can be seen of a window made of them, from
+  the topmost surface that covers the panel up, goes to SurfaceFlinger as it is: each surface on a layer of its own,
+  up to `MAX_SHOWN`, all in one transaction, so they change on the same refresh, and SurfaceFlinger or the display
+  blends them (`direct.c`, and `layer.c` for how). That is how a nested KWin 6.7 and later draws: a client's buffer on
+  an underlay or overlay subsurface, and its own picture, with a hole where the underlay shows, above or below it. The
+  bottom layer is shown as opaque: our window under it is black, and premultiplied ARGB over black is its own colour.
+  A layer that is taken away gets a 1x1 buffer of ours, so the guest's comes back with Android's fence. The mouse
+  cursor is then a small layer of its own.
+- A layer with alpha goes to Android as RGBA_8888 that our GPU drew from the guest's memory, alpha kept, never as the
+  guest's BGRA: the A16's MediaTek composer blends BGRA_8888 with alpha red and see-through on its own planes, and
+  RGBA_8888 right, as Android's apps have it (`findings.md`, 21 Dec). DroidDeck does the same. Opaque layers stay the
+  guest's own memory. The guest gets a copied buffer back when our GPU is done with it, not when Android is.
 - The memory is BGRA, and before Android 16 Android is told so. From 16 it is told the format is gralloc's own
   (0x22): the first Skia of Android 16 ends SurfaceFlinger whenever it draws BGRA with its GPU, and nothing safe
   tells that Skia from a fixed one (`findings.md`, 20 Dec). Who reads the label: Skia takes 0x22 as RGBA; libnativewindow
@@ -115,8 +124,8 @@ phone with a render node.
   gralloc compares the label with the format the handle says it was asked for, and Google's build of it compares only
   the memory's format. So where 0x22 is refused, `requested_at()` asks the mapper which of the handle's ints is the
   asked-for format, and that int says 0x22 too. Where nothing passes, the picture is copied.
-- Shown that way, at most three of a client's buffers are out at once: the one on the panel, and two that the panel
-  has not given back yet (`MAX_LEAVING`). A client that has four, as wlroots and Mesa do, keeps one to draw into.
+- Shown that way, at most three of a surface's buffers are out at once: the one on the panel, and two that the panel
+  has not given back yet (`MAX_LEAVING`, counted in transactions). A client that has four, as wlroots and Mesa do, keeps one to draw into.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
   which root borrows with `pidfd_getfd()`.
