@@ -637,6 +637,7 @@ int main(int argc, char **argv) {
       memset(last_pixels, 0, (size_t)w * (size_t)h * 4);
       last_pixels[7 * w + 7] = 0x80404040u;
       last_pixels[9 * w + 9] = 0xff102030u;
+      last_pixels[11 * w + w - 3] = 0x80404040u; /* in the last part of a row */
       wl_surface_damage(top, 0, 0, w, h);
       wl_surface_commit(top);
     }
@@ -670,7 +671,8 @@ int main(int argc, char **argv) {
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
           uint32_t want = x == 5 && y == 5 ? 0xff404040u : pattern(x, y);
-          if (overlay && x == 7 && y == 7) /* half alpha over it, rounded */
+          if (overlay && ((x == 7 && y == 7) || (x == w - 3 && y == 11)))
+            /* half alpha over it, rounded */
             want = over(0x80404040u, want);
           else if (overlay && x == 9 && y == 9)
             want = 0xff102030u;
