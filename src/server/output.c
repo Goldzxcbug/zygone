@@ -92,6 +92,7 @@ void server_resized(struct server *server) {
   /* What waits to be drawn was measured on the panel before. Kept, it can be
    * larger than the new one, and Exynos' gralloc then refuses to lock. */
   server->damage = (struct rect){0};
+  server->resend = true; /* the same pictures, turned or zoomed */
   server_damage_all(server);
   osk_draw(server); /* at the new size, turned */
   menu_draw(server);

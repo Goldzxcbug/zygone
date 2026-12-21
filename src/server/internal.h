@@ -21,6 +21,13 @@
 
 struct surface;
 struct data_source;
+struct buffer;
+
+/* The guest's pictures the panel has from one show(), bottom first. */
+struct group {
+  struct buffer *buffers[MAX_SHOWN];
+  int count;
+};
 
 struct pointer {
   struct wl_list resources; /* wl_pointer */
@@ -128,9 +135,12 @@ struct server {
   int format_table;         /* for dmabuf.c, -1 if there is no GPU */
   struct wl_list gpu_users; /* struct gpu_user.link, for kgsl.c */
 
-  struct buffer *front;                /* shown without a copy, or NULL */
-  struct buffer *leaving[MAX_LEAVING]; /* were, oldest first. May be NULL. */
+  /* Shown without a copy: what the panel has of the guest's, and what it had
+   * before, oldest first, until it gives each group back. */
+  struct group front, leaving[MAX_LEAVING];
   int leaving_count;
+  struct shown places[MAX_SHOWN]; /* front's, as show() was told */
+  bool resend; /* the panel turned: the same pictures go again */
   struct wl_event_source *released_source;
   bool waiting;        /* for one of them, to show the next */
   bool cursor_changed; /* its picture, not its place */

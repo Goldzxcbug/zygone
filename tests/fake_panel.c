@@ -248,62 +248,125 @@ static void post(struct panel *panel) {
   lay_menu(panel);
 }
 
-struct shown {
+/* A dma-buf it shows, mapped. */
+struct adopted {
   const uint32_t *pixels;
-  size_t count;
-  uint32_t sum;
+  size_t size; /* bytes mapped */
+  int width, height;
 };
-static struct shown front;
+
+/* What the panel reads until it gives it back, with sums of it to see that
+ * nobody draws into it before that. */
+struct reading {
+  int count;
+  const uint32_t *pixels[MAX_SHOWN];
+  size_t size[MAX_SHOWN]; /* pixels */
+  uint32_t sum[MAX_SHOWN];
+};
+static struct reading front;
 static int released_write;
 static unsigned long shows;
 
-static uint32_t sum(const struct shown *shown) {
+static uint32_t sum(const uint32_t *pixels, size_t count) {
   uint32_t total = 0;
-  for (size_t i = 0; i < shown->count; i++)
-    total = total * 31 + shown->pixels[i];
+  for (size_t i = 0; i < count; i++)
+    total = total * 31 + pixels[i];
   return total;
 }
 
 static void *give_back(void *data) {
-  struct shown *shown = data;
+  struct reading *was = data;
   const char *late = getenv("RELEASE_MS");
   usleep(late ? (useconds_t)atoi(late) * 1000 : 8000);
-  if (shown->pixels && sum(shown) != shown->sum) {
-    puts("FAILED: drawn into while it was on the screen");
-    exit(1);
-  }
+  for (int i = 0; i < was->count; i++)
+    if (sum(was->pixels[i], was->size[i]) != was->sum[i]) {
+      puts("FAILED: drawn into while it was on the screen");
+      exit(1);
+    }
   if (write(released_write, "", 1) != 1)
     perror("give back");
-  free(shown);
+  free(was);
   return NULL;
 }
 
 static void *adopt(struct panel *panel, int fd, bool whole, int width,
                    int height, int stride) {
   (void)panel;
-  void *map =
-      mmap(NULL, (size_t)stride * (size_t)height, PROT_READ, MAP_SHARED, fd, 0);
-  return whole && stride == width * 4 && map != MAP_FAILED ? map : NULL;
+  const size_t size = (size_t)stride * (size_t)height;
+  void *map = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+  struct adopted *made = NULL;
+  if (map != MAP_FAILED && whole && stride == width * 4 &&
+      (made = malloc(sizeof(*made))))
+    *made = (struct adopted){map, size, width, height};
+  else if (map != MAP_FAILED)
+    munmap(map, size);
+  return made;
 }
 
-static void forget(struct panel *panel, void *adopted) {
-  munmap(adopted, (size_t)panel->width * (size_t)panel->height * 4);
+static void forget(struct panel *panel, void *picture) {
+  (void)panel;
+  struct adopted *a = picture;
+  munmap((void *)a->pixels, a->size);
+  free(a);
 }
 
-static bool show(struct panel *panel, void *adopted, int fence, int x, int y,
-                 int width, int height) {
-  (void)fence;
-  struct shown *before = malloc(sizeof(*before));
+/* As SurfaceFlinger does, which ends the process for a rectangle the wrong way
+ * round: so the tests do too. */
+static void valid(struct rect r, const char *what) {
+  if (r.x2 < r.x1 || r.y2 < r.y1) {
+    fprintf(stderr, "FAILED: %s is %d,%d %d,%d\n", what, r.x1, r.y1, r.x2,
+            r.y2);
+    abort();
+  }
+}
+
+/* Each picture's from, stretched over its to, on black: the window under the
+ * layers is black. */
+static bool show(struct panel *panel, const struct shown *stack, int count) {
+  const int stride = panel->width + PAD;
+  struct reading *before = malloc(sizeof(*before));
+  if (!before)
+    return false;
   *before = front;
-  front = (struct shown){adopted, (size_t)width * (size_t)height, 0};
-  front.sum = sum(&front);
-  for (int row = 0; row < height; row++)
-    for (int i = 0; i < width; i++) {
-      const uint32_t p = front.pixels[row * width + i];
-      pixels[(y + row) * (panel->width + PAD) + x + i] =
-          (p & 0xff00ff00u) | (p & 0xff) << 16 | (p >> 16 & 0xff) | 0xff000000u;
-    }
-  shows += adopted != NULL;
+  front.count = count;
+  /* With none, what lock() drew shows again, and post() put it there. */
+  for (int y = 0; count && y < panel->height; y++)
+    for (int x = 0; x < panel->width; x++)
+      pixels[y * stride + x] = 0xff000000u;
+  for (int i = 0; i < count; i++) {
+    const struct adopted *a = stack[i].picture;
+    const struct rect from = stack[i].from, to = stack[i].to;
+    valid(from, "a picture's part");
+    valid(to, "a picture's place");
+    if (stack[i].fence >= 0)
+      close(stack[i].fence);
+    front.pixels[i] = a->pixels;
+    front.size[i] = (size_t)a->width * (size_t)a->height;
+    front.sum[i] = sum(a->pixels, front.size[i]);
+    const int64_t tw = (int64_t)to.x2 - to.x1, th = (int64_t)to.y2 - to.y1;
+    for (int y = to.y1 < 0 ? 0 : to.y1; y < to.y2 && y < panel->height; y++)
+      for (int x = to.x1 < 0 ? 0 : to.x1; x < to.x2 && x < panel->width; x++) {
+        const int64_t sx = from.x1 +
+                           (x - (int64_t)to.x1) * (from.x2 - from.x1) / tw,
+                      sy = from.y1 +
+                           (y - (int64_t)to.y1) * (from.y2 - from.y1) / th;
+        if (sx < 0 || sy < 0 || sx >= a->width || sy >= a->height)
+          continue;
+        uint32_t p = a->pixels[sy * a->width + sx];
+        p = (p & 0xff00ff00u) | (p & 0xff) << 16 | (p >> 16 & 0xff);
+        uint32_t *under = &pixels[y * stride + x], out = 0;
+        if (stack[i].opaque) {
+          *under = p | 0xff000000u;
+          continue;
+        }
+        for (int shift = 0; shift < 32; shift += 8) /* premultiplied */
+          out |= ((p >> shift & 0xff) +
+                  (*under >> shift & 0xff) * (255 - (p >> 24)) / 255)
+                 << shift;
+        *under = out;
+      }
+  }
+  shows += count > 0;
   pthread_t thread;
   return pthread_create(&thread, NULL, give_back, before) == 0 &&
          pthread_detach(thread) == 0;

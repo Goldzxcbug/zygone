@@ -64,8 +64,8 @@ static void frame(struct server *server) {
       server->damage = (struct rect){0};
     } else {
       struct rect damage =
-          server->front ? (struct rect){0, 0, panel->width, panel->height}
-                        : server->damage;
+          server->front.count ? (struct rect){0, 0, panel->width, panel->height}
+                              : server->damage;
       int stride;
       uint32_t *pixels = panel->lock(panel, &damage, &stride);
       if (!pixels) {

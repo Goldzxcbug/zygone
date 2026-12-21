@@ -10,6 +10,19 @@ struct rect {
   int x1, y1, x2, y2; /* x2 and y2 are outside */
 };
 
+/* Pictures show() takes at once. A guest may stack as many surfaces as it
+ * likes: a deeper stack is copied. */
+#define MAX_SHOWN 8
+
+/* One of the guest's pictures in what show() is given, bottom first. */
+struct shown {
+  void *picture;    /* adopt()'s */
+  int fence;        /* until the guest's GPU is done with it, or -1 */
+  struct rect from; /* the part of the picture, in its pixels */
+  struct rect to;   /* where on the panel, which it may reach past */
+  bool opaque;      /* its alpha can be left out */
+};
+
 /* Where the picture goes: a SurfaceFlinger layer on a phone, a file in the
  * tests. */
 struct panel {
@@ -47,12 +60,11 @@ struct panel {
   void *(*adopt)(struct panel *panel, int fd, bool whole, int width, int height,
                  int stride);
   void (*forget)(struct panel *panel, void *picture);
-  /* Puts it above what lock() draws, once its fence is ready. NULL takes it
-   * away. Takes the fence if it works, which may be -1. For each call that
-   * worked, released_fd gives one byte when the picture before that one is not
-   * read any more. */
-  bool (*show)(struct panel *panel, void *picture, int fence, int x, int y,
-               int width, int height);
+  /* Puts count pictures above what lock() draws, all on the same refresh, once
+   * their fences are ready. 0 takes them away. Takes the fences if it works.
+   * For each call that worked, released_fd gives one byte when what the call
+   * before showed is not read any more. */
+  bool (*show)(struct panel *panel, const struct shown *stack, int count);
   int released_fd;
   /* Above show()'s picture. pixels are premultiplied RGBA without padding, or
    * NULL for the same as before. No width means no cursor. */

@@ -80,10 +80,24 @@ static int (*from_handle)(const AHardwareBuffer_Desc *desc,
 
 /* One panel in this process. */
 static ANativeWindow *window;
-static ASurfaceControl *pixels_layer, *picture_layer, *cursor_layer,
-    *menu_layer, *button_layer, *keyboard_layer;
-static bool pixels_shown, picture_shown, cursor_shown, menu_shown, button_shown,
+static ASurfaceControl *pixels_layer, *cursor_layer, *menu_layer, *button_layer,
+    *keyboard_layer;
+static bool pixels_shown, cursor_shown, menu_shown, button_shown,
     keyboard_shown;
+/* The guest's pictures, bottom first, one layer each: made when a stack first
+ * needs that many. */
+static ASurfaceControl *picture_layers[MAX_SHOWN];
+static AHardwareBuffer *on_layer[MAX_SHOWN]; /* what each was last given */
+static int pictures_shown;                   /* layers the last show() used */
+/* From the bottom: our own pictures, the guest's, then Zygone's own. */
+enum {
+  Z_PIXELS,
+  Z_PICTURES,
+  Z_KEYBOARD = Z_PICTURES + MAX_SHOWN,
+  Z_CURSOR,
+  Z_MENU,
+  Z_BUTTON
+};
 static const struct panel *the_panel;
 
 /* Where a rectangle of the turned and zoomed picture is on the glass, below the
@@ -119,6 +133,34 @@ static int32_t transform(const struct panel *panel) {
          : panel->turn == 180 ? 3
          : panel->turn == 270 ? 7
                               : 0;
+}
+
+/* Puts the part of from that lands on the panel where to says, and hides the
+ * layer when none does. Given a place past the glass's edge, a turned layer was
+ * squeezed onto the glass instead of cut, on the A16: a mouse's cursor stopped
+ * short of the bottom of a panel turned 90. And a rectangle the wrong way round
+ * ends this process (CHECK_VALID_RECT in surface_control.cpp). */
+static bool place(ASurfaceTransaction *t, ASurfaceControl *layer,
+                  const struct panel *panel, struct rect from, struct rect to,
+                  int z) {
+  const int x1 = to.x1 < 0 ? 0 : to.x1, y1 = to.y1 < 0 ? 0 : to.y1,
+            x2 = to.x2 > panel->width ? panel->width : to.x2,
+            y2 = to.y2 > panel->height ? panel->height : to.y2;
+  const bool seen =
+      x1 < x2 && y1 < y2 && from.x1 < from.x2 && from.y1 < from.y2;
+  if (seen) {
+    const int64_t fw = from.x2 - from.x1, fh = from.y2 - from.y1,
+                  tw = (int64_t)to.x2 - to.x1, th = (int64_t)to.y2 - to.y1;
+    const ARect cut = {(int)(from.x1 + (x1 - (int64_t)to.x1) * fw / tw),
+                       (int)(from.y1 + (y1 - (int64_t)to.y1) * fh / th),
+                       (int)(from.x1 + (x2 - (int64_t)to.x1) * fw / tw),
+                       (int)(from.y1 + (y2 - (int64_t)to.y1) * fh / th)},
+                glass = on_glass(panel, x1, y1, x2, y2);
+    ASurfaceTransaction_setGeometry(t, layer, &cut, &glass, transform(panel));
+    ASurfaceTransaction_setZOrder(t, layer, z);
+  }
+  ASurfaceTransaction_setVisibility(t, layer, seen);
+  return seen;
 }
 static int released_write = -1;
 
@@ -209,9 +251,18 @@ struct picture {
   GLuint texture;
 };
 
+/* A buffer made after one that went can have its address: then show() would
+ * think the layer has it already. */
+static void gone(const AHardwareBuffer *buffer) {
+  for (int i = 0; i < MAX_SHOWN; i++)
+    if (on_layer[i] == buffer)
+      on_layer[i] = NULL;
+}
+
 static void forget(struct panel *panel, void *picture) {
   (void)panel;
   struct picture *p = picture;
+  gone(p->buffer);
   if (p->texture) {
     glDeleteTextures(1, &p->texture);
     destroy_image(display, p->image);
@@ -463,10 +514,11 @@ static void completed(void *context, ASurfaceTransactionStats *stats) {
   ASurfaceControl **layers = NULL;
   size_t count = 0;
   ASurfaceTransactionStats_getASurfaceControls(stats, &layers, &count);
+  /* Every layer of show()'s: the guest's pictures, and our own pixels, which
+   * it only hides and so has none to give back. */
   for (size_t i = 0; i < count; i++)
-    if (layers[i] == picture_layer)
-      wait_fence(ASurfaceTransactionStats_getPreviousReleaseFenceFd(
-          stats, picture_layer));
+    wait_fence(
+        ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, layers[i]));
   ASurfaceTransactionStats_releaseASurfaceControls(layers);
   const char done = 1;
   if (write(released_write, &done, 1) != 1)
@@ -650,6 +702,7 @@ static bool copies_at(int width, int height) {
     glDeleteFramebuffers(1, &copies[i].framebuffer);
     glDeleteTextures(1, &copies[i].texture);
     destroy_image(display, copies[i].image);
+    gone(copies[i].buffer);
     AHardwareBuffer_release(copies[i].buffer);
     copies[i].buffer = NULL;
   }
@@ -746,38 +799,67 @@ static AHardwareBuffer *gpu_copy(const struct picture *p, int width, int height,
   return copies[at].buffer;
 }
 
-static bool show(struct panel *panel, void *picture, int fence, int x, int y,
-                 int width, int height) {
-  if (picture && !picture_shown && !black())
+static bool show(struct panel *panel, const struct shown *stack, int count) {
+  if (count && !pictures_shown && !black())
     return false;
-  const struct picture *p = picture;
-  AHardwareBuffer *buffer = p ? p->buffer : NULL;
-  if (p && p->texture && !(buffer = gpu_copy(p, width, height, &fence)))
-    return false;
+  for (int i = 0; i < count; i++) {
+    const struct picture *p = stack[i].picture;
+    /* shortcut: the GPU copies one whole picture, so a stack with one that
+     * Android takes only as RGBX is copied by the CPU, until our GPU blends
+     * stacks. */
+    if (p->texture && (count > 1 || stack[i].from.x1 || stack[i].from.y1)) {
+      static bool said;
+      if (!said)
+        LOGE("a stack with a picture Android takes only as RGBX_8888 is copied "
+             "by the CPU: our GPU copies one whole picture only");
+      said = true;
+      return false;
+    }
+    if (!picture_layers[i]) {
+      char name[32];
+      snprintf(name, sizeof(name), "zygone picture %d", i + 1);
+      if (!(picture_layers[i] = ASurfaceControl_createFromWindow(window, name)))
+        return false;
+    }
+  }
+  AHardwareBuffer *buffers[MAX_SHOWN];
+  int fences[MAX_SHOWN];
+  for (int i = 0; i < count; i++) {
+    const struct picture *p = stack[i].picture;
+    buffers[i] = p->buffer;
+    fences[i] = stack[i].fence;
+    if (p->texture && !(buffers[i] = gpu_copy(p, stack[i].from.x2,
+                                              stack[i].from.y2, &fences[i])))
+      return false;
+  }
   ASurfaceTransaction *t = ASurfaceTransaction_create();
-  if (picture) {
-    const ARect from = {0, 0, width, height},
-                to = on_glass(panel, x, y, x + width, y + height);
-    ASurfaceTransaction_setGeometry(t, picture_layer, &from, &to,
-                                    transform(panel));
-    ASurfaceTransaction_setBuffer(t, picture_layer, buffer, fence);
-  }
-  if (picture_shown != (picture != NULL)) {
-    ASurfaceTransaction_setZOrder(t, picture_layer, 1);
-    ASurfaceTransaction_setBufferTransparency(t, picture_layer, OPAQUE);
+  for (int i = 0; i < count; i++) {
+    ASurfaceControl *layer = picture_layers[i];
+    if (buffers[i] != on_layer[i]) {
+      ASurfaceTransaction_setBuffer(t, layer, buffers[i], fences[i]);
+      on_layer[i] = buffers[i];
+    } else if (fences[i] >= 0) {
+      close(fences[i]);
+    }
+    place(t, layer, panel, stack[i].from, stack[i].to, Z_PICTURES + i);
+    ASurfaceTransaction_setBufferTransparency(
+        t, layer, stack[i].opaque ? OPAQUE : TRANSLUCENT);
     if (back_pressure)
-      back_pressure(t, picture_layer, true);
+      back_pressure(t, layer, true);
   }
-  ASurfaceTransaction_setVisibility(t, picture_layer, picture != NULL);
-  if (picture && pixels_shown) {
-    /* Else what was drawn last shows where this picture is a pixel short. */
+  for (int i = count; i < pictures_shown; i++) {
+    ASurfaceTransaction_setVisibility(t, picture_layers[i], false);
+    on_layer[i] = NULL;
+  }
+  if (count && pixels_shown) {
+    /* Else what was drawn last shows where a picture is a pixel short. */
     ASurfaceTransaction_setVisibility(t, pixels_layer, false);
     pixels_shown = false;
   }
   ASurfaceTransaction_setOnComplete(t, NULL, completed);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
-  picture_shown = picture != NULL;
+  pictures_shown = count;
   return true;
 }
 
@@ -844,7 +926,7 @@ static void give(int which, int before, const struct panel *first) {
   ASurfaceTransaction_setGeometry(t, pixels_layer, &from, &to,
                                   transform(the_panel));
   if (first) {
-    ASurfaceTransaction_setZOrder(t, pixels_layer, 0);
+    ASurfaceTransaction_setZOrder(t, pixels_layer, Z_PIXELS);
     ASurfaceTransaction_setBufferTransparency(t, pixels_layer, OPAQUE);
     ASurfaceTransaction_setVisibility(t, pixels_layer, true);
     if (back_pressure)
@@ -917,25 +999,12 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
       ASurfaceTransaction_setBuffer(t, layer, buffer, -1);
     }
   }
-  /* Only the part on the panel. Given a place past the glass's edge, a turned
-   * layer was squeezed onto the glass instead of cut, on the A16: a mouse's
-   * cursor stopped short of the bottom of a panel turned 90. */
   const int w = (int)lround(width / density), h = (int)lround(height / density);
-  const int x1 = x < 0 ? 0 : x, y1 = y < 0 ? 0 : y,
-            x2 = x + w > panel->width ? panel->width : x + w,
-            y2 = y + h > panel->height ? panel->height : y + h;
-  const bool seen = visible && x1 < x2 && y1 < y2;
-  if (seen) {
-    const ARect from = {(int)lround((x1 - x) * density),
-                        (int)lround((y1 - y) * density),
-                        (int)lround((x2 - x) * density),
-                        (int)lround((y2 - y) * density)},
-                to = on_glass(panel, x1, y1, x2, y2);
-    ASurfaceTransaction_setGeometry(t, layer, &from, &to, transform(panel));
+  if (visible && place(t, layer, panel, (struct rect){0, 0, width, height},
+                       (struct rect){x, y, x + w, y + h}, z))
     ASurfaceTransaction_setBufferTransparency(t, layer, TRANSLUCENT);
-    ASurfaceTransaction_setZOrder(t, layer, z);
-  }
-  ASurfaceTransaction_setVisibility(t, layer, seen);
+  else
+    ASurfaceTransaction_setVisibility(t, layer, false);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
   if (buffer)
@@ -945,26 +1014,26 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
 
 static void cursor(struct panel *panel, const uint32_t *pixels, int width,
                    int height, int x, int y) {
-  overlay(cursor_layer, &cursor_shown, 3, panel, pixels, width, height, x, y,
-          1);
+  overlay(cursor_layer, &cursor_shown, Z_CURSOR, panel, pixels, width, height,
+          x, y, 1);
 }
 
 static void menu(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y, double density) {
-  overlay(menu_layer, &menu_shown, 4, panel, pixels, width, height, x, y,
+  overlay(menu_layer, &menu_shown, Z_MENU, panel, pixels, width, height, x, y,
           density);
 }
 
 static void button(struct panel *panel, const uint32_t *pixels, int width,
                    int height, int x, int y, double density) {
-  overlay(button_layer, &button_shown, 5, panel, pixels, width, height, x, y,
-          density);
+  overlay(button_layer, &button_shown, Z_BUTTON, panel, pixels, width, height,
+          x, y, density);
 }
 
 static void keyboard(struct panel *panel, const uint32_t *pixels, int width,
                      int height, int x, int y, double density) {
-  overlay(keyboard_layer, &keyboard_shown, 2, panel, pixels, width, height, x,
-          y, density);
+  overlay(keyboard_layer, &keyboard_shown, Z_KEYBOARD, panel, pixels, width,
+          height, x, y, density);
 }
 
 void layer_view(struct panel *panel, int turn, int zoom) {
@@ -1029,9 +1098,10 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
       !destroy_image || !image_texture ||
       pipe2(ends, O_CLOEXEC | O_NONBLOCK) < 0)
     return;
-  picture_layer = ASurfaceControl_createFromWindow(window, "zygone picture");
+  picture_layers[0] =
+      ASurfaceControl_createFromWindow(window, "zygone picture");
   cursor_layer = ASurfaceControl_createFromWindow(window, "zygone cursor");
-  if (!picture_layer || !cursor_layer) {
+  if (!picture_layers[0] || !cursor_layer) {
     close(ends[0]);
     close(ends[1]);
     return;

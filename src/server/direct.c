@@ -93,12 +93,37 @@ static bool is_drawn(struct server *server, struct dmabuf *dmabuf) {
   return !dmabuf->drawing;
 }
 
-/* The panel still reads the last picture until it says otherwise. */
-static void replace(struct server *server, struct buffer *next) {
+/* The panel still reads the last pictures until it says otherwise. */
+static void replace(struct server *server, const struct group *next) {
   server->leaving[server->leaving_count++] = server->front;
-  server->front = next;
-  if (next)
-    next->holds++;
+  server->front = *next;
+  for (int i = 0; i < next->count; i++)
+    next->buffers[i]->holds++;
+}
+
+static bool same_rect(struct rect a, struct rect b) {
+  return a.x1 == b.x1 && a.y1 == b.y1 && a.x2 == b.x2 && a.y2 == b.y2;
+}
+
+/* Whether the panel already shows this, as the last show() put it. */
+static bool shown_already(const struct server *server, const struct group *next,
+                          const struct shown *stack) {
+  if (server->resend || server->front.count != next->count)
+    return false;
+  for (int i = 0; i < next->count; i++) {
+    const struct shown *was = &server->places[i], *is = &stack[i];
+    if (server->front.buffers[i] != next->buffers[i] ||
+        was->picture != is->picture || !same_rect(was->from, is->from) ||
+        !same_rect(was->to, is->to) || was->opaque != is->opaque)
+      return false;
+  }
+  return true;
+}
+
+static void drop(struct group *group) {
+  for (int i = 0; i < group->count; i++)
+    buffer_drop(group->buffers[i]);
+  group->count = 0;
 }
 
 static int released(int fd, uint32_t mask, void *data) {
@@ -107,7 +132,7 @@ static int released(int fd, uint32_t mask, void *data) {
   char done[MAX_LEAVING];
   const ssize_t count = read(fd, done, sizeof(done));
   for (ssize_t i = 0; i < count && server->leaving_count > 0; i++) {
-    buffer_drop(server->leaving[0]);
+    drop(&server->leaving[0]);
     server->leaving_count--;
     for (int j = 0; j < server->leaving_count; j++)
       server->leaving[j] = server->leaving[j + 1];
@@ -182,7 +207,14 @@ bool direct_show(struct server *server) {
     return false;
   }
 
-  if (buffer != server->front) {
+  const struct group next = {{buffer}, 1};
+  const struct shown stack[] = {
+      {picture,
+       buffer->fence,
+       {0, 0, buffer->width, buffer->height},
+       {top->x, top->y, top->x + buffer->width, top->y + buffer->height},
+       true}};
+  if (!shown_already(server, &next, stack)) {
     if (!is_drawn(server, buffer->dmabuf)) {
       show_cursor(server, placed + windows, count - windows);
       return true;
@@ -192,13 +224,14 @@ bool direct_show(struct server *server) {
       show_cursor(server, placed + windows, count - windows);
       return true;
     }
-    if (!panel->show(panel, picture, buffer->fence, top->x, top->y,
-                     buffer->width, buffer->height)) {
+    if (!panel->show(panel, stack, next.count)) {
       decide("the desktop is copied: the panel did not take it");
       return false;
     }
     buffer->fence = -1;
-    replace(server, buffer);
+    memcpy(server->places, stack, sizeof(stack));
+    server->resend = false;
+    replace(server, &next);
   }
   decide(buffer->opaque ? "the desktop is shown as it is"
                         : "the desktop is shown as it is: ARGB8888 over black, "
@@ -209,15 +242,15 @@ bool direct_show(struct server *server) {
 }
 
 void direct_hide(struct server *server) {
-  if (!server->front)
+  if (!server->front.count)
     return;
   if (server->leaving_count == MAX_LEAVING) {
     server_damage_all(server); /* once more, a little later */
     return;
   }
   server->panel->cursor(server->panel, NULL, 0, 0, 0, 0);
-  server->panel->show(server->panel, NULL, -1, 0, 0, 0, 0);
-  replace(server, NULL);
+  server->panel->show(server->panel, NULL, 0);
+  replace(server, &(struct group){0});
   server->cursor_changed = true;
 }
 
@@ -232,7 +265,7 @@ void direct_init(struct server *server) {
 void direct_finish(struct server *server) {
   if (server->released_source)
     wl_event_source_remove(server->released_source);
-  buffer_drop(server->front);
+  drop(&server->front);
   for (int i = 0; i < server->leaving_count; i++)
-    buffer_drop(server->leaving[i]);
+    drop(&server->leaving[i]);
 }
