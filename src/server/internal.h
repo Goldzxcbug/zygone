@@ -82,6 +82,8 @@ struct server {
   struct rect damage;
   bool frame_pending;
   bool sent; /* a frame went out in this refresh of the panel's */
+  bool late; /* the panel's refreshes stopped coming: late() stands in */
+  bool slow; /* the last copy took longer than LATE_MS */
   struct wl_event_source *vsync_source, *late_timer, *empty_timer;
   struct wl_event_source *watched;  /* server_watch()'s */
   struct wl_event_source *settings; /* the guest's control pipe */

@@ -3,6 +3,7 @@
 #include "internal.h"
 #include "menu.h"
 
+#include <poll.h>
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
@@ -75,7 +76,17 @@ static void frame(struct server *server) {
       /* Not after it, so the client draws while we copy. It has to leave this
        * picture alone until we release it. */
       send_callbacks(server);
+      const int64_t start = now_ms();
       render(server, pixels, stride, damage);
+      const int took = (int)(now_ms() - start);
+      if (took > LATE_MS && !server->slow)
+        server_log("copying the desktop took %d ms, more than %d: frames come "
+                   "slower than the panel's refreshes",
+                   took, LATE_MS);
+      else if (took <= LATE_MS && server->slow)
+        server_log("copying the desktop is back under %d ms (%d)", LATE_MS,
+                   took);
+      server->slow = took > LATE_MS;
       panel->post(panel);
       scene_presented(server, false);
       direct_hide(server);
@@ -102,13 +113,26 @@ static int refresh(int fd, uint32_t mask, void *data) {
   if (read(fd, came, sizeof(came)) <= 0)
     return 0;
   wl_event_source_timer_update(server->late_timer, 0);
+  if (server->late)
+    server_log("the panel's refreshes are back");
+  server->late = false;
   refreshed(server);
   return 0;
 }
 
 /* The panel's clock stopped. Slow pictures are better than none. */
 static int late(void *data) {
-  refreshed(data);
+  struct server *server = data;
+  /* libwayland runs timers first: a refresh that came while we drew is still
+   * waiting, and refresh() takes it next. */
+  struct pollfd came = {.fd = server->panel->vsync_fd, .events = POLLIN};
+  if (poll(&came, 1, 0) > 0 && came.revents & POLLIN)
+    return 0;
+  if (!server->late)
+    server_log("no refresh from the panel for %d ms: frames go out without one",
+               LATE_MS);
+  server->late = true;
+  refreshed(server);
   return 0;
 }
 
