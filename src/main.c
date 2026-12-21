@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "control.h"
+#include "guest_files.h"
 #include "zygone.h"
 
 #include <getopt.h>
@@ -9,9 +10,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-/* Clawd without a guest still needs a root to put the socket in. */
-#define OWN_ROOT ZG_DIR "/root"
 
 static void usage(FILE *to) {
   /* __DATE__ pads a day below 10 with a space, "Dec  3 2026": that one goes */
@@ -28,14 +26,23 @@ static void usage(FILE *to) {
       "\n"
       "  check                     Check whether this phone can do it, "
       "changing nothing\n"
-      "  start                     Show a guest: -n NAME or --root DIR\n"
+      "  daemon                    Serve the screen: its socket and pipes go "
+      "in\n"
+      "                            " HOST_DIR ", and a desktop that\n"
+      "                            connects is shown. The module runs it at "
+      "boot\n"
+      "  takeover                  Stop Android's UI and show the desktop. -n "
+      "NAME:\n"
+      "                            that container starts, or restarts, with "
+      "the folder\n"
+      "                            bound in\n"
       "  clawd [SECONDS]           Show Clawd, the test program, 15 seconds "
       "at first\n"
-      "  show                      Show the guest again after Back to "
+      "  show                      Show the desktop again after Back to "
       "Android\n"
-      "  stop                      End a running zygone\n"
-      "  status                    Say whether zygone runs, and where its log "
-      "is\n"
+      "  stop                      End the daemon, and a takeover with it\n"
+      "  status                    Say whether the daemon runs, and where its "
+      "log is\n"
       "  help                      Show this help\n\n" C_BOLD
       "Settings:" C_RESET "\n"
       "  mouse PERCENT             The mouse's speed, 10 to 1000, 150 at "
@@ -51,29 +58,29 @@ static void usage(FILE *to) {
       "first. Below\n"
       "                            100, smaller and sharper\n\n" C_BOLD
       "Options:" C_RESET "\n"
-      "  -n, --name=NAME           A running Droidspaces container\n"
-      "  -r, --root=DIR            A chroot, or any other root folder\n"
-      "  -t, --takeover            Stop Android's UI while the guest is shown. "
-      "Open apps\n"
-      "                            close, and -n NAME boots with it\n"
-      "  -f, --foreground          Stay in the foreground\n"
+      "  -n, --name=NAME           takeover: the Droidspaces container to "
+      "start\n"
+      "  -f, --foreground          daemon: stay in the foreground\n"
       "  -h, --help                Show this help\n\n"
-      "start waits until something in the guest connects. Back to Android in "
-      "the menu,\nor Volume Down held for 5 seconds, ends a takeover; without "
-      "one, Android shows\nagain and the guest waits for 'zygone show'. "
-      "Settings are kept, and a running\nzygone changes at once.\n");
+      "A container sees the screen when " HOST_DIR " is bound to\n" GUEST_DIR
+      " in it: a bind mount in its Droidspaces settings. Its desktop\n"
+      "connects to " GUEST_SOCKET
+      ". One container's desktop is shown at a time.\n"
+      "Back to Android in the menu, or Volume Down held for 5 seconds, ends a "
+      "takeover;\nwithout one, Android shows again and the desktop waits for "
+      "'zygone show'.\nSettings are kept, and a running zygone changes at "
+      "once.\n");
 }
 
 int main(int argc, char **argv) {
   static const struct option options[] = {
       {"name", required_argument, NULL, 'n'},
-      {"root", required_argument, NULL, 'r'},
-      {"takeover", no_argument, NULL, 't'},
       {"foreground", no_argument, NULL, 'f'},
       {"help", no_argument, NULL, 'h'},
       {NULL, 0, NULL, 0},
   };
-  struct session session = {0};
+  const char *container = NULL;
+  bool foreground = false;
   setvbuf(stdout, NULL, _IOLBF, 0); /* so a log keeps the order of events */
   /* We run programs by name, as root. Not with what the caller's shell had. */
   setenv("PATH",
@@ -83,25 +90,19 @@ int main(int argc, char **argv) {
          1);
   unsetenv("LD_PRELOAD");
   unsetenv("LD_LIBRARY_PATH");
-  static const char optstring[] = "n:r:tfh";
-  static const char *const commands[] = {"check",    "start",  "clawd", "show",
-                                         "stop",     "status", "help",  "mouse",
-                                         "touchpad", "rotate", "scale", NULL};
+  static const char optstring[] = "n:fh";
+  static const char *const commands[] = {
+      "check", "daemon", "takeover", "clawd",  "show",  "stop", "status",
+      "help",  "mouse",  "touchpad", "rotate", "scale", NULL};
   int option;
   opterr = 0; /* the mistakes are told below, as Droidspaces tells them */
   while ((option = getopt_long(argc, argv, optstring, options, NULL)) != -1) {
     switch (option) {
     case 'n':
-      session.target.container = optarg;
-      break;
-    case 'r':
-      session.target.root = optarg;
-      break;
-    case 't':
-      session.takeover = true;
+      container = optarg;
       break;
     case 'f':
-      session.foreground = true;
+      foreground = true;
       break;
     case 'h':
       usage(stdout);
@@ -126,8 +127,12 @@ int main(int argc, char **argv) {
               command);
     return 2;
   }
-  if (session.target.container && session.target.root) {
-    cli_error("-n and --root cannot go together: one guest at a time");
+  if (container && strcmp(command, "takeover") != 0) {
+    cli_error("-n names the container for takeover, and only for it");
+    return 2;
+  }
+  if (foreground && strcmp(command, "daemon") != 0) {
+    cli_error("-f is for daemon only");
     return 2;
   }
   if (!strcmp(command, "help")) {
@@ -157,11 +162,6 @@ int main(int argc, char **argv) {
   }
   if (clawd && extra && atoi(extra) < 1) {
     cli_error("clawd's seconds must be a number, 1 or more");
-    return 2;
-  }
-  if (!strcmp(command, "start") && !session.target.container &&
-      !session.target.root) {
-    cli_error("start needs a guest: -n NAME or --root DIR");
     return 2;
   }
   if (getuid() != 0) {
@@ -194,17 +194,12 @@ int main(int argc, char **argv) {
     return session_rotate(atoi(extra));
   if (scale)
     return session_scale(atoi(extra));
-  /* start and clawd draw: what they cannot do without is tested every time */
-  if (!check_ready())
+  if (!strcmp(command, "daemon"))
+    return session_daemon(foreground);
+  /* takeover and clawd draw now: what they cannot do without is tested */
+  if (!check_ready(true))
     return 1;
-  if (clawd) {
-    session.foreground = true;
-    session.clawd_seconds = extra ? atoi(extra) : 15;
-    if (!session.target.container && !session.target.root) {
-      mkdir(ZG_DIR, 0755);
-      mkdir(OWN_ROOT, 0755);
-      session.target.root = OWN_ROOT;
-    }
-  }
-  return session_start(&session);
+  if (clawd)
+    return session_clawd(extra ? atoi(extra) : 15);
+  return session_takeover(container);
 }

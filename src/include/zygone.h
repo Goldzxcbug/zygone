@@ -48,32 +48,17 @@ void exec_java(int fds, const char *const argv[]);
 bool payload_unpack(void);
 extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB;
 
-/* target/target.c */
-/* Where the socket goes: a running Droidspaces container, or a folder that is
- * some system's root. */
-struct target {
-  const char *container, *root;
-};
-/* Forks a child that is root inside the target, with only standard input and
- * output left open, and runs work(data) there. Returns its pid, or -1. */
-pid_t target_fork(const struct target *target, int (*work)(void *data),
-                  void *data, int keep_fd);
-/* Our ends of what the guest finds in its root. */
+/* What a guest finds in its root, as the daemon has it open. */
 struct guest_fds {
   int listen, speaker, control;
 };
-/* Makes the socket, the pipes for sound and settings, and the env file inside
- * the target. */
-bool target_listen(const struct target *target, struct guest_fds *fds);
-void target_close(const struct guest_fds *fds);
-void target_clean(const struct target *target);
-/* Is that process one of the guest's? */
-bool target_has(const struct target *target, pid_t pid);
-/* For a takeover, where the container has to boot after Android is gone. */
-bool container_prepare(const char *name); /* it exists, and is stopped now */
-/* The container's init as the phone sees it, -1 if it does not run, and 0 for
- * a root folder, which has none. Another one after the guest restarted. */
-pid_t target_init(const struct target *target);
+
+/* target/container.c: the Droidspaces containers a takeover boots. */
+bool container_known(const char *name); /* it is installed; says if it is not */
+/* Its init as the phone sees it, or -1 if it does not run. */
+pid_t container_pid(const char *name);
+/* Starts it with Zygone's folder bound in, or restarts it. With a limit:
+ * Android is gone by then, and must not wait for ever. */
 bool container_start(const char *name);
 void container_stop(const char *name);
 
@@ -149,12 +134,9 @@ struct pressed input_pressed(struct input *input,
                              int index); /* reads what is there */
 
 /* session/session.c */
-struct session {
-  struct target target;
-  bool takeover, foreground;
-  int clawd_seconds; /* not 0: run Clawd in the target, and end with him */
-};
-int session_start(const struct session *session);
+int session_daemon(bool foreground);         /* makes the files, and serves */
+int session_takeover(const char *container); /* NULL: whatever connects */
+int session_clawd(int seconds);              /* a client of the daemon */
 int session_stop(void);
 int session_status(void);
 int session_show(void);          /* the guest again, after Back to Android */
@@ -166,8 +148,9 @@ int session_scale(int percent);  /* the same */
 /* cli/check.c */
 int check(void);
 /* Before an action that draws: each thing Zygone cannot work without, tested
- * again. False, with one line for each that is missing, if any is. */
-bool check_ready(void);
+ * again. False, with one line for each that is missing, if any is. Without
+ * screen, SurfaceFlinger is not asked for: at boot it is not there yet. */
+bool check_ready(bool screen);
 
 /* cli/options.c */
 struct option; /* getopt.h's */

@@ -1,10 +1,31 @@
 # Troubleshooting
 
-What you see, why, and what to do. The first part is messages that `zygone` prints, taken from its source.
-The rest was seen on a phone.
+What you see, why, and what to do. The first two parts, the module and the messages that `zygone` prints,
+are taken from its source, as is the entry for a refused desktop. The rest was seen on a phone.
 
-Look at the log first. A `start` that went to the background writes to `/data/local/zygone/log`, and
-`zygone start -f` prints the same on the terminal.
+Look at the log first. The daemon writes to `/data/local/zygone/log`. What the module did at boot is in
+`/data/local/zygone/boot.log`. After `zygone stop`, `zygone daemon -f` prints the daemon's messages on the
+terminal instead.
+
+## The module
+
+**The module's description says `🔴 Not started:` and a reason.**
+
+The daemon did not start at boot. The reason is the first line it printed, and all of it is in
+`/data/local/zygone/boot.err`:
+
+- `Zygone needs Android 10 or newer, and this is ...`: this phone cannot run Zygone.
+- `/system/bin/app_process, which Zygone's screen runs in, is missing`: the same.
+- `/data/local/zygone/bin/zygone is missing`: the program is gone. Install the module again.
+- A path in `/data/local/zygone` and a system error: the daemon could not make its folder or its files. Read
+  the rest in `boot.err`.
+
+Once it is fixed, reboot, or start the daemon now with `/data/local/zygone/bin/zygone daemon`.
+
+**The module's description stays at `⏳ Starting the daemon`.**
+
+The boot script ended before it knew. `/data/local/zygone/boot.log` says how far it got, and
+[`zygone status`](USAGE.md#status) whether the daemon runs.
 
 ## Messages from zygone
 
@@ -12,18 +33,29 @@ Look at the log first. A `start` that went to the background writes to `/data/lo
 
 Every command but `help` needs root. Run it in a root shell: `su` first.
 
-**`zygone is already running, see 'zygone status'`**
+**`already running, pid N`, or `zygone is already running, see 'zygone status'`**
 
-One `zygone` runs at a time. `zygone stop` ends the other one.
+One daemon runs at a time, and `zygone daemon` found one. Nothing is wrong. To start it again, run
+`zygone stop` first.
 
-**`the container 'NAME' is not running`**
+**`refused: another guest's desktop is shown, end it first`**
 
-`zygone start -n NAME` puts the socket into a running container. Start the container in Droidspaces first,
-and write its name as Droidspaces shows it, in quotes if it has a space. Only `start -t -n` boots it itself.
+`zygone takeover -n NAME` while the desktop of a container other than NAME is on the screen. Log out of that
+desktop, or hold Volume Down, and run it again.
+
+**`refused: there is no container 'NAME'`**
+
+Droidspaces has no container by that name. Write it as Droidspaces shows it, in quotes if it has a space.
+
+**`refused: it is not safe now, see /data/local/zygone/log`**
+
+Android's crash guard has acted on this phone, and Zygone will not stop Android's UI. The log has one of the
+three `Android's UI stays on:` lines below, which say what to do.
 
 **`cannot read the screen's size from 'wm size'. Is Android running?`**
 
-Zygone asks Android for the screen's size, so Android's UI has to be up when `zygone` starts.
+Zygone asks Android for the screen's size when a desktop connects and before a takeover, so Android's UI has
+to be up then. In a takeover the answer is `refused: the screen's size could not be read`.
 
 **`no touch: there is no touchscreen, or no Volume Down key to get it back with`**
 
@@ -61,14 +93,28 @@ back. Start the container by hand with Android's UI on, and read what Droidspace
 
 ## The screen
 
+**The desktop does not come up when the container starts.**
+
+The container does not see Zygone's folder: `/run/zygone` in it is empty or missing. Give it the bind mount,
+on [Desktops](DESKTOPS.md#give-the-container-the-screen), and restart it. Or the daemon does not run: the
+module's description says why, and [`zygone status`](USAGE.md#status) whether it runs now.
+
+**A desktop is not shown, and the log says `refused pid N: its PID namespace A is not the one shown, B`.**
+
+Another guest's desktop has the screen. One is shown at a time: the first program that connects decides
+whose the screen is, and a program from another container is refused until the last one of the first is
+gone. The phone and its chroots count as one guest, so Clawd is refused while a container's desktop is
+shown, and the other way round. Log out of the desktop that is shown, then restart the refused one's
+desktop or its container. Sound is not refused.
+
 **The desktop is gone after Back to Android.**
 
-Without `--takeover` it only waits: `zygone show` brings it back as it was.
+Without a takeover it only waits: `zygone show` brings it back as it was.
 
 **The desktop does not come back right after a takeover ended on Volume Down.**
 
 After that nobody can connect for 5 seconds. Restart the desktop's unit after that. `zygone status` tells
-whether `zygone` still waits.
+whether the daemon runs.
 
 **XFCE has the wrong size, 1280x960.**
 

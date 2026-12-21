@@ -196,8 +196,8 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 
 # The zygone program, with the phone's side packed into it
 
-ZYGONE_SRCS := src/main.c src/cli/check.c src/cli/options.c src/core/proc.c src/core/payload.c src/target/target.c \
-	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/clawd/clawd.c src/clawd/splash.c
+ZYGONE_SRCS := src/main.c src/cli/check.c src/cli/options.c src/core/proc.c src/core/payload.c src/target/container.c \
+	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/session/owner.c src/clawd/clawd.c src/clawd/splash.c
 
 # A change of flags is not tracked, so a stamp that is written only when the commit changes makes
 # main.o, the one that prints GIT_REV, build again
@@ -226,7 +226,7 @@ MODULE := zygone-v$(VERSION)-$(shell git rev-parse --short HEAD).zip
 module: zygone armhf
 	rm -rf $(OUT)/module && mkdir -p $(OUT)/module/bin
 	cp $(OUT)/zygone $(OUT)/zygone-armhf $(OUT)/module/bin/
-	cp module/module.prop module/customize.sh module/uninstall.sh $(OUT)/module/
+	cp module/module.prop module/customize.sh module/uninstall.sh module/post-fs-data.sh $(OUT)/module/
 	sed -i 's/^version=.*/version=v$(VERSION)/; s/^versionCode=.*/versionCode=$(VERSION_CODE)/' $(OUT)/module/module.prop
 	rm -f $(OUT)/$(MODULE) && cd $(OUT)/module && zip -qr9 ../$(MODULE) .
 
@@ -252,8 +252,11 @@ $(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
 $(OUT)/host/glyphs: $(call our,host,src/clawd/splash.c tests/glyphs.c)
 	$(CC_host) $(CFLAGS) $^ -lm -o $@
 
+$(OUT)/host/owner: $(call our,host,src/session/owner.c tests/owner.c)
+	$(CC_host) $(CFLAGS) $^ -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs owner)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))

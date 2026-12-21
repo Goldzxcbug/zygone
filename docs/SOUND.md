@@ -1,12 +1,14 @@
 # Sound
 
-How a program in the guest plays sound out of the phone. It works with and without `--takeover`. Zygone has
-a speaker only, and no microphone.
+How a program in the guest plays sound out of the phone. It works with and without a
+[takeover](TAKEOVER.md). Zygone has a speaker only, and no microphone.
 
 ## The pipe
 
-`/run/zygone/speaker` in the guest is a pipe. Zygone makes it with the Wayland socket. What is written into
-it comes out of the phone: 48000 Hz, stereo, signed 16 bit, little endian.
+`/run/zygone/speaker` in the guest is a pipe. Zygone makes it with the Wayland socket, in the folder the
+container gets with its [bind mount](DESKTOPS.md#give-the-container-the-screen). What is written into it comes
+out of the phone: 48000 Hz, stereo, signed 16 bit, little endian. Unlike the screen, the speaker has no owner:
+any guest that has the folder may play, also while another one's desktop is shown.
 
 Desktops play sound through a sound server, PulseAudio or the newer PipeWire. Either one plays into that
 pipe with one file in the guest. Use the one your desktop already has: `ps -e | grep -E 'pulseaudio|pipewire'`
@@ -96,8 +98,8 @@ hides those. "Show virtual devices" in the applet's menu brings the phone back. 
 
 ## Where it was heard
 
-On the Galaxy A16, S10 and M14 during `--takeover`, from PulseAudio, with a YouTube video on the A16 and
-the M14. From PipeWire 1.4.2 on the Galaxy A16, under Plasma without `--takeover`: a test tone from `pw-play`,
+On the Galaxy A16, S10 and M14 during a takeover, from PulseAudio, with a YouTube video on the A16 and
+the M14. From PipeWire 1.4.2 on the Galaxy A16, under Plasma without a takeover: a test tone from `pw-play`,
 and Plasma's volume popup and the phone's volume keys moving the `phone` output. The table is in
 [Devices](DEVICES.md).
 

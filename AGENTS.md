@@ -4,9 +4,10 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` is a s
 
 ## What this is
 
-Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
-guest, a container or a chroot. Whatever the guest runs connects to it, and the picture goes to the panel
-through SurfaceFlinger, with no app, on top of Android's UI or instead of it.
+Zygone turns a rooted Android phone's screen into a Wayland socket. Its daemon, started at boot by the module,
+keeps one standard socket in a folder on the phone, which a guest gets with a bind mount: a Droidspaces
+container, or a chroot. Whatever the guest runs connects to it, and the picture goes to the panel through
+SurfaceFlinger, with no app, on top of Android's UI or instead of it.
 
 **The guest decides what runs.** Zygone never starts a desktop, names one, or carries a patch or a setting
 for one. A fix for KWin or Xwayland belongs here only when Zygone broke the Wayland protocol.
@@ -43,7 +44,7 @@ A new `.c` file goes into its list in the `Makefile`. There is no wildcard.
 
 | Platform | Is | Compiler |
 |---|---|---|
-| `static64`, `static32` | the `zygone` program for a 64-bit and a 32-bit ARM kernel, on the phone and forked into the guest | musl, static |
+| `static64`, `static32` | the `zygone` program for a 64-bit and a 32-bit ARM kernel, on the phone | musl, static |
 | `android64`, `android32` | `libzygone.so`, which `app_process` loads | NDK |
 | `host` | the tests | this machine's |
 
@@ -55,14 +56,16 @@ used: the Galaxy A01 runs 32-bit Android on a 64-bit kernel.
 ## On a phone
 
 Run `adb devices` first, every time. Serials and what each phone may be used for are in `.local/ENV.md`,
-which git ignores. **The Galaxy S10 is a home router at times:
-read there whether it is one now, and never stop anything on it while it is.** Ask before any run
-with `--takeover`, on any phone. It closes every open app.
+which git ignores. **The Galaxy S10 is a home router at times: read there whether it is one now, and never
+stop anything on it while it is.** Ask before any run of `zygone takeover`, on any phone. It closes every
+open app. The program goes where the module puts it, by a rename, so a running daemon keeps its old file:
 
 ```
 adb push output/zygone /data/local/tmp/
-adb shell "su -c '/data/local/tmp/zygone check'"
-adb shell "su -c '/data/local/tmp/zygone clawd 10'"
+adb shell "su -c 'mkdir -p /data/local/zygone/bin && mv /data/local/tmp/zygone /data/local/zygone/bin/'"
+adb shell "su -c '/data/local/zygone/bin/zygone check'"
+adb shell "su -c '/data/local/zygone/bin/zygone stop; /data/local/zygone/bin/zygone daemon'"
+adb shell "su -c '/data/local/zygone/bin/zygone clawd 10'"
 ```
 
 **Logs are not proof.** On the night this began, SurfaceFlinger reported 90 fps over a black panel three
@@ -77,21 +80,22 @@ These are choke points. Bypassing one is a bug.
   Android's UI. The watcher process there must outlive everything else.
 - `input_open()` in `src/input/input.c` is the only place that takes the touchscreen. It refuses when there
   is no Volume Down key to get it back with.
-- Android must not take what happens during `--takeover` for a broken phone. It counts starts of `system_server`
+- Android must not take what happens during a takeover for a broken phone. It counts starts of `system_server`
   and crashes of system services, and answers with a reboot, a rollback of system updates, or a factory reset.
   Never let a service crash in a loop in a test, and read both counters before and after every run.
 - The guest is not trusted. Its messages are read only by the server, which runs as the system user, never
   as root. Every loop or recursion over what a client sent has a limit (`MAX_DEPTH`). A new request a
   client can make gets an attack in `tests/hostile.c`.
-- Files inside a guest are made by a child that has entered the guest first (`target_fork()`), never through
-  `/proc/PID/root` from outside.
+- Zygone never enters a guest, and never reaches into one through `/proc/PID/root`. Its files live in its own
+  folder, `HOST_DIR` in `src/include/guest_files.h`, which a container gets by a bind mount that Droidspaces
+  makes. Each client is let in by the root daemon, by its PID namespace (`let_in()` in
+  `src/session/session.c`), before the screen process sees it.
 
 ## Gotchas
 
 - The panel loses its backlight level when SurfaceFlinger turns it off and on, which it does whenever
   Android's UI ends. `/sys/class/backlight` may still show the old level.
 - Drivers may skip a backlight write that equals the last one, so `Backlight.set()` goes through 0.
-- The phone's root has no uid in an unprivileged container, so creating a file there fails with `EOVERFLOW`.
 - Read the screen's size before the UI stops. `wm` and `settings` need `system_server`.
 - Setting `debug.sf.boot_animation` to 0 also hides the animation on the way back, so `give_back()`
   starts it.

@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* Waits for a guest, gives it the panel, and takes the panel back. */
+/* The daemon: keeps the socket and pipes in its own folder, lets each client
+ * in, gives the panel to a guest, and takes it back. */
 #include "zygone.h"
 
 #include "../clawd/clawd.h"
@@ -11,6 +12,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@
 #include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -30,6 +33,8 @@
 #define ZOOM ZG_DIR "/zoom"         /* percent it is shown larger */
 #define BUTTON ZG_DIR "/button"     /* where the menu's button was put */
 #define CUTOUT ZG_DIR "/cutout"     /* 1: the picture goes under the camera */
+#define REQUEST ZG_DIR "/request"   /* what `zygone takeover` asks the daemon */
+#define ANSWER ZG_DIR "/answer"     /* and what the daemon answered */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -100,16 +105,15 @@ static pid_t start_screen(const struct screen_info *screen,
   kept(TURN, &turn);
   kept(ZOOM, &zoom);
   kept(CUTOUT, &cutout);
-  /* Out of the way first: one of these may be 3 to 6 itself. */
-  const int listen_copy = fcntl(guest->listen, F_DUPFD, 10),
-            control_copy = fcntl(control_fd, F_DUPFD, 10),
+  /* Out of the way first: one of these may be 4 to 6 itself. */
+  const int control_copy = fcntl(control_fd, F_DUPFD, 10),
             speaker_copy = fcntl(guest->speaker, F_DUPFD, 10),
             settings_copy = fcntl(guest->control, F_DUPFD, 10);
-  dup2(listen_copy, 3);
   dup2(control_copy, 4);
   dup2(speaker_copy, 5);
   dup2(settings_copy, 6);
-  const int values[] = {3,
+  /* No listen socket: the root side lets each client in, and hands it over. */
+  const int values[] = {-1,
                         4,
                         screen->width,
                         screen->height,
@@ -133,14 +137,6 @@ static pid_t start_screen(const struct screen_info *screen,
                    numbers[12], numbers[13], NULL});
   return -1;
 }
-
-/* What has to be known before Android's UI is gone. */
-struct booted {
-  struct screen_info screen;
-  int backlight;
-};
-
-enum end { END_GUEST, END_RESTART, END_VOLUME_DOWN, END_STOPPED, END_FAILED };
 
 static long long now_ms(void) {
   struct timespec ts;
@@ -242,9 +238,185 @@ static bool show_again(int screen_fd, struct input *input) {
   return guest_keys(screen_fd, input, false);
 }
 
-static void send_gpu(const struct session *session, int screen_fd, int pid) {
+/* What has to be known before Android's UI is gone. */
+struct booted {
+  struct screen_info screen;
+  int backlight;
+};
+
+enum end { END_GUEST, END_VOLUME_DOWN, END_STOPPED, END_FAILED, END_TAKEOVER };
+
+/* The daemon, between visits and during them. */
+struct daemon {
+  struct guest_fds guest; /* the socket and the pipes, in HOST_DIR */
+  int signal_fd;
+  struct owner owner; /* the guest whose desktop is shown */
+  pid_t splash;       /* Clawd while a container boots, a client of our own */
+  bool taken;         /* a takeover runs: Android's UI is stopped */
+  struct booted booted;
+  char container[128]; /* the takeover's container, "" for none */
+  pid_t init;          /* its init, to tell a restart from a log out */
+  bool restarts;       /* that init ended: the guest comes back */
+  long long restarts_since;
+  char request[128]; /* the container a visit ended for, to take over */
+  pid_t let[64];     /* the clients let in this visit, for the GPU */
+  unsigned long long let_start[64]; /* when each began: a pid comes again */
+  int let_count;
+  int lock; /* held while the daemon runs: not for its children */
+};
+
+static void close_files(const struct guest_fds *fds) {
+  if (fds->listen >= 0)
+    close(fds->listen);
+  if (fds->speaker >= 0)
+    close(fds->speaker);
+  if (fds->control >= 0)
+    close(fds->control);
+}
+
+/* The folder stays: a container's bind mount needs it to be there. */
+static void remove_files(void) {
+  unlink(HOST_SOCKET);
+  unlink(HOST_FRESH);
+  unlink(HOST_SPEAKER);
+  unlink(HOST_CONTROL);
+  unlink(HOST_ENV);
+}
+
+static bool files_failed(struct guest_fds *fds, const char *what) {
+  perror(what);
+  close_files(fds);
+  remove_files();
+  return false;
+}
+
+/* The socket, the pipes and the env file, in Zygone's own folder, which a
+ * container gets with a bind mount. The socket gets its name last, so a desktop
+ * that starts the moment it appears finds it listening, and the rest there. */
+static bool make_files(struct guest_fds *fds) {
+  static const char env[] =
+      "# Written by zygone: where the guest finds the screen.\n"
+      "export WAYLAND_DISPLAY=" GUEST_SOCKET "\n";
+  const struct sockaddr_un address = {.sun_family = AF_UNIX,
+                                      .sun_path = HOST_FRESH};
+  *fds = (struct guest_fds){-1, -1, -1};
+  mkdir(ZG_DIR, 0755);
+  if (mkdir(HOST_DIR, 0755) < 0 && errno != EEXIST)
+    return files_failed(fds, HOST_DIR);
+  chmod(HOST_DIR, 0755);
+  /* A socket left by a zygone that crashed would pass for this one. */
+  unlink(HOST_SOCKET);
+  unlink(HOST_FRESH);
+  fds->listen = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  /* Any user of the guest may use the screen, like the one person in front of
+   * it. */
+  if (fds->listen < 0 ||
+      bind(fds->listen, (const struct sockaddr *)&address, sizeof(address)) <
+          0 ||
+      listen(fds->listen, 16) < 0 || chmod(HOST_FRESH, 0666) < 0)
+    return files_failed(fds, HOST_SOCKET);
+  unlink(HOST_SPEAKER);
+  /* Open for writing too, or it would end whenever the guest closes it. */
+  fds->speaker =
+      mkfifo(HOST_SPEAKER, 0666) == 0 && chmod(HOST_SPEAKER, 0666) == 0
+          ? open(HOST_SPEAKER, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+          : -1;
+  if (fds->speaker < 0)
+    return files_failed(fds, HOST_SPEAKER);
+  /* Now, while it is empty. A pipe cannot be made smaller than what is in it,
+   * and a guest may fill it before anybody plays it. */
+  fcntl(fds->speaker, F_SETPIPE_SZ, SPEAKER_PIPE_BYTES);
+  unlink(HOST_CONTROL);
+  /* Anybody may write a setting, as anybody may use the screen. Nobody else
+   * reads it: what one wrote is not another's to take. */
+  fds->control =
+      mkfifo(HOST_CONTROL, 0622) == 0 && chmod(HOST_CONTROL, 0622) == 0
+          ? open(HOST_CONTROL, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+          : -1;
+  if (fds->control < 0)
+    return files_failed(fds, HOST_CONTROL);
+  if (!write_file(HOST_ENV, env, sizeof(env) - 1, 0644) ||
+      rename(HOST_FRESH, HOST_SOCKET) < 0)
+    return files_failed(fds, HOST_SOCKET);
+  return true;
+}
+
+/* When that process began, in clock ticks after boot, 0 if it is gone: a
+ * pid can be another process's later, the pair cannot. */
+static unsigned long long started(pid_t pid) {
+  char path[32], text[512];
+  snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+  FILE *file = fopen(path, "re");
+  const size_t n = file ? fread(text, 1, sizeof(text) - 1, file) : 0;
+  if (file)
+    fclose(file);
+  text[n] = '\0';
+  const char *field = strrchr(text, ')'); /* the name may hold spaces */
+  unsigned long long start = 0;
+  for (int i = 2; field && i < 22; i++)
+    field = strchr(field + 1, ' ');
+  if (field)
+    sscanf(field + 1, "%llu", &start);
+  return start;
+}
+
+/* Every client is let in here, as root, which may read whose it is: the screen
+ * process, the system user, may not. The first one's PID namespace owns the
+ * screen until the visit ends, and a client of another guest is closed. -1 if
+ * nobody was let in. */
+static int let_in(struct daemon *d) {
+  const int fd = accept4(d->guest.listen, NULL, NULL, SOCK_CLOEXEC);
+  if (fd < 0)
+    return -1;
+  struct ucred peer = {0};
+  socklen_t size = sizeof(peer);
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) < 0)
+    peer.pid = 0;
+  const bool ours = d->splash > 0 && peer.pid == d->splash;
+  const unsigned long long had = d->owner.ns;
+  if (owner_admit(&d->owner, peer.pid, ours)) {
+    const int room = (int)(sizeof(d->let) / sizeof(d->let[0]));
+    if (d->let_count == room) { /* those gone make room */
+      int kept = 0;
+      for (int i = 0; i < d->let_count; i++)
+        if (started(d->let[i]) == d->let_start[i]) {
+          d->let_start[kept] = d->let_start[i];
+          d->let[kept++] = d->let[i];
+        }
+      d->let_count = kept;
+    }
+    if (d->let_count < room) {
+      d->let_start[d->let_count] = started(peer.pid);
+      d->let[d->let_count++] = peer.pid;
+    } else
+      printf("%d clients this visit: pid %d gets no GPU file\n", room,
+             (int)peer.pid);
+    if (!had && d->owner.ns)
+      printf("the screen is the guest's of PID namespace %llu, pid %d's\n",
+             d->owner.ns, (int)peer.pid);
+    return fd;
+  }
+  printf("refused pid %d: its PID namespace %llu is not the one shown, %llu\n",
+         (int)peer.pid, ns_of(peer.pid), d->owner.ns);
+  close(fd);
+  return -1;
+}
+
+static void hand_over(int screen_fd, int client) {
+  const struct control_message message = {.type = CONTROL_CLIENT};
+  send_fd(screen_fd, &message, sizeof(message), client);
+  close(client);
+}
+
+/* The screen process names the pid, and it reads what a guest sends. So only
+ * for a client let in this visit: with this file its GPU memory can be read.
+ * The namespace alone is not enough, as a chroot's is every app's. */
+static void send_gpu(const struct daemon *d, int screen_fd, int pid) {
   const struct control_message message = {.type = CONTROL_GPU, .pid = pid};
-  if (pid <= 0 || !target_has(&session->target, pid))
+  bool let = false;
+  for (int i = 0; i < d->let_count; i++)
+    let |= d->let[i] == pid && d->let_start[i] == started(pid);
+  if (pid <= 0 || !let || ns_of(pid) != d->owner.ns)
     return;
   const int fd = borrow_device(pid, "/dev/kgsl-3d0");
   if (fd < 0)
@@ -253,27 +425,66 @@ static void send_gpu(const struct session *session, int screen_fd, int pid) {
   close(fd);
 }
 
-/* One visit of a guest, from its first connection until the panel is Android's
- * again. booted is NULL, or the panel already is the guest's. init is the
- * container's, and the visit ends with it. */
-static enum end visit(const struct session *session,
-                      const struct guest_fds *guest, int signal_fd,
-                      const struct booted *booted, pid_t init) {
+/* What `zygone takeover` asked, with its container's name or "": false when
+ * nothing was, and the signal was `zygone show`. */
+static bool take_request(char *name, size_t size) {
+  char line[160] = "";
+  FILE *file = fopen(REQUEST, "re");
+  if (!file)
+    return false;
+  const bool read_one = fgets(line, sizeof(line), file) != NULL;
+  fclose(file);
+  unlink(REQUEST);
+  if (!read_one || strncmp(line, "takeover", 8) != 0)
+    return false;
+  line[strcspn(line, "\n")] = '\0';
+  snprintf(name, size, "%s", line[8] == ' ' ? line + 9 : "");
+  return true;
+}
+
+/* For `zygone takeover`, which waits for it, and for the log. */
+__attribute__((format(printf, 1, 2))) static void answer(const char *format,
+                                                         ...) {
+  char text[200];
+  va_list args;
+  va_start(args, format);
+  const int size = vsnprintf(text, sizeof(text) - 1, format, args);
+  va_end(args);
+  if (size < 0)
+    return;
+  const size_t length = strlen(text);
+  text[length] = '\n';
+  write_file(ANSWER, text, length + 1, 0644);
+  printf("%.*s", (int)length + 1, text);
+}
+
+/* One visit of a guest, from its first client until the panel is Android's
+ * again. While a takeover runs, the panel already is the guest's. */
+static enum end visit(struct daemon *d, int first) {
+  const struct booted *const booted = d->taken ? &d->booted : NULL;
+  const int signal_fd = d->signal_fd;
   struct screen_info screen;
   int pair[2];
+  /* Android's UI may not have been there when the daemon started, at boot. */
+  if (!booted && (!check_ready(true) || !screen_read(&screen))) {
+    close(first);
+    return END_FAILED;
+  }
   if (booted)
     screen = booted->screen;
-  else if (!screen_read(&screen))
+  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0) {
+    close(first);
     return END_FAILED;
-  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
-    return END_FAILED;
-  const pid_t pid = start_screen(&screen, guest, pair[1],
+  }
+  const pid_t pid = start_screen(&screen, &d->guest, pair[1],
                                  booted ? EMPTY_BOOTED_MS : EMPTY_MS);
   close(pair[1]);
   if (pid < 0) {
     close(pair[0]);
+    close(first);
     return END_FAILED;
   }
+  hand_over(pair[0], first);
   struct input input = {.touch = -1, .watch = -1};
   bool asleep = false;
   long long held_since = 0;  /* Volume Down, 0 when it is up */
@@ -281,22 +492,25 @@ static enum end visit(const struct session *session,
   int backlight = -1;
   bool ours = booted != NULL;
   bool hidden = false; /* Android's UI shows, the guest stays: no takeover */
+  bool shown = false;  /* a window was shown: the screen ends after the last */
   bool keys = false;   /* the volume keys are the guest's */
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
-    struct pollfd fds[3 + MAX_KEYS] = {{.fd = pair[0], .events = POLLIN},
-                                       {.fd = signal_fd, .events = POLLIN},
-                                       {.fd = input.watch, .events = POLLIN}};
+    struct pollfd fds[4 + MAX_KEYS] = {
+        {.fd = pair[0], .events = POLLIN},
+        {.fd = signal_fd, .events = POLLIN},
+        {.fd = input.watch, .events = POLLIN},
+        {.fd = d->guest.listen, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
-      fds[3 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
+      fds[4 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
     const long long now = now_ms();
     long long wait = 2000;
     if (held_since && held_since + HOLD_MS - now < wait)
       wait = held_since + HOLD_MS - now;
     if (floor_until && floor_until - now < wait)
       wait = floor_until - now;
-    if (poll(fds, (nfds_t)(3 + input.key_count), wait > 0 ? (int)wait : 0) <
+    if (poll(fds, (nfds_t)(4 + input.key_count), wait > 0 ? (int)wait : 0) <
             0 &&
         errno != EINTR)
       break;
@@ -306,13 +520,36 @@ static enum end visit(const struct session *session,
     }
     if (ours)
       takeover_tick();
-    if (init > 0 && kill(init, 0) < 0) {
-      printf("the guest restarts\n");
-      end = END_RESTART;
+    /* A container that reboots itself: Clawd shows meanwhile. Its new
+     * init is read here too, as the splash starts a visit at once. */
+    if (booted && d->init > 0 && kill(d->init, 0) < 0) {
+      printf("'%s' restarts\n", d->container);
+      d->init = -1;
+      d->restarts = true;
+      d->restarts_since = now_ms();
       done = true;
+    } else if (booted && *d->container && d->init < 0 &&
+               (d->init = container_pid(d->container)) > 0) {
+      d->restarts = false;
+    }
+    /* Before a window, the screen has no clock to end on: a visit whose
+     * clients are all gone ends here, and frees the screen for another. */
+    if (!shown && !done) {
+      bool alive = false;
+      for (int i = 0; i < d->let_count; i++)
+        alive |= started(d->let[i]) == d->let_start[i];
+      if (!alive) {
+        printf("its clients left before a window showed\n");
+        done = true;
+      }
+    }
+    if (fds[3].revents) { /* another client: let in, or not */
+      const int client = let_in(d);
+      if (client >= 0)
+        hand_over(pair[0], client);
     }
     for (int i = 0; i < input.key_count; i++) {
-      if (!fds[3 + i].revents)
+      if (!fds[4 + i].revents)
         continue;
       const struct pressed pressed = input_pressed(&input, i);
       if (pressed.volume_down)
@@ -355,10 +592,38 @@ static enum end visit(const struct session *session,
     if (signalled && info.ssi_signo == SIGUSR1) {
       send_mouse(pair[0]);
     } else if (signalled && info.ssi_signo == SIGUSR2) {
-      if (hidden) { /* `zygone show` */
+      char name[sizeof(d->request)];
+      const bool asked = take_request(name, sizeof(name));
+      if (hidden && (!asked || !*name)) { /* `zygone show`, or a takeover */
         printf("showing the guest again\n");
         keys = show_again(pair[0], &input);
         hidden = false;
+      }
+      if (asked && ours) {
+        answer("refused: a takeover runs already");
+      } else if (asked && !*name) {
+        if (takeover_allowed()) {
+          answer("taking over, for the desktop that is shown");
+          backlight = take_over(NULL);
+          ours = true;
+          /* SurfaceFlinger turned the panel off and on, without its light */
+          power(pair[0], true, backlight);
+          keys = guest_keys(pair[0], &input, true);
+        } else {
+          answer("refused: it is not safe now, see " LOG);
+        }
+      } else if (asked) {
+        /* Only for the container whose desktop is shown: it restarts. */
+        const pid_t init = container_pid(name);
+        if (init <= 0 || ns_of(init) != d->owner.ns) {
+          answer("refused: another guest's desktop is shown, end it first");
+        } else if (!container_known(name) || !takeover_allowed()) {
+          answer("refused: it is not safe now, see " LOG);
+        } else {
+          snprintf(d->request, sizeof(d->request), "%s", name);
+          end = END_TAKEOVER;
+          done = true;
+        }
       }
     } else if (fds[1].revents) {
       end = END_STOPPED;
@@ -373,7 +638,7 @@ static enum end visit(const struct session *session,
       continue;
     }
     if (message.type == SCREEN_GPU) {
-      send_gpu(session, pair[0], message.pid);
+      send_gpu(d, pair[0], message.pid);
       continue;
     }
     if (message.type == SCREEN_SETTING) {
@@ -404,10 +669,6 @@ static enum end visit(const struct session *session,
       continue; /* only `zygone show` shows it again */
     struct control_message show = {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
-    if (session->takeover && !ours && takeover_allowed()) {
-      ours = true;
-      show.backlight = take_over(NULL);
-    }
     input_close(&input); /* a grab must never outlive its descriptor */
     if (input_open(&input, true)) {
       show.touch_max_x = input.max_x;
@@ -417,6 +678,7 @@ static enum end visit(const struct session *session,
       fprintf(stderr, "no touch: there is no touchscreen, or no Volume Down "
                       "key to get it back with\n");
     }
+    shown = true;
     printf("showing the guest, %dx%d at %d Hz\n", screen.width, screen.height,
            screen.hz);
     backlight = show.backlight;
@@ -451,145 +713,6 @@ static void drain(int listen_fd) {
   }
 }
 
-static int run_clawd(void *data) {
-  const struct session *session = data;
-  return session->clawd_seconds
-             ? clawd_run(GUEST_SOCKET, session->clawd_seconds, NULL)
-             : clawd_run(GUEST_SOCKET, BOOT_SECONDS, session->target.container);
-}
-
-/* Waits until a guest that went away runs again, and makes the socket in the
- * new one: its /run is another. False if zygone is told to stop, and in a
- * takeover also after RESTART_SECONDS or when Volume Down is held. */
-static bool rejoin(const struct session *session, struct guest_fds *guest,
-                   int signal_fd, bool booted, pid_t *init) {
-  target_close(guest);
-  *guest = (struct guest_fds){-1, -1, -1};
-  struct input input = {.touch = -1, .watch = -1};
-  if (booted)
-    input_open(&input, false); /* for its keys: nobody else reads them now */
-  const long long until = now_ms() + RESTART_SECONDS * 1000LL;
-  long long held_since = 0;
-  bool back = false, leave = false;
-  while (!back && !leave && (!booted || now_ms() < until)) {
-    struct pollfd fds[1 + MAX_KEYS] = {{.fd = signal_fd, .events = POLLIN}};
-    for (int i = 0; i < input.key_count; i++)
-      fds[1 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
-    poll(fds, (nfds_t)(1 + input.key_count), booted ? 1000 : 3000);
-    if (booted)
-      takeover_tick();
-    struct signalfd_siginfo info;
-    if (fds[0].revents &&
-        (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
-         (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2)))
-      leave = true;
-    for (int i = 0; i < input.key_count; i++) {
-      if (!fds[1 + i].revents)
-        continue;
-      const struct pressed pressed = input_pressed(&input, i);
-      if (pressed.volume_down)
-        held_since = now_ms();
-      if (pressed.volume_down_released)
-        held_since = 0;
-    }
-    if (held_since && now_ms() - held_since >= HOLD_MS) {
-      printf("Volume Down\n");
-      leave = true;
-    }
-    const pid_t now = target_init(&session->target);
-    if (!leave && now > 0 && target_listen(&session->target, guest)) {
-      *init = now;
-      back = true;
-    }
-  }
-  input_close(&input);
-  if (back)
-    printf("the guest is back\n");
-  return back;
-}
-
-static int serve(const struct session *session, struct guest_fds *guest,
-                 const struct booted *booted) {
-  sigset_t signals;
-  sigemptyset(&signals);
-  sigaddset(&signals, SIGTERM);
-  sigaddset(&signals, SIGINT);
-  /* Not SIGHUP: leave_app_groups() keeps it blocked and unread, so a terminal
-   * that hangs up, its app gone in a takeover, ends no visit. Ctrl+C, `zygone
-   * stop` and Volume Down still do. */
-  sigaddset(&signals, SIGUSR1);
-  sigaddset(&signals, SIGUSR2); /* `zygone show` */
-  sigprocmask(SIG_BLOCK, &signals, &blocked);
-  const int signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
-  int status = 0;
-  pid_t clawd = -1;
-  const bool once = session->clawd_seconds || booted;
-  if (once)
-    clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
-  pid_t init = target_init(&session->target);
-
-  for (bool stop = false; !stop;) {
-    struct pollfd fds[] = {{.fd = guest->listen, .events = POLLIN},
-                           {.fd = signal_fd, .events = POLLIN}};
-    /* A guest that was booted shows the splash at once. If not even it
-     * connects, nothing will, and nobody could press Volume Down either. */
-    /* Now and then, to see a container restart while nobody is shown. */
-    const int ready = poll(fds, 2,
-                           booted     ? EMPTY_BOOTED_MS
-                           : init > 0 ? 2000
-                                      : -1);
-    bool restart = !booted && ready == 0 && kill(init, 0) < 0;
-    if (ready == 0 && booted) {
-      fprintf(stderr, "nothing in the guest connected\n");
-      status = 1;
-      break;
-    }
-    if (ready < 0 && errno != EINTR)
-      break;
-    struct signalfd_siginfo info;
-    if (fds[1].revents &&
-        (read(signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
-         (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2)))
-      break;
-    enum end end = END_GUEST;
-    if (!restart) {
-      if (ready <= 0 || !fds[0].revents)
-        continue;
-      end = visit(session, guest, signal_fd, booted, init);
-      fflush(NULL);
-      restart = end == END_RESTART;
-    }
-    if (restart) {
-      /* Its desktop comes again by itself. Clawd says so meanwhile. */
-      if (clawd > 0) {
-        kill(clawd, SIGKILL);
-        waitpid(clawd, NULL, 0);
-        clawd = -1;
-      }
-      if (!rejoin(session, guest, signal_fd, booted != NULL, &init))
-        stop = true;
-      else if (once)
-        clawd = target_fork(&session->target, run_clawd, (void *)session, -1);
-      fflush(NULL);
-      continue;
-    }
-    if (end == END_STOPPED || once)
-      stop = true;
-    else if (end != END_GUEST)
-      drain(guest->listen);
-    if (end == END_FAILED)
-      status = 1;
-  }
-  if (clawd > 0) {
-    int clawd_status;
-    for (int i = 0; i < 20 && waitpid(clawd, &clawd_status, WNOHANG) == 0; i++)
-      usleep(100000);
-    kill(clawd, SIGKILL);
-  }
-  close(signal_fd);
-  return status;
-}
-
 /* Held for as long as zygone runs. Its content is the pid. */
 static int take_lock(void) {
   if (mkdir(ZG_DIR, 0755) < 0 && errno != EEXIST) {
@@ -609,27 +732,6 @@ static int take_lock(void) {
   return -1;
 }
 
-/* A takeover for a container: Android goes, the container boots into an empty
- * network, and it stops before Android comes back. */
-static int boot_and_serve(const struct session *session,
-                          const struct screen_info *screen) {
-  const char *const name = session->target.container;
-  const struct booted booted = {.screen = *screen,
-                                .backlight = take_over(name)};
-  int status = 1;
-  struct guest_fds guest;
-  const bool ready =
-      container_start(name) && target_listen(&session->target, &guest);
-  /* shortcut: the socket comes a moment after the container's init. A desktop
-   * that starts sooner than that needs the socket mounted in by Droidspaces. */
-  if (ready) {
-    status = serve(session, &guest, &booted);
-    target_close(&guest);
-  }
-  give_back();
-  return status;
-}
-
 static pid_t running_pid(void) {
   char text[16] = "";
   const int fd = open(LOCK, O_RDWR | O_CLOEXEC);
@@ -641,64 +743,323 @@ static pid_t running_pid(void) {
   return held && n > 0 ? atoi(text) : 0;
 }
 
-int session_start(const struct session *session) {
-  leave_app_groups();
-  const int lock = take_lock();
-  if (lock < 0)
-    return 1;
-  struct screen_info screen;
-  if (!payload_unpack() || !screen_read(&screen))
-    return 1;
-  const bool boot =
-      session->takeover && session->target.container && !session->clawd_seconds;
-  struct guest_fds guest;
-  if (boot) {
-    if (!takeover_allowed() || !container_prepare(session->target.container))
-      return 1;
-  } else if (!target_listen(&session->target, &guest)) {
-    return 1;
+/* Clawd's splash, a client of our own, until the guest's desktop covers it. */
+static void show_splash(struct daemon *d) {
+  if (d->splash > 0 && waitpid(d->splash, NULL, WNOHANG) == d->splash)
+    d->splash = -1; /* it left when the desktop covered it */
+  if (d->splash > 0)
+    return;
+  d->splash = fork();
+  if (d->splash == 0) {
+    close(d->lock);
+    sigprocmask(SIG_SETMASK, &blocked, NULL);
+    _exit(clawd_run(HOST_SOCKET, BOOT_SECONDS,
+                    *d->container ? d->container : "a desktop"));
   }
+}
 
-  if (!session->foreground) {
-    if (boot)
-      printf("Android's UI stops now, and then '%s' starts.\n",
-             session->target.container);
-    else
-      printf("waiting for the guest's desktop on " GUEST_SOCKET ".\n");
-    fflush(stdout);
-    if (daemon(0, 1) < 0) {
-      perror("daemon");
+static void takeover_end(struct daemon *d) {
+  if (d->splash > 0) {
+    kill(d->splash, SIGKILL);
+    waitpid(d->splash, NULL, 0);
+    d->splash = -1;
+  }
+  give_back(); /* which stops the container first, if there is one */
+  d->taken = false;
+  d->container[0] = '\0';
+  d->init = -1;
+  d->restarts = false;
+}
+
+/* Android's UI stops, Clawd shows, and a container named starts, or restarts,
+ * with Zygone's folder bound into it. */
+static void takeover_begin(struct daemon *d, const char *name) {
+  if (!screen_read(&d->booted.screen)) {
+    answer("refused: the screen's size could not be read");
+    return;
+  }
+  if (*name && !container_known(name)) {
+    answer("refused: there is no container '%s'", name);
+    return;
+  }
+  if (!takeover_allowed()) {
+    answer("refused: it is not safe now, see " LOG);
+    return;
+  }
+  answer("taking over%s%s", *name ? " for " : "", name);
+  if (*name)
+    container_stop(name); /* a restart, if it ran: while Android is there */
+  snprintf(d->container, sizeof(d->container), "%s", name);
+  /* take_over() keeps the name until give_back(): d->container lives on. */
+  d->booted.backlight = take_over(*d->container ? d->container : NULL);
+  d->taken = true;
+  d->init = -1;
+  show_splash(d);
+  if (*name) {
+    if (!container_start(name)) {
+      takeover_end(d);
+      return;
+    }
+    d->init = container_pid(name);
+  }
+}
+
+/* A visit that ends during a takeover: the guest logged out, or it restarts. A
+ * container whose init is another, or none yet, restarts: it is waited for,
+ * and its new init remembered. The visit ends EMPTY_BOOTED_MS after the last
+ * window, by when an init that shuts down is gone. */
+static bool restarting(struct daemon *d) {
+  if (d->restarts)
+    return now_ms() - d->restarts_since < RESTART_SECONDS * 1000LL;
+  if (!*d->container || container_pid(d->container) == d->init)
+    return false;
+  printf("'%s' restarts\n", d->container);
+  d->init = -1;
+  d->restarts = true;
+  d->restarts_since = now_ms();
+  return true;
+}
+
+static int serve(struct daemon *d) {
+  struct input keys = {.touch = -1, .watch = -1};
+  long long idle_since = now_ms(), held_since = 0;
+  for (bool stop = false; !stop;) {
+    /* While a takeover waits for its guest, nobody else reads the keys. */
+    if (d->taken && keys.key_count == 0)
+      input_open(&keys, false);
+    if (!d->taken && keys.key_count)
+      input_close(&keys);
+    struct pollfd fds[2 + MAX_KEYS] = {
+        {.fd = d->guest.listen, .events = POLLIN},
+        {.fd = d->signal_fd, .events = POLLIN}};
+    for (int i = 0; i < keys.key_count; i++)
+      fds[2 + i] = (struct pollfd){.fd = keys.keys[i], .events = POLLIN};
+    if (poll(fds, (nfds_t)(2 + keys.key_count), d->taken ? 1000 : -1) < 0 &&
+        errno != EINTR)
+      break;
+    if (d->taken)
+      takeover_tick();
+    if (d->splash > 0 && waitpid(d->splash, NULL, WNOHANG) == d->splash)
+      d->splash = -1;
+    for (int i = 0; i < keys.key_count; i++) {
+      if (!fds[2 + i].revents)
+        continue;
+      const struct pressed pressed = input_pressed(&keys, i);
+      if (pressed.volume_down)
+        held_since = now_ms();
+      if (pressed.volume_down_released)
+        held_since = 0;
+    }
+    if (d->taken && held_since && now_ms() - held_since >= HOLD_MS) {
+      printf("Volume Down\n");
+      held_since = 0;
+      takeover_end(d);
+      continue;
+    }
+    if (d->taken && *d->container && d->init < 0 &&
+        (d->init = container_pid(d->container)) > 0)
+      d->restarts = false; /* back from a restart */
+    if (d->taken && d->restarts &&
+        now_ms() - d->restarts_since >= RESTART_SECONDS * 1000LL) {
+      printf("'%s' did not come back in %d seconds\n", d->container,
+             RESTART_SECONDS);
+      takeover_end(d);
+      continue;
+    }
+    if (d->taken && now_ms() - idle_since >= RESTART_SECONDS * 1000LL) {
+      printf("nothing connected for %d seconds\n", RESTART_SECONDS);
+      takeover_end(d);
+      continue;
+    }
+    struct signalfd_siginfo info;
+    if (fds[1].revents) {
+      if (read(d->signal_fd, &info, sizeof(info)) != (ssize_t)sizeof(info) ||
+          (info.ssi_signo != SIGUSR1 && info.ssi_signo != SIGUSR2))
+        break;
+      char name[sizeof(d->request)];
+      if (info.ssi_signo == SIGUSR2 && take_request(name, sizeof(name))) {
+        if (d->taken)
+          answer("refused: a takeover runs already");
+        else
+          takeover_begin(d, name);
+        idle_since = now_ms();
+      }
+      continue; /* a setting, or `zygone show` with nothing to show */
+    }
+    if (!fds[0].revents)
+      continue;
+    /* Started at boot, the daemon may hear a desktop before Android's UI is
+     * there to show it on: the desktop waits in the queue until it is. */
+    char booted[8] = "";
+    if (!d->taken &&
+        (RUN(booted, sizeof(booted), "getprop", "sys.boot_completed") != 0 ||
+         strcmp(booted, "1") != 0)) {
+      sleep(1);
+      continue;
+    }
+    const int first = let_in(d);
+    if (first < 0)
+      continue;
+    input_close(&keys); /* the visit opens them as it needs */
+    const enum end end = visit(d, first);
+    owner_release(&d->owner);
+    d->let_count = 0;
+    fflush(NULL);
+    if (end == END_STOPPED)
+      stop = true;
+    else if (end == END_TAKEOVER)
+      takeover_begin(d, d->request);
+    else if (d->taken && (end != END_GUEST || !restarting(d)))
+      takeover_end(d); /* Volume Down, a log out, or a failure */
+    else if (d->taken)
+      show_splash(d); /* it restarts */
+    else if (end == END_VOLUME_DOWN || end == END_FAILED)
+      drain(d->guest.listen); /* no desktop back at once, nor a loop */
+    /* A visit that failed is in the log; the daemon goes on. */
+    idle_since = now_ms(); /* after a takeover began, which takes a while */
+  }
+  input_close(&keys);
+  if (d->taken)
+    takeover_end(d);
+  return 0;
+}
+
+/* `zygone daemon`, at boot or by hand. Without foreground the parent waits
+ * until the files are there, and exits 0 or with the reason: the boot script
+ * reads it, and a takeover needs them first. */
+int session_daemon(bool foreground) {
+  const pid_t running = running_pid();
+  if (running) {
+    printf("already running, pid %d\n", (int)running);
+    return 0;
+  }
+  if (!check_ready(false))
+    return 1;
+  leave_app_groups();
+  const int lock = take_lock(); /* which makes ZG_DIR, for the payload too */
+  if (lock < 0 || !payload_unpack())
+    return 1;
+  int ready[2] = {-1, -1};
+  if (!foreground) {
+    if (pipe2(ready, O_CLOEXEC) < 0) {
+      perror("pipe");
       return 1;
     }
+    const pid_t child = fork();
+    if (child < 0) {
+      perror("fork");
+      return 1;
+    }
+    if (child > 0) {
+      close(lock); /* the child holds it now */
+      close(ready[1]);
+      char reason[200] = "";
+      const ssize_t n = read(ready[0], reason, sizeof(reason) - 1);
+      if (n == 2 && !memcmp(reason, "ok", 2)) {
+        printf("running, pid %d, log in " LOG "\n", (int)child);
+        return 0;
+      }
+      if (n <= 0)
+        fprintf(stderr, "the daemon ended before its files were made\n");
+      return 1; /* it said why itself, on the same standard error */
+    }
+    close(ready[0]);
+    setsid();
+    if (chdir("/") < 0)
+      perror("/");
+  }
+  /* From here on others know our pid, and these would end us before serve()
+   * reads them. */
+  sigset_t signals;
+  sigemptyset(&signals);
+  sigaddset(&signals, SIGTERM);
+  sigaddset(&signals, SIGINT);
+  /* Not SIGHUP: leave_app_groups() keeps it blocked and unread, so a terminal
+   * that hangs up, its app gone in a takeover, ends nothing. */
+  sigaddset(&signals, SIGUSR1); /* a setting */
+  sigaddset(&signals, SIGUSR2); /* `zygone show` or `zygone takeover` */
+  sigprocmask(SIG_BLOCK, &signals, &blocked);
+  struct daemon d = {.splash = -1, .init = -1, .lock = lock};
+  d.signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
+  char pid[16];
+  const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
+  if (ftruncate(lock, 0) < 0 || pwrite(lock, pid, (size_t)size, 0) != size)
+    perror(LOCK);
+  if (d.signal_fd < 0 || !make_files(&d.guest)) {
+    if (d.signal_fd < 0)
+      perror("signalfd");
+    return 1;
+  }
+  /* Android ends what it runs out of memory for, and this is not to go. A
+   * /proc file is written in place: write_file() would replace it. */
+  const int oom = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+  if (oom < 0 || write(oom, "-1000", 5) != 5)
+    perror("warning: Android may end the daemon when short of memory");
+  if (oom >= 0)
+    close(oom);
+  if (!foreground) {
     const int log = open(LOG, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
     dup2(null, STDIN_FILENO);
     dup2(log, STDOUT_FILENO);
     dup2(log, STDERR_FILENO);
+    if (write(ready[1], "ok", 2) != 2)
+      perror("tell the caller");
+    close(ready[1]);
   }
-  /* From here on others know our pid, and this would end us before serve()
-   * listens to it. */
-  sigset_t speed;
-  sigemptyset(&speed);
-  sigaddset(&speed, SIGUSR1);
-  sigaddset(&speed, SIGUSR2);
-  sigprocmask(SIG_BLOCK, &speed, NULL);
-  char pid[16];
-  const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
-  if (ftruncate(lock, 0) < 0 || pwrite(lock, pid, (size_t)size, 0) != size)
-    perror(LOCK);
-
-  int status;
-  if (boot) {
-    status = boot_and_serve(session, &screen);
-  } else {
-    status = serve(session, &guest, NULL);
-    target_close(&guest);
-    target_clean(&session->target);
-  }
+  printf("Zygone v" ZG_VERSION ", waiting for a desktop on " HOST_SOCKET
+         ", which a container sees at " GUEST_SOCKET "\n");
+  const int status = serve(&d);
+  close_files(&d.guest);
+  remove_files();
   unlink(PAYLOAD_JAR);
   unlink(PAYLOAD_LIB);
+  if (!foreground)
+    exit(status); /* the child: never back into `takeover` or `clawd` */
   return status;
+}
+
+/* Asks the daemon, which is started first if it is not running. The answer
+ * comes before Android's UI stops, which may take this terminal with it. */
+int session_takeover(const char *container) {
+  if (container &&
+      (!*container || strchr(container, '/') || strlen(container) >= 120)) {
+    cli_error("'%s' is not a container's name", container);
+    return 2;
+  }
+  if (!running_pid() && session_daemon(false) != 0)
+    return 1;
+  const pid_t pid = running_pid();
+  char line[160];
+  const int size = snprintf(line, sizeof(line), "takeover%s%s\n",
+                            container ? " " : "", container ? container : "");
+  unlink(ANSWER);
+  if (!pid || !write_file(REQUEST, line, (size_t)size, 0600) ||
+      kill(pid, SIGUSR2) < 0) {
+    perror("ask the daemon");
+    return 1;
+  }
+  for (int i = 0; i < 300; i++) {
+    char said[200] = "";
+    FILE *file = fopen(ANSWER, "re");
+    const bool got = file && fgets(said, sizeof(said), file);
+    if (file)
+      fclose(file);
+    if (got) {
+      fputs(said, strncmp(said, "taking over", 11) ? stderr : stdout);
+      return strncmp(said, "taking over", 11) ? 1 : 0;
+    }
+    usleep(100000);
+  }
+  fprintf(stderr, "the daemon did not answer in 30 seconds, see " LOG "\n");
+  return 1;
+}
+
+/* Clawd, as a client of the daemon, like any program of the phone's. */
+int session_clawd(int seconds) {
+  if (!running_pid() && session_daemon(false) != 0)
+    return 1;
+  return clawd_run(HOST_SOCKET, seconds, NULL);
 }
 
 int session_stop(void) {
@@ -736,6 +1097,7 @@ static pid_t keep(const char *path, int number) {
 }
 
 int session_show(void) {
+  unlink(REQUEST); /* so the signal is read as a show */
   const pid_t pid = running_pid();
   if (pid <= 0) {
     fprintf(stderr, "zygone is not running\n");

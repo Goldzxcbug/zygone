@@ -160,7 +160,7 @@ int check(void) {
   return missing ? 1 : 0;
 }
 
-bool check_ready(void) {
+bool check_ready(bool screen) {
   char text[64];
   int lacking = 0;
   const int api = android(text, sizeof(text));
@@ -168,7 +168,7 @@ bool check_ready(void) {
     cli_error("Zygone needs Android 10 or newer, and this is %s", text);
     lacking++;
   }
-  if (!surfaceflinger()) {
+  if (screen && !surfaceflinger()) {
     cli_error("SurfaceFlinger, Android's screen service, is not running");
     lacking++;
   }

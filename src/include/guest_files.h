@@ -6,10 +6,6 @@
 /* Where a guest finds Zygone's files: the folder below, bound into it here. */
 #define GUEST_DIR "/run/zygone"
 #define GUEST_SOCKET GUEST_DIR "/wayland-0"
-/* shortcut: for target.c only, which goes when the daemon makes the files. */
-#define GUEST_SPEAKER GUEST_DIR "/speaker"
-#define GUEST_CONTROL GUEST_DIR "/control"
-#define GUEST_ENV GUEST_DIR "/env"
 
 /* Zygone's folder for them, on the phone. A container gets it with a bind mount
  * to GUEST_DIR, from its own settings or from `zygone takeover`. It is made

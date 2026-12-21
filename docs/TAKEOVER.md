@@ -1,12 +1,16 @@
 # Takeover: the phone as a Linux computer
 
-With `--takeover`, Android goes away, the container boots, and its desktop has the screen, the touchscreen
-and the network. Android comes back after it. Read [Getting started](INSTALL.md) first, and get a desktop
-running with Android's UI on before you try this.
+In a takeover Android goes away, the container boots, and its desktop has the screen, the touchscreen and
+the network. Android comes back after it. Read [Getting started](INSTALL.md) first, and get a desktop
+running with Android's UI on before you try this. As root on the phone:
 
 ```
-zygone start -t -n "Debian 13"
+/data/local/zygone/bin/zygone takeover -n "Debian 13"
 ```
+
+The running daemon does it, and `takeover` starts the daemon first if none runs. Without `-n` nothing is
+started: the desktop that is shown, or the next one to connect, gets the phone. Every answer it can give is
+under [takeover](USAGE.md#takeover). With `-n` it is refused while another container's desktop is shown.
 
 > [!WARNING]
 > Every open app closes. There are no calls, notifications or mobile data until Android is back.
@@ -15,18 +19,19 @@ zygone start -t -n "Debian 13"
 
 Going in:
 
-1. The container stops, if it runs.
-2. Android's UI and `netd`, Android's network service, stop.
-3. Android's firewall and routing rules are emptied.
-4. The container boots.
-5. Zygone's start screen waits until the container's first window.
+1. Android's UI and `netd`, Android's network service, stop.
+2. Android's firewall and routing rules are emptied.
+3. Zygone's start screen shows.
+4. The container stops, if it runs, and boots with Zygone's folder bound to `/run/zygone`.
+5. The start screen waits until the container's first window.
 
 Coming out:
 
-1. The desktop ends, or Volume Down is held for 5 seconds.
+1. The desktop ends, Volume Down is held for 5 seconds, or `zygone stop` runs.
 2. The container stops.
 3. What it left in the network is emptied.
-4. `netd` and Android start, and make their rules again.
+4. `netd` and Android start, and make their rules again. The daemon stays, and shows the next desktop that
+   connects, as before.
 
 Android asks for the PIN, pattern or password again afterwards, as after a restart: its UI did restart. The
 Galaxy S10 said "Draw pattern after restart".
@@ -44,7 +49,8 @@ desktop has 10 seconds to show a new one.
   nothing joins a network while Android is gone.
 - **[A desktop that starts at boot](DESKTOPS.md#the-units),** once `/run/zygone/wayland-0` is there. The
   desktop's units start it by themselves in a takeover too: Plasma came up during the container's boot on the
-  Galaxy M14, 21 December 2026.
+  Galaxy M14, 21 December 2026. The takeover adds the bind mount to the container's settings itself, if it is
+  not there yet.
 - **Network programs that stay off while Android is up.** NetworkManager and Android would fight over the
   Wi-Fi. This check tells them apart:
 
@@ -69,9 +75,10 @@ Tried on the Galaxy A16 on 18 December 2026:
 - **The screen process dies.** `zygone` brings Android back itself. It was starting 4 seconds later.
 - **The container shows no desktop.** The start screen leaves after 90 seconds, as above.
 - **The guest reboots,** from its desktop or its shell. Zygone waits up to 40 seconds for the container's new
-  init, makes the socket in it again, and shows the start screen until the desktop is back. Plasma Mobile was back 4
-  seconds after the reboot on the Galaxy M14, XFCE in under 10 on the Galaxy A16. The screen is black while
-  the container is down. Holding Volume Down for 5 seconds leaves then too.
+  init. The rebooted container gets the same folder through its bind mount, so its desktop connects to the
+  socket that was there all along. The screen is black while the container is down, and holding Volume Down
+  for 5 seconds leaves then too. With the socket made inside the guest, before 22 December 2026, Plasma Mobile
+  was back 4 seconds after the reboot on the Galaxy M14, and XFCE in under 10 on the Galaxy A16.
 - **The container stops under a running desktop.** Zygone waits 40 seconds for it, as for a reboot, and
   Android starts.
 - **You log out of the desktop.** Logging out of XFCE ended Xwayland, then the container, and Android came

@@ -7,10 +7,11 @@
 
 # Zygone
 
-Zygone turns a rooted Android phone's screen into a Wayland socket. It puts one standard socket into a
-Droidspaces container on the phone. The container's desktop starts by itself when Zygone does, and appears on
-the phone's own screen, with touch. Back to Android in its menu, or Volume Down held, brings Android back. Without a takeover the
-desktop waits, and `zygone show` brings it back as it was.
+Zygone turns a rooted Android phone's screen into a Wayland socket. Its daemon starts with the phone and keeps
+one standard socket in a folder, which a Droidspaces container gets with a bind mount. The container's desktop
+starts by itself when the container does, and appears on the phone's own screen, with touch. Back to Android
+in its menu, or Volume Down held, brings Android back. Without a takeover the desktop waits, and `zygone show`
+brings it back as it was.
 
 - **Any desktop, unpatched.** Stock XFCE through Xwayland, Plasma and Plasma Mobile ran so far, from a
   [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container. Zygone turns and scales the picture
@@ -21,7 +22,7 @@ desktop waits, and `zygone show` brings it back as it was.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a laptop's touchpad for desktops made for a
   mouse, a USB mouse or keyboard can be plugged in, and sound comes out of the phone, with the volume keys on
   the desktop's own volume.
-- **The phone as a Linux computer.** With `--takeover` Android stops, the container boots with the phone's
+- **The phone as a Linux computer.** In a takeover Android stops, the container boots with the phone's
   network to itself, and Android comes back after it.
 - **A way back.** `zygone check` changes nothing, Volume Down held always gets Android back, and a watcher brings
   Android back if `zygone` dies during a takeover.
@@ -33,16 +34,16 @@ framebuffer and on new phones with DRM, because it never opens either. SurfaceFl
 the vendor's composer service, and that service owns the display device. Zygone stands where an app would,
 and lets the vendor do the hard part:
 
-1. **Picture.** `zygone` puts a Wayland socket, `/run/zygone/wayland-0`, into the guest. Behind it, a small
-   Wayland server runs as Android's system user in `app_process`, the way Android starts its own Java
-   programs, and gives each frame to SurfaceFlinger as a layer. The vendor's composer puts it on the panel,
-   as it does an app's.
+1. **Picture.** `zygone` keeps a Wayland socket in `/data/local/zygone/guest`, and a container sees it at
+   `/run/zygone/wayland-0` through a bind mount. Behind it, a small Wayland server runs as Android's system
+   user in `app_process`, the way Android starts its own Java programs, and gives each frame to SurfaceFlinger
+   as a layer. The vendor's composer puts it on the panel, as it does an app's.
 2. **Touch and keys.** `zygone` reads the touchscreen and the phone's keys from the kernel, in `/dev/input`,
    and takes the touchscreen and the volume keys from Android while the guest is shown. The server sends touches to the desktop
    as Wayland touch, or as a touchpad's pointer. Volume Down held gives everything back.
 3. **Sound.** The guest gets a pipe, `/run/zygone/speaker`. PulseAudio or PipeWire writes into it, and the
    server plays it through Android's AAudio.
-4. **Takeover.** `--takeover` stops `zygote`, and with it Android's apps and `system_server`. SurfaceFlinger
+4. **Takeover.** A takeover stops `zygote`, and with it Android's apps and `system_server`. SurfaceFlinger
    and the composer keep running, so the panel stays the vendor's to drive.
 
 So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES.md) has the rest):
@@ -67,36 +68,33 @@ So the same file runs on all four phones it was tried on ([Devices](docs/DEVICES
    desktop installed. A few parts need Android 11 or 12: see
    [what you need](docs/INSTALL.md#what-you-need).
 2. Install the zip from the [releases page](https://github.com/ravindu644/zygone/releases) as a module in
-   Magisk or KernelSU, and reboot. Then ask it as root:
+   Magisk or KernelSU, and reboot. The module's description then says `🟢 Daemon running`. To test the phone,
+   ask it as root:
 
    ```
-   zygone check   # can this phone do it? changes nothing
-   zygone clawd   # shows Clawd, the test program, for 15 seconds
+   /data/local/zygone/bin/zygone check   # can this phone do it? changes nothing
+   /data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 15 seconds
    ```
 
    Without a module manager, [Getting started](docs/INSTALL.md#install) has the way by hand.
 
-3. Set up the desktop's units in the container once, on [Desktops](docs/DESKTOPS.md#the-units). Then start
-   Zygone for the container, here one named `Debian 13`, and the desktop comes up by itself. The container must
-   be running. With `--takeover` it may be stopped, as Zygone boots it then:
-
-   ```
-   zygone start -n "Debian 13"     # on the phone, as root
-   ```
+3. Give the container the screen with a bind mount, and set up its desktop's units, once each, on
+   [Desktops](docs/DESKTOPS.md#give-the-container-the-screen). Then start the container in Droidspaces, and
+   its desktop comes up by itself.
 
 Every step, and the build, is in [Getting started](docs/INSTALL.md). To give the phone to Linux alone, read
 [Takeover](docs/TAKEOVER.md).
 
 > [!WARNING]
-> Early work, seen on four Samsung phones so far. `--takeover` stops Android: every open app closes, and
+> Early work, seen on four Samsung phones so far. A takeover stops Android: every open app closes, and
 > there are no calls, notifications or mobile data until it is back.
 
 ## Documentation
 
 | Page | What it covers |
 |------|----------------|
-| [Getting started](docs/INSTALL.md) | What you need, the install, Clawd, and the first desktop. |
-| [Desktops](docs/DESKTOPS.md) | The systemd units that bring XFCE, Plasma or Plasma Mobile up with Zygone, and the GPU each phone used. |
+| [Getting started](docs/INSTALL.md) | What you need, the install, the daemon at boot, Clawd, and the first desktop. |
+| [Desktops](docs/DESKTOPS.md) | The bind mount that gives a container the screen, the systemd units that bring XFCE, Plasma or Plasma Mobile up with it, and the GPU each phone used. |
 | [Touch, mouse and keyboard](docs/INPUT.md) | Touchpad mode and its gestures, the mouse's speed, and the phone's keys. |
 | [Sound](docs/SOUND.md) | The pipe to the phone's speaker, and PulseAudio or PipeWire on it. |
 | [Takeover](docs/TAKEOVER.md) | The phone as a Linux computer, without Android, and the way back. |

@@ -1,7 +1,7 @@
 # Touch, mouse and keyboard
 
 How fingers, a mouse, a keyboard and the phone's own keys reach a desktop. All of it works with and without
-`--takeover`. The commands are in the [command line reference](USAGE.md).
+a [takeover](TAKEOVER.md). The commands are in the [command line reference](USAGE.md).
 
 A desktop that runs inside Zygone cannot read a mouse or a keyboard itself. It only hears what Zygone tells
 it over the Wayland socket, so the settings on this page are Zygone's, not the desktop's.
@@ -34,7 +34,7 @@ More has a row for each. Drag the list up for the last one:
   begins below the camera, and the strip stays black. Phones without a cutout show the row dimmed.
 - **Brightness** of the phone's screen, 10 percent dimmer or brighter, on the same scale as Android's own
   slider. With Android's UI on, Android keeps it as its own brightness, so it is still set when you go back.
-  During `--takeover` it lasts until Android comes back.
+  During a takeover it lasts until Android comes back.
 - **Android** and its Return button: back to Android, as Volume Down held for 5 seconds does. See [the
   phone's own keys](#the-phones-own-keys).
 
@@ -117,7 +117,7 @@ keyboard's layout is always US. A desktop can set its own layout on top of that.
 
 ## The phone's own keys
 
-| Key | Android's UI on | During `--takeover` |
+| Key | Android's UI on | During a takeover |
 |---|---|---|
 | Volume Down | the desktop's volume down. Held for 5 seconds: Android's screen shows again, and the desktop waits for [`zygone show`](USAGE.md#show) | the desktop's volume down. Held for 5 seconds: ends the visit, and Android comes back |
 | Volume Up | the desktop's volume up | the desktop's volume up |
@@ -126,7 +126,7 @@ keyboard's layout is always US. A desktop can set its own layout on top of that.
 The volume keys are the desktop's while it is shown, so it shows its own volume as it changes. How loud
 that is: see [Sound](SOUND.md#how-loud).
 
-Without `--takeover`, Back to Android in the menu does what holding Volume Down does: Android's screen, its
+Without a takeover, Back to Android in the menu does what holding Volume Down does: Android's screen, its
 touchscreen, its keys and its media volume are Android's again, while the desktop stays connected and waits, drawing nothing.
 Apps in the container go on running. Android may turn its screen off soon after, as it does when an app stops
 keeping it on.

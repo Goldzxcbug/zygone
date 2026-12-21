@@ -4,12 +4,13 @@ How to put a desktop from a Droidspaces container on Zygone's screen, so that it
 Zygone does. [Getting started](INSTALL.md) comes before this page. Which desktop ran on which phone is in
 [Devices](DEVICES.md).
 
-Zygone carries no desktop and no patch for one. The setup is a few files in the container's
-`/etc/systemd/system` and one command.
+Zygone carries no desktop and no patch for one. The setup is a bind mount in the container's settings, a few
+files in its `/etc/systemd/system`, and one command.
 
 ## What the guest gets
 
-Zygone puts its Wayland socket, `/run/zygone/wayland-0`, into the guest, with the pipes `speaker` for
+Once the container [has the screen](#give-the-container-the-screen), it sees Zygone's Wayland socket at
+`/run/zygone/wayland-0`, with the pipes `speaker` for
 [sound](SOUND.md) and `control` for [settings](USAGE.md#from-inside-the-guest). A desktop that connects to the
 socket sees this:
 
@@ -45,17 +46,43 @@ PulseAudio plays into Zygone's pipe with one more file, on [Sound](SOUND.md#puls
 > starts a second XFCE there at boot
 > ([Droidspaces' guide](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Graphics-and-Audio.md#a-desktop-that-starts-at-boot)).
 
+## Give the container the screen
+
+Zygone keeps its socket and pipes in a folder on the phone, `/data/local/zygone/guest`. A container sees them
+when that folder is bound to `/run/zygone` in it. Add the bind mount once, in Droidspaces:
+
+1. **Open the container's menu:** tap its card while it is stopped, or press and hold it.
+2. **Edit Container Configuration,** then **Bind Mounts**, under Advanced Options.
+3. **Add Bind Mount.** Set **Folder on the phone** to `/data/local/zygone/guest`, which you can type in the
+   folder picker, and **Path in the container** to `/run/zygone`. Leave the switches below off, and tap
+   **Add**.
+4. **Save Changes.** The bind comes with the container's next start.
+
+On Droidspaces' command line it is `-B /data/local/zygone/guest:/run/zygone` on `start`, which Droidspaces
+keeps in the container's settings, or the line `bind_mounts=/data/local/zygone/guest:/run/zygone` in its
+`container.config`. [`zygone takeover -n`](USAGE.md#takeover) adds it the same way. Droidspaces' own page on
+bind mounts is
+[Container settings](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Features.md#bind-mounts),
+and its app is on
+[Android app guide](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Usage-Android-App.md#containers).
+
+The folder is always there, so a container that restarts gets it again, with the socket in it. One
+container's desktop is shown at a time: give the bind to several containers, and the first desktop to connect
+has the screen until it is gone.
+
 ## The units
 
 Each desktop gets a service, which runs it, and a path unit, which starts the service when Zygone's screen
 comes.
 
-- **It starts when Zygone starts.** Zygone makes the socket and then sets its mode, once each time it starts
-  (`src/target/target.c`). The path unit sees that change and starts the desktop.
+- **It starts when the container starts.** Zygone's daemon runs from the phone's boot, so the socket is there
+  when the container boots, and the service's own start at boot brings the desktop up.
+- **It starts when Zygone starts.** Zygone makes the socket under another name and gives it its name last
+  (`make_files()` in `src/session/session.c`). The path unit sees it come and starts the desktop.
 - **Logging out gives the phone back to Android.** The socket does not change then, so the desktop stays down
-  and does not start again. It comes back with the next `zygone start`.
-- **In a [takeover](TAKEOVER.md),** Zygone boots the container, and the socket can be there before the path
-  unit runs. The service's own start at boot brings the desktop up then.
+  and does not start again. It comes back when the container restarts, or when the daemon starts again.
+- **In a [takeover](TAKEOVER.md),** Zygone starts the container, and the desktop comes up during its boot, the
+  same way.
 
 ### The wait script
 
@@ -224,8 +251,8 @@ systemctl daemon-reload && systemctl enable --now zygone-plasma.path
 
 The others are `zygone-plasma-mobile.path` and `zygone-xfce.path`. Enable one only: two enabled desktops start
 together. The path's `Also=` line enables its service too, which gives the start at boot. Run the line again
-after you add or change any of these files, the GPU's drop-ins below included. From the next `zygone start` on,
-the desktop comes by itself.
+after you add or change any of these files, the GPU's drop-ins below included. From the container's next start
+on, the desktop comes by itself.
 
 ### Switch desktops
 
@@ -520,7 +547,7 @@ What was run that day:
 
 ## Did it work
 
-- **The desktop came up by itself** with `zygone start`.
+- **The desktop came up by itself** when the container started.
 - **The renderer line names the GPU,** not `llvmpipe`, when you set up a GPU above.
 - **Zygone's log says how the picture goes.** In a root shell on the phone, `logcat -s zygone`.
   "the desktop is shown as it is", or "shown as 2 layers", means without a copy. "the desktop is copied:"

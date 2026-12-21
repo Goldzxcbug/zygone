@@ -3,29 +3,32 @@
 ## The path of a picture
 
 ```
- guest (container or chroot)          zygone, root                    Screen, system user
- KWin, Xwayland, any client  ----->  /run/zygone/wayland-0  ----->  Wayland server in app_process
-                                                                      | copies the changed pixels
-                                                                      v
-                                 panel <-- vendor composer <-- SurfaceFlinger layer
+ guest (container or chroot)       zygone daemon, root                  Screen, system user
+ KWin, Xwayland, any client  --->  /run/zygone/wayland-0     --->  Wayland server in app_process
+                                   = /data/local/zygone/guest       (each client's fd, by CONTROL_CLIENT)
+                                   bound in; admits each client       | copies the changed pixels
+                                   by its PID namespace               v
+                              panel <-- vendor composer <-- SurfaceFlinger layer
 ```
 
 The vendor's composer service owns the display device, whether that is DRM or a framebuffer. SurfaceFlinger
 speaks to it in whatever version it has. Zygone stands where an app would, so it needs no code for either.
 
-## Two processes, and two more during a takeover
+## Two processes, and three more during a takeover
 
 | Process | Runs as | Does |
 |---|---|---|
-| `zygone` | root | makes the socket, waits, takes over, grabs the touchscreen, watches Volume Down |
-| `zygone.Screen` in `app_process` | system (1000) | the layer, the Wayland server, the backlight |
-| the watcher | root | only exists during `--takeover`. Stops the container, empties the network and brings Android back if `zygone` dies |
-| the stand-in | system | only exists during `--takeover`. Answers for services that went with Android, so that nobody waits for them |
+| `zygone daemon` | root | keeps the folder and the socket, lets each client in, takes over on request, grabs the touchscreen, watches Volume Down |
+| `zygone.Screen` in `app_process` | system (1000) | the layer, the Wayland server, the backlight. Only during a visit |
+| the watcher | root | only exists during a takeover. Stops the container, empties the network and brings Android back if `zygone` dies |
+| the stand-in | system | only exists during a takeover. Answers for services that went with Android, so that nobody waits for them |
+| Clawd's start screen | root | the daemon's own child at a takeover's start, for up to 90 seconds. A client of the socket like any other |
 
 `zygone` and the screen process share a socket pair (`src/include/control.h`). When one ends, the other does.
 
 None of them may go with the app that started `zygone`, a terminal on the phone or Droidspaces' app. So
-`start` and `clawd` first call `leave_app_groups()` (`src/core/proc.c`), before they fork anything:
+`zygone daemon` first calls `leave_app_groups()` (`src/core/proc.c`), before it forks anything. `takeover`
+and `clawd` start the daemon through the same code when none runs:
 
 - **SIGHUP is blocked,** and left out of the visit's `signalfd`. A takeover kills the terminal app, its
   terminal hangs up, and its foreground job would end. Seen on a Pixel 8a. So a closed terminal, or an
@@ -46,14 +49,81 @@ None of them may go with the app that started `zygone`, a terminal on the phone 
   `/proc/self/cgroup` whose path still has an app's `uid_N` in it. On the A16 and the A01 a force-stopped
   app took `zygone` with it before, and not after. No phone with Android 10 or 11 was tried.
 
+## The daemon and its folder
+
+Zygone never enters a guest. Its daemon keeps its files in a folder of its own on the phone, and a container
+gets the folder with a bind mount. All of it is in `src/session/session.c`, unless named otherwise.
+
+- **At boot.** The module's `post-fs-data.sh` runs `zygone daemon`. It tests Android's version and
+  `app_process`, takes the lock, unpacks the screen process, and forks. The child makes the files and says
+  `ok` through a pipe. The parent then exits 0, or 1 with the reason on standard error, and the script writes
+  that into the module's description. SurfaceFlinger is not tested here, and `setprop` is never called on this
+  path: Android's UI does not exist yet at post-fs-data, and Magisk, KernelSU and APatch all warn that
+  `setprop` there deadlocks the boot. Droidspaces starts its run-at-boot containers only after
+  `sys.boot_completed` (`service.sh:91-94` of its boot module, at `e7ccc295`), so the files are always there
+  first.
+- **The folder** is `/data/local/zygone/guest` (`HOST_DIR` in `src/include/guest_files.h`), `0755`, made once
+  and never removed by the daemon. In it: `wayland-0` (`0666`), the pipes `speaker` (`0666`) and `control`
+  (`0622`), and `env`, which names the socket by the guest's path, `/run/zygone/wayland-0`. The socket is bound
+  as `.wayland-0`, listened on, and renamed last, after the pipes and `env` (`make_files()`), so a desktop's
+  path unit that fires on it finds everything. A clean stop removes the four files and keeps the folder.
+  The modes let a container's own users in. On the phone, SELinux keeps everyone but root out: the folder is
+  `system_data_file`, and on the Galaxy S10 (enforcing, 22 December 2026) `adb shell`'s `u:r:shell:s0` was
+  refused even a `stat` of the socket.
+- **The bind** is Droidspaces', `/data/local/zygone/guest` to `/run/zygone`: the container's `bind_mounts`
+  setting, or `-B` on `start`, which Droidspaces saves there. A container that restarts gets the same folder
+  again, with the socket still listening, so nothing has to be made again. Until 22 December 2026 Zygone forked
+  a child into the guest's namespaces to make the files in the guest's own `/run`, and a guest that restarted
+  took the socket with it (`findings.md`).
+- **The gatekeeper.** The daemon `accept4()`s every client itself, as root (`let_in()`). `SO_PEERCRED` gives
+  the client's pid as the phone sees it, and the inode of `/proc/PID/ns/pid` is its PID namespace (`ns_of()` in
+  `src/session/owner.c`). Every Droidspaces container has a namespace of its own, since its init is its PID 1;
+  the phone and its chroots share the init's. The first client of a visit fixes the owner (`owner_admit()`).
+  A client of the same namespace is handed on, and one of another is closed with the log line `refused pid N:
+  its PID namespace A is not the one shown, B`. The daemon's own start screen is let in without fixing an
+  owner. The owner is released when the visit ends. `tests/owner.c` tests these rules with a child in a PID
+  namespace of its own.
+- **The GPU's file** goes only to a pid the gatekeeper let in this visit (`send_gpu()`): a namespace alone is
+  not enough, as a chroot's is every app's.
+- **Clients by fd.** The screen process, the system user, has no listening socket on a phone, and could not
+  read another process's namespace. The daemon sends each client it let in over the control pair in a
+  `CONTROL_CLIENT` message (`send_fd()` in `src/core/proc.c`), and the server calls `wl_client_create()`
+  (`server_add_client()`). `server_create()` with a listening fd of -1 means "clients come by fd";
+  `tests/fake_panel.c` keeps its own socket.
+- **The GPU.** `send_gpu()` borrows a process's GPU file only when its PID namespace is the owner's.
+- **Sound** has no owner. The speaker is one pipe, and any guest with the folder may write into it.
+
+## A takeover, through the daemon
+
+`zygone takeover [-n NAME]` starts the daemon if none runs, writes `takeover NAME` (or `takeover`) into
+`/data/local/zygone/request`, and sends it `SIGUSR2`. `SIGUSR2` with no request is `zygone show`. The daemon
+writes its answer into `/data/local/zygone/answer`, which the command prints, before Android's UI stops and
+may take the terminal with it.
+
+1. A takeover that runs already is refused.
+2. While a desktop is shown, a request without a name takes over for that desktop. One with a name is taken
+   only for the container whose desktop is shown, found by its init's PID namespace through `droidspaces pid`,
+   and that container restarts. Any other name is refused: `another guest's desktop is shown, end it first`.
+3. Otherwise `takeover_allowed()`, then `take_over()` in `src/android/takeover.c`, which stops Android's UI.
+   The start screen starts as the daemon's child, and with a name the container is stopped if it runs and
+   started with `droidspaces -n NAME -B /data/local/zygone/guest:/run/zygone start`
+   (`container_start()` in `src/target/container.c`).
+4. When the guest restarts during a takeover its clients leave and the visit ends. The daemon keeps Android's
+   UI stopped, reads Volume Down itself, and waits up to 40 seconds (`RESTART_SECONDS`) for a client. The
+   files never moved, so nothing is made again.
+5. Volume Down, Back to Android, a log out, `zygone stop`, or 40 seconds with nobody connected end it:
+   `give_back()` stops the container first, and the daemon serves as before.
+
+`take_over()` and `give_back()` stay the only code that stops or starts Android's UI.
+
 ## A visit, step by step
 
-1. `start` enters the guest's namespaces as its root, makes the listening socket there with the guest's own
-   SELinux label, and gets it back over a socket pair. It stays a small sleeping process.
-2. Something connects. `zygone` reads the screen's size and starts the screen process with the socket.
-3. The first window with a picture: the server sends `SCREEN_PICTURE`. `zygone` stops Android's UI if asked
-   to, grabs the touchscreen, and answers with its descriptor. The layer becomes visible.
-4. The visit ends when no window has been there for 2 seconds (10 in a container that `--takeover` booted), on
+1. Something connects, and the daemon lets it in as above. It tests SurfaceFlinger, reads the screen's size,
+   starts the screen process, and hands it the client.
+2. More clients from the same guest are let in and handed over during the visit.
+3. The first window with a picture: the server sends `SCREEN_PICTURE`. `zygone` grabs the touchscreen, and
+   answers with its descriptor. The layer becomes visible.
+4. The visit ends when no window has been there for 2 seconds (10 during a takeover), on
    `stop`, and in a takeover on Back to Android or Volume Down held. The touchscreen and the UI go back first.
    Then `zygone` waits again. Without a takeover those two hide instead: `CONTROL_HIDE` makes the screen
    process hide its layer, give up the touchscreen and the devices, and ask for no frames, while `zygone` lets
@@ -79,13 +149,13 @@ own setting and its brightness controller does not undo it; during a takeover st
 area is a setting like zoom: `zygone` keeps it in `cutout`, passes it at start, and `CONTROL_CUTOUT` makes
 `panel_camera()` give the glass the camera's lines or take them back, followed by the same resize a zoom makes.
 
-Volume Down is followed by 5 seconds in which nobody can connect, so a desktop that restarts itself does not
-take the panel right back.
+A takeover that began during a visit and ends on Volume Down is followed by 5 seconds in which nobody can
+connect, so a desktop that restarts itself does not take the panel right back.
 
 Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate` and `scale` write their number into a
 file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
-`/run/zygone/control` is read by the server (`settings.c`), which drops whatever is not exactly a setting and
-sends `SCREEN_SETTING`. `zygone` checks the range again and writes the same file. Either way it then sends
+`/run/zygone/control`, which is `/data/local/zygone/guest/control` on the phone, is read by the server
+(`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`. `zygone` checks the range again and writes the same file. Either way it then sends
 the kept settings to the screen process, which applies them at once.
 
 ## The server

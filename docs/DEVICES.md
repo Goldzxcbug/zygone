@@ -15,19 +15,19 @@ are on [Desktops](DESKTOPS.md).
 | `zygone check` | ok | ok | ok | ok | |
 | Clawd, Android's UI on | pixels, 89.5 fps | pixels, 59.9 fps; 57.1 fps on 19 Dec with the menu's handle | pixels, 54.5 fps | | |
 | Clawd, from a container | ran, 89.5 fps | ran, 59.9 fps | | | |
-| Clawd, `--takeover` | seen | seen | seen | seen | |
+| Clawd, takeover | seen | seen | seen | seen | |
 | XFCE, stock Xwayland, Android's UI on | pixels, touch not tried | | | used by hand, 56 fps | |
-| XFCE, stock Xwayland, `--takeover`: touch, scrolling, two fingers, Volume Down | seen | | seen | | |
-| Sound during `--takeover`, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video | |
+| XFCE, stock Xwayland, takeover: touch, scrolling, two fingers, Volume Down | seen | | seen | | |
+| Sound during a takeover, from PulseAudio | heard, with a YouTube video | | heard | heard, in step with a YouTube video | |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | | |
 | OpenGL in that XFCE, through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | | |
 | Plasma 6.3.6, stock KWin, Android's UI on | | | | used by hand, OpenGL on `FD610`, 77 to 85 fps at 90 Hz | |
-| Plasma Mobile 6.3.6, `--takeover`: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand | |
+| Plasma Mobile 6.3.6, takeover: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox, back to Android | | | | used by hand | |
 | Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU, Android's UI on | | | | used by hand | |
 | Plasma 6.3.6 on Mali through PanVK and Zink, Android's UI on | used by hand | | used by hand | | |
-| Plasma 6.3.6 on Mali, `--takeover` | used by hand, 90 Hz | | | | |
+| Plasma 6.3.6 on Mali, takeover | used by hand, 90 Hz | | | | |
 | Zygone's menu: the edge handle (tap, swipe, hold and move), every tab, back to Android | used by hand, turned 90 | | used by hand | pixels, upright and turned | |
-| A guest rebooted during `--takeover` comes back after the splash | | | | pixels | |
+| A guest rebooted during a takeover comes back after the splash | | | | pixels | |
 | XFCE on Xwayland without `-fullscreen`, at the panel's own size | pixels | | | pixels | |
 | glxgears on stock Xwayland, Mesa on the CPU, in an unprivileged Ubuntu 24.04 container | | pixels, about 305 fps | | | |
 | foot 1.16, a Wayland terminal on its own, in that container | | pixels | | | |
@@ -63,7 +63,7 @@ pixels are hard to hit there. The A16's flat glass does not show it.
 
 ## Half an hour
 
-Galaxy A16, 18 December 2026, `--takeover`, XFCE with a YouTube live stream in Firefox, measured every 30 seconds
+Galaxy A16, 18 December 2026, a takeover, XFCE with a YouTube live stream in Firefox, measured every 30 seconds
 for 31 minutes:
 
 | | |
@@ -103,7 +103,7 @@ Galaxy A16, 19 December 2026, the same drag on Plasma 6.3.6 drawn by PanVK and Z
 | fixed at 1,072 MHz by hand | 87 and 85 | not measured |
 | Zygone's floor | 84.5 and 86.2 | 93 and 96 percent |
 
-With `--takeover`, Plasma Mobile's home screen dragged in a circle under Zygone's floor: 88.9 fps, 99 percent one
+In a takeover, Plasma Mobile's home screen dragged in a circle under Zygone's floor: 88.9 fps, 99 percent one
 refresh apart. The floor read the old value again within a second of the finger lifting, and after the visit ended.
 
 Galaxy M14, 19 December 2026, Android's UI on, Plasma Mobile's home screen dragged in a circle for 6 seconds:
@@ -179,7 +179,7 @@ Galaxy M14, Android's UI on, a window of 817x485 in a circle of 120 pixels, whic
 Of the 22 ms a frame of Clawd took there, 16 went to the kernel cleaning the CPU's cache for the window's buffer.
 With pictures of our own that work is gone from the profile, and what is left is the copy.
 
-Galaxy A16, `--takeover`, a window of 1430x818 in a circle of 590 pixels:
+Galaxy A16, a takeover, a window of 1430x818 in a circle of 590 pixels:
 
 | | Into the window's buffer | Into pictures of our own |
 |---|---|---|
