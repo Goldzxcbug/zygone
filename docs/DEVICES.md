@@ -203,4 +203,4 @@ that is not a Samsung in our own hands: the POCO F6 above is its owner's.
 
 ---
 
-Previous: [Troubleshooting](TROUBLESHOOTING.md)
+Previous: [Troubleshooting](TROUBLESHOOTING.md) | Next: [Benchmarks](BENCHMARKS.md)

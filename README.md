@@ -104,6 +104,7 @@ Every step, and the build, is in [Getting started](docs/INSTALL.md). To give the
 | [Command line reference](docs/USAGE.md) | Every command and option, the files, and the exit codes. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Messages and symptoms, each with its cause and fix. |
 | [Devices](docs/DEVICES.md) | What ran on which phone, and what was measured. |
+| [Benchmarks](docs/BENCHMARKS.md) | Why a score inside a desktop decides nothing, and what to measure instead. |
 
 For developers: [architecture](docs/ARCHITECTURE.md), [roadmap](ROADMAP.md), [findings](findings.md),
 [toolchains](TOOLCHAINS.md), the [research](docs/research/README.md) behind the design, and
