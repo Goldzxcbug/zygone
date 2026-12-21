@@ -274,6 +274,11 @@ bool surface_takes_input(const struct surface *surface, double x, double y);
 /* Everything visible, bottom first. After the windows comes the cursor. The
  * array is valid until the next call. */
 const struct placed *scene(struct server *server, int *count, int *windows);
+/* Whether only opaque black is under placed[i], or nothing: then its alpha
+ * changes nothing on the panel, whose background is black too. */
+/* How many at the bottom are opaque black single pixels: placed[i] is over
+ * black when i <= that. */
+int black_below(const struct placed *placed, int count);
 void buffer_drop(struct buffer *buffer); /* ends a hold, NULL is fine */
 /* The topmost that takes input there, or NULL. */
 const struct placed *placed_at(struct server *server, double x, double y);

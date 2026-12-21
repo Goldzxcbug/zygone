@@ -7,12 +7,15 @@
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
- * With four it is a desktop on wlroots: it draws when it is told to, into one
- * of four, and has no fifth. With pad the server was started with TOUCHPAD, and
- * the fingers are a laptop's. With small it comes at a size of its own first,
- * as a desktop on wlroots does. With viewport [dmabuf] it is stretched and
- * cropped by wp_viewporter, as a nested KWin and Xwayland ask. With pixel it
- * is one pixel of one colour, stretched, with a see-through one on it. */
+ * With kwin it is a nested KWin 6.6 or later: a black single pixel stretched
+ * over its window and its picture on a subsurface above, in ARGB8888 with ARGB
+ * set. With four it is a
+ * desktop on wlroots: it draws when it is told to, into one of four, and has no
+ * fifth. With pad the server was started with TOUCHPAD, and the fingers are a
+ * laptop's. With small it comes at a size of its own first, as a desktop on
+ * wlroots does. With viewport [dmabuf] it is stretched and cropped by
+ * wp_viewporter, as a nested KWin and Xwayland ask. With pixel it is one pixel
+ * of one colour, stretched, with a see-through one on it. */
 #include "../src/server/menu.h"
 #include "../src/server/osk.h"
 #include "../src/server/ring.h"
@@ -202,6 +205,8 @@ static uint32_t pattern(int x, int y) {
 }
 
 #define XRGB8888 0x34325258
+/* With ARGB set in the environment, as KWin 6.6+ draws. */
+#define ARGB8888 0x34325241
 
 /* What KWin needs to hear before it draws with the GPU. */
 static dev_t gpu;
@@ -272,8 +277,8 @@ static struct wl_buffer *as_dmabuf(int fd, size_t bytes, int width,
   struct zwp_linux_buffer_params_v1 *params =
       zwp_linux_dmabuf_v1_create_params(dmabuf);
   zwp_linux_buffer_params_v1_add(params, made, 0, 0, (uint32_t)width * 4, 0, 0);
-  return zwp_linux_buffer_params_v1_create_immed(params, width, height,
-                                                 XRGB8888, 0);
+  return zwp_linux_buffer_params_v1_create_immed(
+      params, width, height, getenv("ARGB") ? ARGB8888 : XRGB8888, 0);
 }
 
 static uint32_t *last_pixels;
@@ -530,6 +535,7 @@ int main(int argc, char **argv) {
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
+             kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
                           !more && !ghost && !hidden && !volume && !keyboard,
@@ -579,6 +585,71 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+
+  if (kwin) {
+    /* KWin 6.6+ (WaylandOutput::present, WaylandLayer::commit): the window is
+     * a black single pixel stretched over it, and the picture, two dma-bufs it
+     * flips, is on a subsurface. Premultiplied ARGB over black is its own
+     * colour: one pixel at half alpha comes out as its colour on black. */
+    if (!viewporter || !pixels || !subcompositor) {
+      fprintf(stderr, "no viewporter, single pixels or subsurfaces\n");
+      return 1;
+    }
+    const int w = told_width, h = told_height;
+    wl_surface_attach(surface,
+                      wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+                          pixels, 0, 0, 0, 0xffffffff),
+                      0, 0);
+    wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, surface),
+                                w, h);
+    struct wl_surface *picture = wl_compositor_create_surface(compositor);
+    wl_subcompositor_get_subsurface(subcompositor, picture, surface);
+    wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, picture),
+                                w, h);
+    bool back[2] = {true, true};
+    struct wl_buffer *frames[2];
+    uint32_t *memory[2];
+    for (int i = 0; i < 2; i++) {
+      frames[i] = buffer(w, h, 0, true);
+      memory[i] = last_pixels;
+      wl_buffer_add_listener(frames[i], &buffer_listener, &back[i]);
+    }
+    for (turn = 1; turn <= 20; turn++) {
+      const int next = turn % 2;
+      for (int i = 0; i < 200 && !back[next]; i++) {
+        wl_display_roundtrip(display);
+        usleep(1000);
+      }
+      if (!back[next]) {
+        fprintf(stderr, "picture %d never came back\n", turn);
+        return 1;
+      }
+      back[next] = false;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+          memory[next][y * w + x] = pattern(x, y);
+      memory[next][5 * w + 5] = 0x80404040u;
+      wl_surface_attach(picture, frames[next], 0, 0);
+      wl_surface_damage(picture, 0, 0, w, h);
+      wl_surface_commit(picture);
+      wl_surface_damage(surface, 0, 0, w, h);
+      wl_surface_commit(surface);
+      wl_display_flush(display);
+    }
+    turn--;
+    settle(display);
+    if (!getenv("DIRECT")) { /* copied: the panel's own picture */
+      const uint8_t *panel = panel_open(argv[2], width, height);
+      int wrong = 0;
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+          wrong += panel_at(panel, width, x, y) !=
+                   (x == 5 && y == 5 ? 0xff404040u : pattern(x, y));
+      expect("pixels off, with the half-alpha one as its colour on black",
+             wrong, 0, 0, 0);
+    }
+    return failed;
+  }
 
   if (turning) {
     /* The panel turns while the window is shown: it is told the new size, and

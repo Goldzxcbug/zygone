@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <stdarg.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -22,6 +23,13 @@
 #include <unistd.h>
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "zygone", __VA_ARGS__)
+
+void server_log(const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  __android_log_vprint(ANDROID_LOG_INFO, "zygone", format, args);
+  va_end(args);
+}
 
 struct screen {
   struct panel panel; /* first, so a panel is a screen */

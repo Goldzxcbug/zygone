@@ -756,6 +756,20 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
   return placed_array.data;
 }
 
+/* Premultiplied ARGB over opaque black is its own colour, so a surface with
+ * only those under it can be shown or copied as if it had no alpha. That is a
+ * nested KWin 6.6 and later: it draws in ARGB8888, on a black single pixel
+ * stretched over its window, and sets no opaque region. Counted once a frame:
+ * a guest can make as many surfaces as it likes. */
+int black_below(const struct placed *placed, int count) {
+  int i = 0;
+  while (i < count && !placed[i].surface->current.buffer->shm &&
+         !placed[i].surface->current.buffer->dmabuf &&
+         placed[i].surface->current.buffer->pixel == 0xff000000u)
+    i++;
+  return i;
+}
+
 void scene_presented(struct server *server, bool zero_copy) {
   if (server->events.active)
     server->events.active(server->events.data, false);

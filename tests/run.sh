@@ -177,10 +177,23 @@ if [ -w /dev/udmabuf ]; then
     DIRECT=1 server
     check "something on top: back to copying" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H dmabuf
     check "the server ends after that" ended
+    check "and the log says why it copies" grep -q "the desktop is copied:" "$T/log"
     DIRECT=1 server
     check "a viewport on a dma-buf: copied unless it changes nothing" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H viewport dmabuf
     check "the server ends after it" ended
     check "the one that changed nothing went without a copy" grep -q "without a copy [1-9]" "$T/log"
+    DIRECT=1 server
+    check "ARGB8888 dma-bufs on the window, as KWin 6.6+ draws them" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
+    check "the server ends after those" ended
+    check "they went without a copy too: nothing is under them" grep -q "without a copy 2[0-9]" "$T/log"
+    DIRECT=1 server
+    check "KWin 6.6+'s layout: ARGB8888 on a subsurface over a black pixel" env ARGB=1 DIRECT=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin
+    check "the server ends after it" ended
+    check "it went without a copy: black is all that is under it" grep -q "without a copy [1-9]" "$T/log"
+    check "and the log says why" grep -q "shown as it is: ARGB8888 over black" "$T/log"
+    server
+    check "the same copied: rows as they are, half alpha as its colour on black" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin
+    check "the server ends after that" ended
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi

@@ -42,13 +42,14 @@ static void copy_row(const uint32_t *from, uint32_t *to, int count) {
     to[i] = to_rgba(from[i]) | 0xff000000u;
 }
 
-static void draw_surface(const struct placed *placed, uint32_t *pixels,
-                         int stride, struct rect clip) {
+/* opaque: its alpha can be left out, as it is in XRGB8888 or over black. */
+static void draw_surface(const struct placed *placed, bool opaque,
+                         uint32_t *pixels, int stride, struct rect clip) {
   const struct surface *surface = placed->surface;
   struct buffer *buffer = surface->current.buffer;
   /* Pixels of the buffer, for this many of the panel */
   const int64_t from_scale = surface->current.scale, to_scale = placed->scale;
-  const bool opaque = buffer->opaque, viewed = surface_viewed(surface);
+  const bool viewed = surface_viewed(surface);
   const int width = to_panel(surface_width(surface), placed->scale),
             height = to_panel(surface_height(surface), placed->scale);
   const struct rect area = rect_intersect(
@@ -122,10 +123,11 @@ void render(struct server *server, uint32_t *pixels, int stride,
       damage, (struct rect){0, 0, server->panel->width, server->panel->height});
   int count, first = 0;
   const struct placed *placed = scene(server, &count, NULL);
+  const int black = black_below(placed, count);
   /* Nothing under the topmost surface that covers the damage can be seen. */
   for (int i = 0; i < count; i++) {
     const struct surface *s = placed[i].surface;
-    if (s->current.buffer->opaque && placed[i].x <= damage.x1 &&
+    if ((s->current.buffer->opaque || i <= black) && placed[i].x <= damage.x1 &&
         placed[i].y <= damage.y1 &&
         placed[i].x + to_panel(surface_width(s), placed[i].scale) >=
             damage.x2 &&
@@ -139,7 +141,9 @@ void render(struct server *server, uint32_t *pixels, int stride,
     first = 1;
   }
   for (int i = first - 1; i < count; i++)
-    draw_surface(&placed[i], pixels, stride, damage);
+    draw_surface(&placed[i],
+                 placed[i].surface->current.buffer->opaque || i <= black,
+                 pixels, stride, damage);
 }
 
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
@@ -149,6 +153,7 @@ void render_alone(const struct placed *placed, int count, uint32_t *pixels,
     struct placed moved = placed[i];
     moved.x -= x;
     moved.y -= y;
-    draw_surface(&moved, pixels, width, (struct rect){0, 0, width, height});
+    draw_surface(&moved, moved.surface->current.buffer->opaque, pixels, width,
+                 (struct rect){0, 0, width, height});
   }
 }

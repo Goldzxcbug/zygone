@@ -7,6 +7,11 @@
 
 struct server;
 
+/* One line for the log: logcat's tag zygone on a phone, stderr in the tests.
+ * The program that runs the server provides it. Every time the server gives
+ * up a faster way, it says why here, once each time the reason changes. */
+void server_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
 struct server_events {
   /* A client has something to show. Call server_show() when the panel is ours.
    */

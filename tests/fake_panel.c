@@ -27,6 +27,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,14 @@
 
 static uint32_t *pixels; /* IMAGE: what the panel shows */
 static size_t pixels_size;
+void server_log(const char *format, ...) {
+  va_list args;
+  va_start(args, format);
+  vfprintf(stderr, format, args);
+  va_end(args);
+  fputc('\n', stderr);
+}
+
 static unsigned long frames, menus; /* menus: pictures of the menu card */
 static struct server *server;
 

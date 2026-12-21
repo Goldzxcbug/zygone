@@ -5,21 +5,55 @@
 #include "internal.h"
 
 #include <poll.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #define CURSOR_SIZE 512
 
-/* A window at scale N can be up to N - 1 pixels short of the panel. */
-static bool covers(const struct server *server, const struct placed *top) {
+/* Why the top surface is not the whole panel as it is, or NULL. A window at
+ * scale N can be up to N - 1 pixels short of the panel. */
+static const char *not_covering(const struct server *server,
+                                const struct placed *top, char *why,
+                                size_t size) {
   const struct surface *surface = top->surface;
-  const int right = top->x + to_panel(surface_width(surface), top->scale),
+  const int width = server->panel->width, height = server->panel->height,
+            right = top->x + to_panel(surface_width(surface), top->scale),
             bottom = top->y + to_panel(surface_height(surface), top->scale);
-  return surface->current.scale == top->scale && !surface_viewed(surface) &&
-         top->x >= 0 && top->y >= 0 && right <= server->panel->width &&
-         bottom <= server->panel->height &&
-         top->x + server->panel->width - right < MAX_SCALE &&
-         top->y + server->panel->height - bottom < MAX_SCALE;
+  if (surface->current.scale != top->scale) {
+    snprintf(why, size, "its buffer is at scale %d, its window at %d",
+             surface->current.scale, top->scale);
+    return why;
+  }
+  if (surface_viewed(surface))
+    return "a viewport stretches or crops it";
+  if (top->x < 0 || top->y < 0 || right > width || bottom > height ||
+      top->x + width - right >= MAX_SCALE ||
+      top->y + height - bottom >= MAX_SCALE) {
+    snprintf(why, size, "it is %dx%d at %d,%d on a panel of %dx%d",
+             right - top->x, bottom - top->y, top->x, top->y, width, height);
+    return why;
+  }
+  return NULL;
+}
+
+/* Says how the desktop goes to the panel, each time that changes: the log is
+ * all a report brings, and a copy that says nothing costs days. */
+static void decide(const char *format, ...)
+    __attribute__((format(printf, 1, 2)));
+static void decide(const char *format, ...) {
+  static char said[200];
+  char now[sizeof(said)];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(now, sizeof(now), format, args);
+  va_end(args);
+  if (strcmp(now, said) != 0) {
+    snprintf(said, sizeof(said), "%s", now);
+    server_log("%s", now);
+  }
 }
 
 static void *adopted(struct server *server, struct dmabuf *dmabuf) {
@@ -117,15 +151,36 @@ bool direct_show(struct server *server) {
   struct panel *panel = server->panel;
   int count, windows;
   const struct placed *placed = scene(server, &count, &windows);
-  if (!panel->adopt || windows == 0)
+  if (!panel->adopt) {
+    decide("the desktop is copied: this panel cannot show a guest's memory");
+    return false;
+  }
+  if (windows == 0)
     return false;
   const struct placed *top = &placed[windows - 1];
   struct buffer *buffer = top->surface->current.buffer;
-  if (!buffer->dmabuf || !buffer->opaque || !covers(server, top))
+  char why[120];
+  const char *reason = NULL;
+  if (!buffer->dmabuf) {
+    snprintf(why, sizeof(why), "its top surface (%dx%d) is %s", buffer->width,
+             buffer->height,
+             buffer->shm ? "in shared memory, not a GPU's" : "a single colour");
+    reason = why;
+  } else if (!buffer->opaque && black_below(placed, windows) < windows - 1) {
+    reason = "its buffer has alpha and something other than black is under it";
+  } else {
+    reason = not_covering(server, top, why, sizeof(why));
+  }
+  if (reason) {
+    decide("the desktop is copied: %s", reason);
     return false;
+  }
   void *picture = adopted(server, buffer->dmabuf);
-  if (!picture)
+  if (!picture) {
+    decide("the desktop is copied: the phone refused its memory (the line "
+           "before says why)");
     return false;
+  }
 
   if (buffer != server->front) {
     if (!is_drawn(server, buffer->dmabuf)) {
@@ -138,11 +193,16 @@ bool direct_show(struct server *server) {
       return true;
     }
     if (!panel->show(panel, picture, buffer->fence, top->x, top->y,
-                     buffer->width, buffer->height))
+                     buffer->width, buffer->height)) {
+      decide("the desktop is copied: the panel did not take it");
       return false;
+    }
     buffer->fence = -1;
     replace(server, buffer);
   }
+  decide(buffer->opaque ? "the desktop is shown as it is"
+                        : "the desktop is shown as it is: ARGB8888 over black, "
+                          "as if opaque");
   show_cursor(server, placed + windows, count - windows);
   scene_presented(server, true);
   return true;
