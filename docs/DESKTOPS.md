@@ -215,6 +215,9 @@ These are not steps for a stock phone. The forks are months old and unreviewed, 
 patched kbase in the kernel, `vgem` for a render node, and a build of one fork. The research, the A16's notes
 and its kernel patches are in [mali-container-gpu](https://github.com/ravindu644/mali-container-gpu).
 
+If you do: settings in one desktop's systemd drop-in reach that desktop only. On the Galaxy S10, Plasma Mobile
+glitched on Debian's own Mesa until its unit got the same drop-in as Plasma's.
+
 ### Did it work
 
 - **The renderer line names the GPU,** not `llvmpipe`.
