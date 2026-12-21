@@ -405,6 +405,34 @@ static int requested_at(const AHardwareBuffer_Desc *shape,
   return at;
 }
 
+/* Which of the shell's files is as large as the guest's buffer, or its number
+ * of files when none is, with the reason in why. Fills desc and handle. */
+static int pixels_in(AHardwareBuffer *shell, off_t size, int stride,
+                     AHardwareBuffer_Desc *desc, const struct handle **handle,
+                     char *why, size_t room) {
+  AHardwareBuffer_describe(shell, desc);
+  *handle = get_handle(shell);
+  int pixels = 0;
+  while (*handle && pixels < (*handle)->fds &&
+         lseek((*handle)->data[pixels], 0, SEEK_END) != size)
+    pixels++;
+  if (!*handle) {
+    snprintf(why, room, "gralloc's handle could not be read");
+  } else if (desc->stride * 4 != (uint32_t)stride) {
+    snprintf(why, room, "gralloc's rows are %u pixels, the guest's %d",
+             desc->stride, stride / 4);
+  } else if (pixels == (*handle)->fds) {
+    int used = snprintf(why, room,
+                        "none of the files of gralloc's %ux%u buffer has the "
+                        "guest's %lld bytes:",
+                        desc->width, desc->height, (long long)size);
+    for (int i = 0; i < (*handle)->fds && used < (int)room; i++)
+      used += snprintf(why + used, room - (size_t)used, " %lld",
+                       (long long)lseek((*handle)->data[i], 0, SEEK_END));
+  }
+  return pixels;
+}
+
 /* Android checks that the memory is as large as it expects, and GPU drivers
  * round up. So ours gets as many lines as fit, and show() cuts them off.
  *
@@ -453,24 +481,23 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
   const struct handle *handle = NULL;
   int pixels = 0; /* which of its files has them */
   if (shell) {
-    AHardwareBuffer_describe(shell, &desc);
-    handle = get_handle(shell);
-    while (handle && pixels < handle->fds &&
-           lseek(handle->data[pixels], 0, SEEK_END) != size)
-      pixels++;
-    if (!handle) {
-      snprintf(why, sizeof(why), "gralloc's handle could not be read");
-    } else if (desc.stride * 4 != (uint32_t)stride) {
-      snprintf(why, sizeof(why), "gralloc's rows are %u pixels, the guest's %d",
-               desc.stride, stride / 4);
-    } else if (pixels == handle->fds) {
-      int used = snprintf(why, sizeof(why),
-                          "none of the files of gralloc's %ux%u buffer has the "
-                          "guest's %lld bytes:",
-                          desc.width, desc.height, (long long)size);
-      for (int i = 0; i < handle->fds && used < (int)sizeof(why); i++)
-        used += snprintf(why + used, sizeof(why) - (size_t)used, " %lld",
-                         (long long)lseek(handle->data[i], 0, SEEK_END));
+    pixels = pixels_in(shell, size, stride, &desc, &handle, why, sizeof(why));
+    /* gralloc may pad past the rows it is asked for. Samsung's Exynos gralloc
+     * (S10, A13) rounds them to 16 and adds 256 to 768 bytes, and the kernel
+     * rounds that to a page. A 720x1600 picture padded that way has 4,612,096
+     * bytes, which fit 1601 rows, and 1601 rows make a file of 4,657,152. So
+     * once more at the picture's own height, which makes the guest's size. */
+    AHardwareBuffer *again = NULL;
+    if (handle && pixels == handle->fds && lines > height) {
+      desc.width = (uint32_t)(stride / 4);
+      desc.height = (uint32_t)height;
+      if (AHardwareBuffer_allocate(&desc, &again) == 0) {
+        AHardwareBuffer_release(shell);
+        shell = again;
+        why[0] = '\0';
+        pixels =
+            pixels_in(shell, size, stride, &desc, &handle, why, sizeof(why));
+      }
     }
   }
   unsigned way = 1; /* copied */
