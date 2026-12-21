@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #define BITS (8 * sizeof(long))
@@ -199,6 +201,31 @@ bool input_take_keys(struct input *input) {
     }
   }
   return true;
+}
+
+void input_wake_touch(const struct input *input) {
+  static const struct {
+    const char *name;
+    char on;
+  } knobs[] = {{"enabled", '1'}, {"inhibited", '0'}};
+  struct stat st;
+  if (input->touch < 0 || fstat(input->touch, &st) < 0)
+    return;
+  for (size_t i = 0; i < sizeof(knobs) / sizeof(knobs[0]); i++) {
+    char path[96], now = 0;
+    snprintf(path, sizeof(path), "/sys/dev/char/%u:%u/device/%s",
+             major(st.st_rdev), minor(st.st_rdev), knobs[i].name);
+    const int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+      continue; /* this kernel has no such switch */
+    if (read(fd, &now, 1) == 1 && now != knobs[i].on) {
+      const bool done =
+          lseek(fd, 0, SEEK_SET) == 0 && write(fd, &knobs[i].on, 1) == 1;
+      printf("the touchscreen was switched off (%s): %s\n", path,
+             done ? "switched on" : "and stays off");
+    }
+    close(fd);
+  }
 }
 
 void input_close(struct input *input) {

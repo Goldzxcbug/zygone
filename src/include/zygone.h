@@ -116,6 +116,10 @@ struct input {
   int device_count, watch; /* watch is readable when one comes or goes */
 };
 bool input_open(struct input *input, bool grab);
+/* Android switches a touchscreen off when its screen goes off: Samsung's
+ * kernels through device/enabled, mainline's through device/inhibited. In a
+ * takeover Android is gone and would never switch it on: this does. */
+void input_wake_touch(const struct input *input);
 void input_close(struct input *input);
 /* The volume keys are the guest's: each button device with one is grabbed, and
  * what else it carries, Power on most phones, goes on to Android through a

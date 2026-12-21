@@ -606,8 +606,10 @@ static enum end visit(struct daemon *d, int first) {
           answer("taking over, for the desktop that is shown");
           backlight = take_over(NULL);
           ours = true;
-          /* SurfaceFlinger turned the panel off and on, without its light */
+          /* SurfaceFlinger turned the panel off and on, without its light,
+           * and Android may have switched the touchscreen off on its way */
           power(pair[0], true, backlight);
+          input_wake_touch(&input);
           keys = guest_keys(pair[0], &input, true);
         } else {
           answer("refused: it is not safe now, see " LOG);
@@ -671,6 +673,8 @@ static enum end visit(struct daemon *d, int first) {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     input_close(&input); /* a grab must never outlive its descriptor */
     if (input_open(&input, true)) {
+      if (ours)
+        input_wake_touch(&input);
       show.touch_max_x = input.max_x;
       show.touch_max_y = input.max_y;
       show.touch_pressure = input.pressure;
