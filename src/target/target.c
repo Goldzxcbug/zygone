@@ -125,25 +125,33 @@ static int wait_for(pid_t pid) {
   return pid > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
+/* The socket is made under this name, and given its own once it is ready. */
+#define FRESH_SOCKET GUEST_DIR "/.wayland-0"
+
 static int make_socket(void *data) {
   (void)data;
   static const char env[] =
-      "# Written by zygone. Use it with: . " GUEST_ENV "\n"
+      "# Written by zygone: where the guest finds the screen.\n"
       "export WAYLAND_DISPLAY=" GUEST_SOCKET "\n";
+  /* Made under another name, and moved in last: a systemd path unit starts the
+   * desktop the moment the socket appears, and the desktop needs it listening,
+   * and the speaker and the env file there. */
   const struct sockaddr_un address = {.sun_family = AF_UNIX,
-                                      .sun_path = GUEST_SOCKET};
+                                      .sun_path = FRESH_SOCKET};
   mkdir("/run", 0755); /* a bare chroot may not have it */
   if (mkdir(GUEST_DIR, 0755) < 0 && errno != EEXIST) {
     perror(GUEST_DIR);
     return 1;
   }
+  /* A dead socket from a zygone that crashed would pass for this one. */
   unlink(GUEST_SOCKET);
+  unlink(FRESH_SOCKET);
   const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   /* Any user of the guest may use the screen, like the one person in front of
    * it. */
   if (fd < 0 ||
       bind(fd, (const struct sockaddr *)&address, sizeof(address)) < 0 ||
-      chmod(GUEST_SOCKET, 0666) < 0 || listen(fd, 16) < 0) {
+      listen(fd, 16) < 0 || chmod(address.sun_path, 0666) < 0) {
     perror(GUEST_SOCKET);
     return 1;
   }
@@ -174,10 +182,14 @@ static int make_socket(void *data) {
   }
   if (!write_file(GUEST_ENV, env, sizeof(env) - 1, 0644))
     return 1;
-  return send_fd(3, "S", 1, fd) && send_fd(3, "S", 1, speaker) &&
-                 send_fd(3, "S", 1, control)
-             ? 0
-             : 1;
+  if (!send_fd(3, "S", 1, fd) || !send_fd(3, "S", 1, speaker) ||
+      !send_fd(3, "S", 1, control))
+    return 1;
+  if (rename(address.sun_path, GUEST_SOCKET) < 0) {
+    perror(GUEST_SOCKET);
+    return 1;
+  }
+  return 0;
 }
 
 /* Same file, whatever its name is. */
@@ -209,10 +221,12 @@ bool target_listen(const struct target *target, struct guest_fds *fds) {
   fds->speaker = pid > 0 ? receive_fd(pair[0]) : -1;
   fds->control = pid > 0 ? receive_fd(pair[0]) : -1;
   close(pair[0]);
-  wait_for(pid);
-  if (fds->listen >= 0 && fds->speaker >= 0 && fds->control >= 0)
+  /* The child names the socket last, after it handed it over. */
+  if (wait_for(pid) == 0 && fds->listen >= 0 && fds->speaker >= 0 &&
+      fds->control >= 0)
     return true;
   target_close(fds);
+  target_clean(target); /* what the child made before it failed */
   return false;
 }
 
@@ -228,6 +242,7 @@ void target_close(const struct guest_fds *fds) {
 static int remove_files(void *data) {
   (void)data;
   unlink(GUEST_SOCKET);
+  unlink(FRESH_SOCKET);
   unlink(GUEST_SPEAKER);
   unlink(GUEST_CONTROL);
   unlink(GUEST_ENV);

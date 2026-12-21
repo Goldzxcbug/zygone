@@ -664,8 +664,7 @@ int session_start(const struct session *session) {
       printf("Android's UI stops now, and then '%s' starts.\n",
              session->target.container);
     else
-      printf("waiting for a guest. In it, run:  . " GUEST_ENV
-             "\nthen start a Wayland desktop, or Xwayland.\n");
+      printf("waiting for the guest's desktop on " GUEST_SOCKET ".\n");
     fflush(stdout);
     if (daemon(0, 1) < 0) {
       perror("daemon");
