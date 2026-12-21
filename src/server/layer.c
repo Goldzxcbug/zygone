@@ -262,7 +262,8 @@ struct picture {
   uint32_t width, height; /* of buffer */
   EGLImageKHR image;
   GLuint texture; /* made when our GPU first draws it */
-  unsigned way;   /* how Android took it: adopt()'s 2, 4, 8 or 16 */
+  unsigned way;   /* how Android took it: adopt()'s 2, 4, 8 or 16, or 32 for
+                   * our GPU alone, with no buffer of Android's */
 };
 
 /* A buffer made after one that went can have its address: then show() would
@@ -276,13 +277,51 @@ static void gone(const AHardwareBuffer *buffer) {
 static void forget(struct panel *panel, void *picture) {
   (void)panel;
   struct picture *p = picture;
-  gone(p->buffer);
   if (p->texture) {
     glDeleteTextures(1, &p->texture);
     destroy_image(display, p->image);
   }
-  AHardwareBuffer_release(p->buffer);
+  if (p->buffer) {
+    gone(p->buffer);
+    AHardwareBuffer_release(p->buffer);
+  }
   free(p);
+}
+
+/* Android's EGL does not list EGL_EXT_image_dma_buf_import, but passes it on
+ * to the driver. The S10's Mali-G76 takes rows of a multiple of 64 bytes and
+ * reads the memory as it is (findings.md, 20 Dec). As ARGB8888, so a picture
+ * with alpha keeps it; an opaque one's layer leaves it out. */
+static GLuint imported(int fd, int width, int height, int stride,
+                       EGLImageKHR *image) {
+  const EGLint memory[] = {EGL_WIDTH,
+                           width,
+                           EGL_HEIGHT,
+                           height,
+                           EGL_LINUX_DRM_FOURCC_EXT,
+                           0x34325241, /* drm_fourcc.h's ARGB8888 */
+                           EGL_DMA_BUF_PLANE0_FD_EXT,
+                           fd,
+                           EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+                           0,
+                           EGL_DMA_BUF_PLANE0_PITCH_EXT,
+                           stride,
+                           EGL_NONE};
+  while (glGetError() != GL_NO_ERROR)
+    ;
+  *image = create_image(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL,
+                        memory);
+  if (*image == EGL_NO_IMAGE_KHR)
+    return 0;
+  GLuint texture = 0;
+  glGenTextures(1, &texture);
+  glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture);
+  image_texture(GL_TEXTURE_EXTERNAL_OES, *image);
+  if (texture && glGetError() == GL_NO_ERROR)
+    return texture;
+  glDeleteTextures(1, &texture);
+  destroy_image(display, *image);
+  return 0;
 }
 
 static EGLImageKHR image_of(AHardwareBuffer *buffer) {
@@ -500,6 +539,21 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
              way == 16 ? "GLES could not draw it" : "out of memory");
     way = 1;
   }
+  /* Where gralloc refused it, as on the S10, our GPU may still take it, and
+   * draws it into pictures of ours: for stacks only, see show(). */
+  struct picture *drawn = NULL;
+  if (!made && whole && (drawn = calloc(1, sizeof(*drawn)))) {
+    EGLImageKHR image = EGL_NO_IMAGE_KHR;
+    const GLuint texture = imported(fd, width, height, stride, &image);
+    if (texture) {
+      *drawn = (struct picture){NULL,  (uint32_t)width, (uint32_t)height,
+                                image, texture,         32};
+      made = drawn;
+      way = 32;
+    } else {
+      free(drawn);
+    }
+  }
   static unsigned told; /* each way once, not for each of the guest's buffers */
   static char told_why[sizeof(why)]; /* and each new reason for a copy */
   if (way == 1 && strcmp(why, told_why) != 0) {
@@ -515,6 +569,10 @@ static void *adopt(struct panel *panel, int fd, bool whole, int width,
     else if (way == 16)
       LOGE("the guest's memory is copied by the GPU, as Android takes it only "
            "as RGBX_8888");
+    else if (way == 32)
+      LOGE("the guest's memory is drawn by our GPU from its dma-buf in a "
+           "stack, as gralloc refused it: %s",
+           why);
     else
       LOGE("the guest's memory is shown as gralloc's own format, as its handle "
            "says");
@@ -802,6 +860,8 @@ static bool drawable(struct picture *p) {
     copy_ready = copy_init() ? 1 : -1;
   if (copy_ready < 0)
     return false;
+  if (p->way == 32)
+    return true; /* imported as the guest's own format: read as it is */
   /* Which way round the GPU reads memory under the label Android was told:
    * the POCO F6's read RGBX by the label, not by the handle. Asked once for
    * each of adopt()'s ways, with a red picture of our own labelled the same
@@ -865,7 +925,7 @@ static AHardwareBuffer *gpu_copy(struct copies *c, const struct picture *p,
               (GLfloat)(from.y2 - from.y1) / (GLfloat)p->height);
   glUniform2f(copy_offset, (GLfloat)from.x1 / (GLfloat)p->width,
               (GLfloat)from.y1 / (GLfloat)p->height);
-  glUniform1f(copy_swap, swaps[way_at(p->way)] == 2);
+  glUniform1f(copy_swap, p->way != 32 && swaps[way_at(p->way)] == 2);
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_EXTERNAL_OES, p->texture);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -892,7 +952,12 @@ static bool show(struct panel *panel, struct shown *stack, int count,
     struct picture *p = stack[i].picture;
     const struct rect from = stack[i].from;
     const bool rgbx = p->way == 16;
-    stack[i].copied = rgbx || !stack[i].opaque;
+    /* Alone, a picture Android cannot take is copied by the CPU: only what
+     * changed, and given back at once, which beat every way of our GPU on
+     * the S10 (findings.md, 20 Dec). */
+    if (!p->buffer && count == 1)
+      return false;
+    stack[i].copied = rgbx || !stack[i].opaque || !p->buffer;
     if (rgbx && !stack[i].opaque) {
       static bool said;
       if (!said)
