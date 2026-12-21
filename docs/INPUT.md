@@ -9,7 +9,7 @@ it over the Wayland socket, so the settings on this page are Zygone's, not the d
 ## Touch
 
 The touchscreen belongs to the desktop for as long as it is shown, and Android gets no touches. A desktop
-made for fingers, such as Plasma Mobile or Phosh, needs nothing more.
+made for fingers, such as Plasma Mobile, needs nothing more.
 
 Plain touch has no mouse buttons. A desktop made for a mouse has buttons too small for a finger, and XFCE
 opens no menu for a finger that is held on its desktop. For that there is touchpad mode.

@@ -42,7 +42,9 @@ desktop has 10 seconds to show a new one.
 - **Host networking,** and no user namespace. It runs the Wi-Fi itself, for example with NetworkManager.
   Trust it: its root can change the phone's whole network. Without host networking `zygone` warns that
   nothing joins a network while Android is gone.
-- **A desktop that starts at boot,** once `/run/zygone/wayland-0` is there.
+- **[A desktop that starts at boot](DESKTOPS.md#the-units),** once `/run/zygone/wayland-0` is there. The
+  desktop's units start it by themselves in a takeover too: Plasma came up during the container's boot on the
+  Galaxy M14, 21 December 2026.
 - **Network programs that stay off while Android is up.** NetworkManager and Android would fight over the
   Wi-Fi. This check tells them apart:
 
@@ -97,14 +99,6 @@ system service has crashed five times.
 
 Both guards acted on the Galaxy A16 while Zygone was being written, before these steps were there: a reboot
 on 17 December 2026, and a rollback of about 30 Google Play system modules on 18 December 2026.
-
-## A chroot
-
-A chroot (`--root`) has nothing that Zygone could boot. Android then stops with the guest's first picture:
-
-```
-zygone start -t --root /data/debian
-```
 
 ---
 

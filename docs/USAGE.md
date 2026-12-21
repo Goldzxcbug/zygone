@@ -11,6 +11,7 @@ zygone start -n NAME            for a running Droidspaces container
 zygone start -t -n NAME         Android stops, NAME boots, and back after it
 zygone start --root DIR         for a chroot or any other root folder
 zygone clawd [-n NAME] [SECS]   shows Clawd, from inside NAME if given
+zygone show                     shows the guest again after Back to Android
 zygone mouse PERCENT            its speed, 10 to 1000, 150 at first
 zygone touchpad on|off          the touchscreen moves the mouse. Or tap it
                                 with three fingers
@@ -40,6 +41,7 @@ zygone stop | status | help
 | [`touchpad`](#touchpad) | Makes the touchscreen a touchpad, or a touchscreen again. |
 | [`rotate`](#rotate) | Turns the picture, for holding the phone sideways or upside down. |
 | [`scale`](#scale) | Shows the picture larger or smaller, in any step. |
+| [`show`](#show) | Shows the guest again after Back to Android. |
 | [`stop`](#stop) | Ends a running `zygone`. |
 | [`status`](#status) | Tells whether one runs. |
 | `help` | Prints the text above. `zygone` with no command does the same. |
@@ -91,16 +93,17 @@ zygone start -t -n NAME       # Android stops, NAME boots, and Android comes bac
 zygone start -t --root DIR    # Android stops with the guest's first picture
 ```
 
-`start` needs `-n` or `--root`. It makes the socket, the sound pipe and the `env` file in the guest, prints
-what comes next, and goes to the background. From then on its messages go to `/data/local/zygone/log`, which
-starts empty at every `start`. With `-f` it stays in the foreground and prints them.
+`start` needs `-n` or `--root`. It makes the socket, the sound pipe and the `env` file in the guest, and goes
+to the background. A desktop whose [units](DESKTOPS.md#the-units) are set up starts by itself then. From then
+on its messages go to `/data/local/zygone/log`, which starts empty at every `start`. With `-f` it stays in the
+foreground and prints them.
 
 Without `-t` it waits for one visit after another until `zygone stop`. The container has to run already:
 otherwise it says `the container 'NAME' is not running`.
 
 With `-t -n` the container is stopped first if it runs, and booted again once Android is gone. `zygone` ends
-by itself after that one visit. With `-t --root` nothing is booted, and it goes on waiting. Both are on
-[Takeover](TAKEOVER.md).
+by itself after that one visit. With `-t --root` nothing is booted, and it goes on waiting. The takeover
+is on [Takeover](TAKEOVER.md).
 
 ## clawd
 
@@ -215,7 +218,7 @@ Prints `running, pid N, log in /data/local/zygone/log`, or `not running`.
 zygone check                          # first, on a new phone
 zygone clawd 10                       # Clawd for 10 seconds
 zygone start -n "Debian 13"           # wait for a desktop in a running container
-zygone start -f --root /data/debian   # the same for a chroot, with the messages on the terminal
+zygone start -f -n "Debian 13"        # the same, with the messages on the terminal
 zygone start -t -n "Debian 13"        # the phone as a Linux computer
 zygone touchpad on                    # for a desktop made for a mouse
 zygone mouse 60                       # a slower mouse
@@ -240,7 +243,7 @@ In the guest, in `/run/zygone`:
 | File | What it is |
 |---|---|
 | `wayland-0` | The Wayland socket. Any user of the guest may connect. |
-| `env` | A shell file that sets `WAYLAND_DISPLAY` to the socket. Use it with `. /run/zygone/env`. |
+| `env` | A shell file that sets `WAYLAND_DISPLAY` to the socket: `export WAYLAND_DISPLAY=/run/zygone/wayland-0`. |
 | `speaker` | A pipe for sound. See [Sound](SOUND.md). |
 | `control` | A pipe for settings. See [From inside the guest](#from-inside-the-guest). |
 

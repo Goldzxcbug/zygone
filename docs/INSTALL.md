@@ -8,9 +8,10 @@ needs is on [Desktops](DESKTOPS.md), and every command is in the [command line r
 - **A rooted Android phone,** Android 10 or newer, with a touchscreen and a Volume Down key.
   `zygone check` tests all of that. The phones it ran on so far, four Samsung ones, are in
   [Devices](DEVICES.md).
-- **A Linux guest on the phone.** A guest is a whole Linux system in a folder: a
-  [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container, or a chroot.
-- **A desktop installed in that guest.** One that speaks Wayland, or an X11 desktop together with Xwayland.
+- **A [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container that boots systemd.** It is a
+  whole Linux system in a folder, with its own init. Its units start the desktop with Zygone: see
+  [Desktops](DESKTOPS.md#the-units).
+- **A desktop installed in that container.** One that speaks Wayland, or an X11 desktop together with Xwayland.
 - **A computer with `adb`,** to copy one file to the phone.
 
 Android 10 is enough for all of it. A few parts need more, and without them Zygone goes on without that part:
@@ -87,36 +88,25 @@ installs no app and no service.
 
 ## The first desktop
 
-1. **Start your container** in Droidspaces. With a chroot there is nothing to start.
+1. **Start your container** in Droidspaces.
 
-2. **Start Zygone for it,** in the root shell on the phone:
+2. **Set up the desktop's units** once, on [Desktops](DESKTOPS.md#the-units). Then the desktop comes up
+   whenever Zygone starts.
 
-   ```
-   zygone start -n "Debian 13"           # a Droidspaces container, by its name
-   zygone start --root /data/debian      # or a chroot, by its folder
-   ```
-
-   It prints this and goes to the background:
+3. **Start Zygone for it,** in the root shell on the phone, with the container's name as Droidspaces shows it:
 
    ```
-   waiting for a guest. In it, run:  . /run/zygone/env
-   then start a Wayland desktop, or Xwayland.
+   zygone start -n "Debian 13"
    ```
 
-3. **Start the desktop,** in a shell inside the guest:
-
-   ```
-   . /run/zygone/env
-   ```
-
-   Then start your desktop the way its distribution starts it. [Desktops](DESKTOPS.md) has what was learned
-   about XFCE, Plasma, Plasma Mobile and Phosh.
+   It goes to the background, and its messages go to `/data/local/zygone/log`.
 
 4. **Look at the phone.** Its screen switches over with the desktop's first picture, and touches go to the
    desktop.
 
 5. **Back to Android:** tap the bar on the screen's right edge, then More, then Return. Or hold
    Volume Down for 5 seconds. The desktop waits, and `zygone show` brings it back. `zygone stop` ends it all.
+   Logging out of the desktop gives Android back too, and the desktop stays down until Zygone starts again.
 
 Android runs on underneath the whole time: apps go on, and notifications make sounds. To give the phone to
 Linux alone, read [Takeover](TAKEOVER.md).
@@ -133,7 +123,8 @@ rm -r /data/local/zygone      # its log, and the mouse and touchpad settings
 ```
 
 In the guest, Zygone makes only `/run/zygone`, and removes it when a `start` without `--takeover` ends.
-Files that you added to the guest yourself, such as the one for [sound](SOUND.md), stay until you delete them.
+Files that you added to the guest yourself, such as the desktop's units and the one for [sound](SOUND.md), stay
+until you delete them.
 
 ---
 

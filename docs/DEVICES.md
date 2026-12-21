@@ -38,6 +38,7 @@ are on [Desktops](DESKTOPS.md).
 | The module zip in KernelSU with meta-magic_mount-rs: `zygone` on the PATH after a reboot, `check`, Clawd | | the 64-bit program kept on its 32-bit Android; removed and rebooted: off the PATH, `/data/local/zygone` gone | the 64-bit program kept | | |
 | Android 16's SurfaceFlinger with a GPU desktop shown | | | | | rebooted the phone on 1.1.2 or 1.1.3, see `findings.md`; no reboot on 1.1.5, reported by its owner |
 | `vkmark` 2025.01 on Wayland through Turnip, with `MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=1`, Android's UI on | | | | | score 7335 on 1.1.5, reported by its owner; the GPU's speed, not frames shown |
+| A GPU desktop's picture, 21 Dec | as Android layers, see [stacked pictures](#a-picture-in-layers) | | drawn by its Mali when stacked, else copied by the CPU | shown without a copy | copied: its mapper refused the guest's memory (`validateBufferSize(...) failed: 3`). vkmark inside Plasma scored about 2k against 8k alone, the GPU 27 % busy at a held 900 MHz; changing the resolution changed nothing. Zygone's GPU now draws such memory into pictures of its own; that way was checked on the M14 forced into it, not on the F6 |
 
 ## Hidden
 
@@ -87,7 +88,8 @@ Frames as SurfaceFlinger showed them:
 | 90 Hz, the GPU's lowest clock raised by hand from 320 to 1,115 MHz | 81 to 89 | 89 to 99 percent |
 
 The 90 Hz rows are five sessions of one afternoon. The high ends are from the first, the low ends from after two
-takeovers and after the Power HAL had been set by hand. Two runs of one session differ by up to 5.
+takeovers and after the Power HAL had been set by hand. Two runs of one session differ by up to 5. Why one M14
+session can be far slower than the next, and why a benchmark's score says little here: [Benchmarks](BENCHMARKS.md).
 
 At 90 Hz the GPU sets the pace. KWin waits for the GPU to finish a picture before it starts the next, and the phone
 keeps the GPU at its lowest clock at about 60 percent load. From KWin starting a picture to its light: 23 ms, in one
@@ -109,7 +111,56 @@ Galaxy M14, 19 December 2026, Android's UI on, Plasma Mobile's home screen dragg
 the 465 that was there 0.6 s after the finger lifted. Its power HAL has no `INTERACTION` boost, so there the floor is
 all of it.
 
-A table here before said 17.5 and 69 to 78 fps. Those were measured wrongly, see `findings.md`.
+Galaxy S10, 21 December 2026, Debian 13, KWin 6.3, a Dolphin window dragged round a circle: 56.6 to 59.9 fps,
+94 to 100 percent of frames one refresh apart, before the [stacked pictures](#a-picture-in-layers) change; 57.4
+to 59.7 fps and 96 to 100 percent after it.
+
+## A desktop with alpha
+
+KWin 6.6 and later draws its desktop in ARGB8888, on a single black pixel stretched over its window, and sets
+no opaque region. Zygone showed only XRGB8888 pictures without a copy. Premultiplied ARGB over black is its own
+colour, so Zygone now shows such a desktop as if it were opaque.
+
+Galaxy M14, 21 December 2026, Arch Linux, KWin 6.8.4, lfdevs' Mesa, glmark2 in Plasma, about 32 seconds a run,
+sessions alternated:
+
+| | Frames | Zygone's screen process |
+|---|---|---|
+| Copied | 758 and 763 | 98 percent busy |
+| Shown as if opaque | 2,615 and 2,863 | 28 and 29 percent busy |
+| Debian 13, KWin 6.3.6 | 2,883 | 18 percent busy |
+
+## A picture in layers
+
+KWin 6.7 and later, nested in Zygone, stacks its picture. A client's buffer goes on an overlay above KWin's own
+picture, or on an underlay below it, and KWin's picture then has a hole where the buffer shows. Zygone shows
+each picture of such a stack as an Android layer of its own. A layer with alpha goes to Android as RGBA_8888,
+drawn by Zygone's GPU from the guest's memory.
+
+Galaxy A16, 21 December 2026, Arch Linux, KWin 6.8.4, Plasma with konsole printing, 8 seconds a phase. Frames
+shown:
+
+| | Upright | Turned 90 | Turned back | Zygone's server thread |
+|---|---|---|---|---|
+| Before: copied after a turn | 237 | 54 | 56 | 98 percent busy after the turn |
+| As Android layers | 247 | 251 | 245 | 4 to 7 percent busy |
+
+The GPU was about 7 points busier. Colours were checked on the panel. The A16's MediaTek composer blended the
+guest's BGRA_8888 with alpha red and see-through, seen in a video only: screenshots are drawn by SurfaceFlinger's
+GPU and looked right. It shows RGBA_8888 with alpha right, as it does Zygone's own cursor. That is why a layer with
+alpha goes as RGBA_8888.
+
+Galaxy M14, the same test: 182, 178 and 173 frames, unchanged.
+
+Galaxy S10, 21 December 2026: its gralloc sizes buffers past the guest's dma-buf, so Android takes none of the
+guest's pictures. A stack is now drawn by its Mali from the dma-buf, into RGBA_8888 pictures, one layer each. A
+single picture stays on the CPU's copy, which beat every way through the GPU there. Arch Linux, KWin 6.8.4,
+Plasma with glmark2, 32 seconds, runs alternated, a fresh container each:
+
+| | Frames | Zygone's server thread |
+|---|---|---|
+| Copied by the CPU | 1,642 and 1,626 | 96 percent busy |
+| Drawn by its Mali | 1,807 and 1,818 | 13 percent busy |
 
 ## Copied pictures
 
@@ -142,7 +193,7 @@ Clawd on the same phone, Android's UI on: 85 to 88 fps either way.
 
 ## The guest's Mesa settings, measured
 
-Galaxy M14, with the Mesa and the three variables on [Desktops](DESKTOPS.md#drawing-with-the-phones-gpu).
+Galaxy M14, with the Mesa and the three variables on [Desktops](DESKTOPS.md#adreno-turnip).
 
 `MESA_DRI3_DISABLE_PRESENT_WAIT_FENCE=0` makes programs wait for their own GPU work before they hand a picture
 to the desktop. Without it KWin showed Firefox's old frames now and then: a frame counter went back 4 times in
@@ -161,8 +212,6 @@ of that client: 3.6 ms a call on the M14, on KWin's main thread. Plasma Mobile's
 
 A window dragged by KWin brings no new picture from a client, so the drag numbers above never showed this. Not
 tried with the flush off: video through that bridge.
-
-What Phosh needed there is on [Desktops](DESKTOPS.md#phosh).
 
 ## The guest's GPU is the guest's business
 

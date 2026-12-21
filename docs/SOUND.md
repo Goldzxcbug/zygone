@@ -29,8 +29,8 @@ in the guest tells which runs.
    .endif
    ```
 
-3. Start it with the desktop. It does not start by itself for root, so a desktop started by a systemd unit, as
-   on [Desktops](DESKTOPS.md#starting-a-desktop), gets one more line in its `[Service]` part:
+3. Start it with the desktop. It does not start by itself for root. The desktop's units on
+   [Desktops](DESKTOPS.md#the-units) already start it, with this line in their `[Service]` part:
 
    ```
    ExecStartPre=-/usr/bin/pulseaudio --daemonize=yes --exit-idle-time=-1
@@ -64,7 +64,8 @@ in the guest tells which runs.
    ]
    ```
 
-3. Start the three with the desktop, in place of PulseAudio's line:
+3. Start the three with the desktop. In the desktop's unit on [Desktops](DESKTOPS.md#the-units), this line
+   replaces PulseAudio's `ExecStartPre` line:
 
    ```
    ExecStartPre=/bin/sh -c "pipewire & sleep 1; wireplumber & pipewire-pulse & sleep 2"

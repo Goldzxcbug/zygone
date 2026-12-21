@@ -67,22 +67,13 @@ Without `--takeover` it only waits: `zygone show` brings it back as it was.
 
 **The desktop does not come back right after a takeover ended on Volume Down.**
 
-After that nobody can connect for 5 seconds. Start the desktop again after that. `zygone status` tells
+After that nobody can connect for 5 seconds. Restart the desktop's unit after that. `zygone status` tells
 whether `zygone` still waits.
 
 **XFCE has the wrong size, 1280x960.**
 
 It saved the size Xwayland has for a moment at its start as its display setting, and used it from then on.
 Delete `~/.config/xfce4/xfconf/xfce-perchannel-xml/displays.xml` in the guest.
-
-**The X11 desktop is 640x480, stretched over the screen.**
-
-Xwayland was started with `-fullscreen`. Leave it out, or give the size with `-geometry`. See
-[Desktops](DESKTOPS.md).
-
-**Phosh takes most of a minute to start.**
-
-Seen on the Galaxy M14, and fixed in the guest. See [Phosh](DESKTOPS.md#phosh).
 
 **Plasma is squeezed, or touches land in the wrong place.**
 
@@ -100,7 +91,65 @@ or with [`zygone rotate`](USAGE.md#rotate) and [`zygone scale`](USAGE.md#scale).
 **Programs under Plasma get half the frames, or Firefox shows old frames now and then.**
 
 Seen on the Galaxy M14 with the GPU. Two variables for the guest's Mesa fix them. See
-[Drawing with the phone's GPU](DESKTOPS.md#drawing-with-the-phones-gpu).
+[Adreno on Desktops](DESKTOPS.md#adreno-turnip).
+
+**An X11 OpenGL program on an Adreno ends with `X error: 11`, or crashes.**
+
+It draws with the kgsl driver of lfdevs' Mesa. `glxinfo` names the GPU and prints
+`xcb_dri3_pixmap_from_buffer[s] failed` and `X error: 11`; `glxgears` crashes. That Mesa marks its pictures with a
+number only Termux:X11 knows, and Xwayland refuses them. Seen on the Galaxy M14, 21 December 2026, and reported
+from a Galaxy M55. Reported to lfdevs as
+[#142](https://github.com/lfdevs/mesa-for-android-container/issues/142). What to do until it is fixed:
+[X11 programs on an Adreno](DESKTOPS.md#adreno-turnip).
+
+**Plasma on Zink has no animations.**
+
+KWin turns its animations off when it thinks it draws on the CPU. Three causes were found, 21 December 2026:
+
+- **Zink found no GPU.** It looks for the Vulkan device of the display node Zygone names, and Turnip on kgsl has
+  none, so KWin draws on the CPU. Its support information names `llvmpipe`. Seen on the Galaxy M14 with
+  Debian 13. `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE_DRI3=1` fixes it, see
+  [Adreno on Desktops](DESKTOPS.md#adreno-turnip).
+- **Turnip did not load, on Arch.** lfdevs' Turnip needs `libdisplay-info.so.3`, and Arch has `.so.4`, so KWin
+  draws on `llvmpipe`. Seen on the M14, and reported from a Galaxy M55. Reported to lfdevs as
+  [#143](https://github.com/lfdevs/mesa-for-android-container/issues/143).
+- **KWin 6.8 and later asks EGL.** It turns animations off when the EGL device is a software one. lfdevs' Mesa
+  gives every Zink display the software device, also on a GPU, so the support information names the GPU and
+  there are still no animations. Seen on the Galaxy S10's Mali with the Mali Mesa fork, which did the same.
+  The fork's
+  [7dda980](https://github.com/ravindu644/mesa-for-android-container/commit/7dda9804f08795913192dfd437631c93a0de01b9)
+  fixes it. Reported to lfdevs as [#144](https://github.com/lfdevs/mesa-for-android-container/issues/144).
+
+**Plasma Mobile, or another desktop, glitches on a Mali phone while Plasma is fine.**
+
+A systemd drop-in sets its variables for one unit only. A desktop's unit without its own drop-in does not draw
+with Zink on PanVK. Seen on the Galaxy S10, 21 December 2026: Plasma Mobile glitched and Zygone's copies took
+over 100 ms, until its unit got a copy of Plasma's drop-in. Give each desktop's unit its own. See
+[Mali on Desktops](DESKTOPS.md#mali-natively-advanced).
+
+**Two desktops start at once.**
+
+Two desktops' path units were enabled. Each one starts its desktop when Zygone's socket comes. Enable one, see
+[Switch desktops](DESKTOPS.md#switch-desktops).
+
+**Plasma on a Mali draws black, and its journal fills with `MESA: error: ZINK: vkCreateSemaphore failed
+(VK_ERROR_INVALID_EXTERNAL_HANDLE)`.**
+
+The line comes from the guest's Zink on PanVK. Seen on the Galaxy A16, 21 December 2026: 68,732 such lines, with
+the patched kbase and vgem loaded. It worked on 20 December at 23:10. The cause is not known. vkcube straight on
+Zygone showed a real picture there.
+
+**A program goes fullscreen, and the desktop goes black.**
+
+KWin 6.3 and 6.4 hand Zygone a fullscreen client's buffer as it is, even in a format Zygone does not offer, such as
+vkmark's XBGR16161616F or a compressed (UBWC) Adreno buffer. The Wayland protocol (linux-dmabuf v4) says such a
+buffer ends the connection, so Zygone ends KWin's (`outputlayer.cpp:88` in KWin 6.3.6). KWin 6.5 fixed it
+(`compositor.cpp:403`). Debian 13 has KWin 6.3.6.
+
+**Plasma's wallpaper stays cut after a turn and a change of scale.**
+
+Seen once on the Galaxy A16, 21 December 2026: the wallpaper stayed 1080 pixels wide. KWin's own screenshot
+showed the same cut, so it is the guest's, not Zygone's.
 
 ## Touch and the mouse
 
@@ -122,7 +171,8 @@ Sound plays anyway. "Show virtual devices" in the applet's menu shows the phone.
 
 **No sound, and the desktop runs as root.**
 
-PulseAudio does not start by itself for root.
+PulseAudio does not start by itself for root. The desktop's units start it with their `ExecStartPre` line: see
+[Sound](SOUND.md#pulseaudio).
 
 **YouTube in Firefox stops after about a minute with "Something went wrong. Refresh or try again later".**
 
