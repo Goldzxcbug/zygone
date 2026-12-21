@@ -275,5 +275,6 @@ void server_destroy(struct server *server) {
   menu_destroy(server);
   touchpad_destroy(server);
   wl_display_destroy(server->display);
+  free(server->blend);
   free(server);
 }

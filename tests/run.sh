@@ -194,6 +194,10 @@ if [ -w /dev/udmabuf ]; then
     server
     check "the same copied: rows as they are, half alpha as its colour on black" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin
     check "the server ends after that" ended
+    DIRECT=1 server # so the overlay's alpha is what makes it a copy
+    check "KWin 6.8's overlay above its picture: blended, pixel for pixel" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin overlay
+    check "the server ends after that" ended
+    check "and the log says why it is copied" grep -q "alpha and something other than black is under it" "$T/log"
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi

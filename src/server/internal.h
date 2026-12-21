@@ -133,6 +133,11 @@ struct server {
   bool waiting;        /* for one of them, to show the next */
   bool cursor_changed; /* its picture, not its place */
   bool wants_time;     /* a commit wants to hear when it is shown */
+
+  /* The panel's size, drawn here when a surface is blended over another, then
+   * written out: render.c. NULL until needed. */
+  uint32_t *blend;
+  size_t blend_size; /* pixels */
 };
 
 /* Memory that a GPU draws into. */

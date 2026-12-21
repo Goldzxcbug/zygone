@@ -3,6 +3,7 @@
 #include "internal.h"
 
 #include <poll.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -134,16 +135,50 @@ void render(struct server *server, uint32_t *pixels, int stride,
         placed[i].y + to_panel(surface_height(s), placed[i].scale) >= damage.y2)
       first = i + 1;
   }
+  bool blends = false;
+  for (int i = first > 0 ? first - 1 : 0; i < count; i++)
+    blends |= !placed[i].surface->current.buffer->opaque && i > black;
+  /* Blending reads what is under it. The panel's memory can be uncached (the
+   * S10's is): a read there goes to DRAM, and a desktop took 400 ms a frame.
+   * So a blend is drawn in our own memory, and the panel's is only written. */
+  uint32_t *to = pixels;
+  int to_stride = stride;
+  const int width = server->panel->width, height = server->panel->height;
+  if (blends && !rect_empty(damage)) {
+    const size_t size = (size_t)width * (size_t)height;
+    static bool said;
+    if (server->blend_size < size) {
+      uint32_t *grown = realloc(server->blend, size * 4);
+      if (grown) {
+        server->blend = grown;
+        server->blend_size = size;
+      } else if (!said) {
+        server_log("blending in the panel's own memory: no memory for a %dx%d "
+                   "picture of ours",
+                   width, height);
+        said = true;
+      }
+    }
+    if (server->blend_size >= size) {
+      to = server->blend;
+      to_stride = width;
+    }
+  }
   if (first == 0) {
     for (int y = damage.y1; y < damage.y2; y++)
       for (int x = damage.x1; x < damage.x2; x++)
-        pixels[(size_t)y * (size_t)stride + (size_t)x] = 0xff000000u;
+        to[(size_t)y * (size_t)to_stride + (size_t)x] = 0xff000000u;
     first = 1;
   }
   for (int i = first - 1; i < count; i++)
     draw_surface(&placed[i],
-                 placed[i].surface->current.buffer->opaque || i <= black,
-                 pixels, stride, damage);
+                 placed[i].surface->current.buffer->opaque || i <= black, to,
+                 to_stride, damage);
+  if (to != pixels)
+    for (int y = damage.y1; y < damage.y2; y++)
+      memcpy(pixels + (size_t)y * (size_t)stride + damage.x1,
+             to + (size_t)y * (size_t)to_stride + damage.x1,
+             (size_t)(damage.x2 - damage.x1) * 4);
 }
 
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,

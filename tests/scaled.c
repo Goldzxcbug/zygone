@@ -9,7 +9,8 @@
  * top of it, so it can be shown without a copy, and it draws into two in turns.
  * With kwin it is a nested KWin 6.6 or later: a black single pixel stretched
  * over its window and its picture on a subsurface above, in ARGB8888 with ARGB
- * set. With four it is a
+ * set, and with kwin overlay a window KWin put on its overlay above that: see
+ * through but for two pixels, so it has to be blended. With four it is a
  * desktop on wlroots: it draws when it is told to, into one of four, and has no
  * fifth. With pad the server was started with TOUCHPAD, and the fingers are a
  * laptop's. With small it comes at a size of its own first, as a desktop on
@@ -202,6 +203,16 @@ static int turn; /* each picture is another one */
 static uint32_t pattern(int x, int y) {
   return 0xff000000u | (uint32_t)(x * 7 + y * 13 + turn * 5) % 251 << 16 |
          (uint32_t)(x % 2 * 200) << 8 | (uint32_t)(y % 2 * 200);
+}
+
+/* src/server/render.c's: premultiplied, two channels at a time, rounded. */
+static uint32_t over(uint32_t src, uint32_t dst) {
+  const uint32_t keep = 255 - (src >> 24);
+  uint32_t rb = (dst & 0xff00ff) * keep + 0x800080,
+           ga = (dst >> 8 & 0xff00ff) * keep + 0x800080;
+  rb = (rb + (rb >> 8 & 0xff00ff)) >> 8 & 0xff00ff;
+  ga = (ga + (ga >> 8 & 0xff00ff)) & 0xff00ff00u;
+  return src + (rb | ga);
 }
 
 #define XRGB8888 0x34325258
@@ -536,6 +547,7 @@ int main(int argc, char **argv) {
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
+             overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
                           !turning && !viewport && !pixel && !liar && !menu &&
                           !more && !ghost && !hidden && !volume && !keyboard,
@@ -614,6 +626,20 @@ int main(int argc, char **argv) {
       memory[i] = last_pixels;
       wl_buffer_add_listener(frames[i], &buffer_listener, &back[i]);
     }
+    /* KWin 6.8 puts a client's window on its own subsurface above the picture
+     * (seen on the S10 with glmark2, on the A16 after a turn). */
+    if (overlay) {
+      struct wl_surface *top = wl_compositor_create_surface(compositor);
+      wl_subcompositor_get_subsurface(subcompositor, top, surface);
+      wp_viewport_set_destination(wp_viewporter_get_viewport(viewporter, top),
+                                  w, h);
+      wl_surface_attach(top, buffer(w, h, 0, true), 0, 0);
+      memset(last_pixels, 0, (size_t)w * (size_t)h * 4);
+      last_pixels[7 * w + 7] = 0x80404040u;
+      last_pixels[9 * w + 9] = 0xff102030u;
+      wl_surface_damage(top, 0, 0, w, h);
+      wl_surface_commit(top);
+    }
     for (turn = 1; turn <= 20; turn++) {
       const int next = turn % 2;
       for (int i = 0; i < 200 && !back[next]; i++) {
@@ -642,9 +668,14 @@ int main(int argc, char **argv) {
       const uint8_t *panel = panel_open(argv[2], width, height);
       int wrong = 0;
       for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-          wrong += panel_at(panel, width, x, y) !=
-                   (x == 5 && y == 5 ? 0xff404040u : pattern(x, y));
+        for (int x = 0; x < w; x++) {
+          uint32_t want = x == 5 && y == 5 ? 0xff404040u : pattern(x, y);
+          if (overlay && x == 7 && y == 7) /* half alpha over it, rounded */
+            want = over(0x80404040u, want);
+          else if (overlay && x == 9 && y == 9)
+            want = 0xff102030u;
+          wrong += panel_at(panel, width, x, y) != want;
+        }
       expect("pixels off, with the half-alpha one as its colour on black",
              wrong, 0, 0, 0);
     }
