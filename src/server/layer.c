@@ -91,7 +91,7 @@ static AHardwareBuffer *on_layer[MAX_SHOWN]; /* what each was last given */
 /* and which of the guest's pictures that was: a client may draw into a buffer
  * and attach it again, and Android's buffer for it is the same one */
 static uint64_t on_serial[MAX_SHOWN];
-static int pictures_shown;                   /* layers the last show() used */
+static int pictures_shown; /* layers the last show() used */
 /* Given to a layer we take away. A hidden layer keeps its buffer, and Android
  * gives one back only when another replaces it (surface_control.h, at
  * ASurfaceTransactionStats_getPreviousReleaseFenceFd): with this one the
@@ -730,12 +730,8 @@ static bool copy_init(void) {
   return true;
 }
 
-/* A layer's pictures at the size it shows, made again when that changes. */
-static bool copies_at(struct copies *c, int width, int height) {
-  if (width == c->width && height == c->height)
-    return true;
-  if (width == c->failed_width && height == c->failed_height)
-    return false;
+/* Frees a layer's pictures. */
+static void copies_free(struct copies *c) {
   for (int i = 0; i < COPIES; i++) {
     glDeleteFramebuffers(1, &c->at[i].framebuffer); /* 0 is let be */
     glDeleteTextures(1, &c->at[i].texture);
@@ -751,6 +747,18 @@ static bool copies_at(struct copies *c, int width, int height) {
   }
   c->width = c->height = 0;
   c->serial = 0;
+}
+
+/* A layer's pictures at the size it shows, made again when that changes.
+ * shortcut: by the layer's place in the stack, so a stack that grows under it
+ * or a layer that changes size makes them again; keep them by picture if that
+ * shows up in a frame's time. */
+static bool copies_at(struct copies *c, int width, int height) {
+  if (width == c->width && height == c->height)
+    return true;
+  if (width == c->failed_width && height == c->failed_height)
+    return false;
+  copies_free(c);
   const AHardwareBuffer_Desc desc = {
       .width = (uint32_t)width,
       .height = (uint32_t)height,
@@ -879,6 +887,7 @@ static bool show(struct panel *panel, struct shown *stack, int count,
   if (count && !pictures_shown && !black())
     return false;
   /* All that can fail, before any fence is taken. */
+  int64_t copying = 0; /* pixels of our copies, for each of three */
   for (int i = 0; i < count; i++) {
     struct picture *p = stack[i].picture;
     const struct rect from = stack[i].from;
@@ -889,6 +898,20 @@ static bool show(struct panel *panel, struct shown *stack, int count,
       if (!said)
         LOGE("a picture with alpha that Android takes only as RGBX_8888 is "
              "copied by the CPU: RGBX has no alpha");
+      said = true;
+      return false;
+    }
+    /* The guest picks how large our copies are, three of each, for up to
+     * MAX_SHOWN layers: all of them together no more than the panel drawn
+     * at scale 2, as a sharp client draws it. */
+    if (stack[i].copied)
+      copying += (int64_t)(from.x2 - from.x1) * (from.y2 - from.y1);
+    if (copying > (int64_t)panel->width * panel->height * 4) {
+      static bool said;
+      if (!said)
+        LOGE("pictures of %lld pixels to copy, more than the panel at scale 2: "
+             "the CPU copies them",
+             (long long)copying);
       said = true;
       return false;
     }
@@ -958,7 +981,9 @@ static bool show(struct panel *panel, struct shown *stack, int count,
       ASurfaceTransaction_setBuffer(t, picture_layers[i], blank, -1);
     ASurfaceTransaction_setVisibility(t, picture_layers[i], false);
     on_layer[i] = blank;
-    copies[i].serial = 0;
+    /* A guest could stack eight large pictures once and keep that much of
+     * Android's memory: a layer taken away gives its copies back. */
+    copies_free(&copies[i]);
   }
   if (count && pixels_shown) {
     /* Else what was drawn last shows where a picture is a pixel short. */

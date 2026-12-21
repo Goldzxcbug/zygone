@@ -241,7 +241,16 @@ static void leave(void *data) {
   fflush(stdout);
 }
 
+/* A cursor's layer over a copied picture, which has the cursor in it, is a
+ * second cursor (seen on the S10). */
+static bool cursor_up;
+static int layers_up; /* pictures the last show() put up */
+
 static void post(struct panel *panel) {
+  if (cursor_up && !layers_up) {
+    puts("FAILED: a cursor layer over a copied picture, a second cursor");
+    exit(1);
+  }
   memcpy(pixels, pictures[drawn], pixels_size);
   if (posted >= 0)
     ring_back(&ring, posted);
@@ -404,6 +413,7 @@ static bool show(struct panel *panel, struct shown *stack, int count,
   }
   shows += count > 0;
   stacked += count > 1;
+  layers_up = count;
   /* What was copied is read until the fence, not until it is given back. */
   struct read *r = NULL;
   for (int i = 0, kept = 0; i < count; i++) {
@@ -442,10 +452,10 @@ static void cursor(struct panel *panel, const uint32_t *image, int width,
                    int height, int x, int y) {
   (void)panel;
   (void)image;
-  (void)width;
   (void)height;
   (void)x;
   (void)y;
+  cursor_up = width > 0;
 }
 
 static void picture(void *data) {

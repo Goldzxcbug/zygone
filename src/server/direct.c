@@ -199,6 +199,19 @@ static bool part_of(const struct surface *surface, struct rect *part) {
   return true;
 }
 
+/* The next frame without a copy comes later. Meanwhile the cursor's layer
+ * moves over the guest's layers only: over a copied picture, which has the
+ * cursor drawn in it, it would be a second one (seen on the S10). With none on
+ * the panel, a frame that may be copied is, so the cursor does not stand still;
+ * a picture still being drawn may not, as the copy would wait for it. */
+static bool later(struct server *server, const struct placed *cursor, int count,
+                  bool copy) {
+  if (!server->places_count)
+    return !copy;
+  show_cursor(server, cursor, count);
+  return true;
+}
+
 bool direct_show(struct server *server) {
   struct panel *panel = server->panel;
   int count, windows;
@@ -269,14 +282,11 @@ bool direct_show(struct server *server) {
 
   if (!shown_already(server, stack, n)) {
     for (int i = 0; i < n; i++)
-      if (!is_drawn(server, next.buffers[i]->dmabuf)) {
-        show_cursor(server, placed + windows, count - windows);
-        return true;
-      }
+      if (!is_drawn(server, next.buffers[i]->dmabuf))
+        return later(server, placed + windows, count - windows, false);
     if (server->leaving_count == MAX_LEAVING) {
       server->waiting = true; /* the panel is behind, released() goes on */
-      show_cursor(server, placed + windows, count - windows);
-      return true;
+      return later(server, placed + windows, count - windows, true);
     }
     /* What it copied last time may still be read: the next frame comes when
      * was_read() says it is done, as for released(). */
@@ -284,8 +294,7 @@ bool direct_show(struct server *server) {
       struct pollfd done = {.fd = server->reading_fence, .events = POLLIN};
       if (poll(&done, 1, 0) <= 0) {
         server->waiting = true;
-        show_cursor(server, placed + windows, count - windows);
-        return true;
+        return later(server, placed + windows, count - windows, true);
       }
       read_done(server);
     }
