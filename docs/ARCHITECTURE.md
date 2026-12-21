@@ -105,9 +105,10 @@ phone with a render node.
   bytes, and the rest are not offered.
 - The mouse's cursor is shown at its own scale, not the window's: a desktop that scales itself draws it for that
   scale already.
-- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. What can be seen of a window made of them, from
-  the topmost surface that covers the panel up, goes to SurfaceFlinger as it is: each surface on a layer of its own,
-  up to `MAX_SHOWN`, all in one transaction, so they change on the same refresh, and SurfaceFlinger or the display
+- A guest with a GPU may send `linux-dmabuf` buffers, linear ones. What can be seen of a window made of them goes to
+  SurfaceFlinger as it is, from the topmost surface that covers the space windows are told to fill (above Zygone's
+  keyboard while it is up) up: each surface on a layer of its own, up to `MAX_SHOWN`, all in one transaction, so
+  they change on the same refresh, and SurfaceFlinger or the display
   blends them (`direct.c`, and `layer.c` for how). That is how a nested KWin 6.7 and later draws: a client's buffer on
   an underlay or overlay subsurface, and its own picture, with a hole where the underlay shows, above or below it. The
   bottom layer is shown as opaque: our window under it is black, and premultiplied ARGB over black is its own colour.

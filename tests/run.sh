@@ -190,6 +190,15 @@ if [ -w /dev/udmabuf ]; then
     check "ARGB8888 dma-bufs on the window, as KWin 6.6+ draws them" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
     check "the server ends after those" ended
     check "they went without a copy too: nothing is under them" grep -q "without a copy 2[0-9]" "$T/log"
+    MENU=1 DIRECT=1 server
+    check "Zygone's keyboard up: a dma-buf window over an shm one" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H under
+    check "the server ends after them" ended
+    check "the top one went without a copy: it covers all above the keyboard" grep -q "without a copy [1-9]" "$T/log"
+    check "and the one under it was not sent" sh -c '! grep -q "surface 1 of 2 .* in shared memory" "$1"' _ "$T/log"
+    MENU=1 DIRECT=1 server
+    check "the same, the shm one reaching under the keyboard" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H under tall
+    check "the server ends after them" ended
+    check "it shows through the keyboard, so it is sent" grep -q "surface 1 of 2 .* in shared memory" "$T/log"
     DIRECT=1 server
     check "KWin 6.6+'s layout: ARGB8888 on a subsurface over a black pixel" env ARGB=1 DIRECT=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin
     check "the server ends after it" ended

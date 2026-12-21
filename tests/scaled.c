@@ -16,7 +16,9 @@
  * laptop's. With small it comes at a size of its own first, as a desktop on
  * wlroots does. With viewport [dmabuf] it is stretched and cropped by
  * wp_viewporter, as a nested KWin and Xwayland ask. With pixel it is one pixel
- * of one colour, stretched, with a see-through one on it. */
+ * of one colour, stretched, with a see-through one on it. With under Zygone's
+ * keyboard is up, and a dma-buf window covers an shm one above it; with under
+ * tall the shm one still reaches under the keyboard. */
 #include "../src/server/menu.h"
 #include "../src/server/osk.h"
 #include "../src/server/ring.h"
@@ -520,6 +522,27 @@ static uint32_t panel_at(const uint8_t *panel, int width, int x, int y) {
 }
 
 static int failed;
+/* Zygone's keyboard, opened from the menu's More with three taps. turn: the
+ * panel is on its side, and glass_w is its width then. */
+static void open_keyboard(struct wl_display *display, const char *touch,
+                          int width, int height, int turn, int glass_w) {
+  const double u = menu_u(width, height);
+  double bx, by, cx, cy;
+  menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+  menu_card_at(width, height, bx, by, &cx, &cy);
+  const double taps[][2] = {
+      {bx, by},
+      {cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u,
+       cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
+      {cx + (MENU_LIST_X + 100) * u,
+       cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u}};
+  for (int i = 0; i < 3; i++) {
+    const int x = (int)taps[i][0], y = (int)taps[i][1];
+    tap_at(touch, turn ? glass_w - 1 - y : x, turn ? x : y);
+    settle(display);
+  }
+}
+
 static void expect(const char *what, double got_x, double got_y, double x,
                    double y) {
   if (got_x == x && got_y == y)
@@ -546,6 +569,7 @@ int main(int argc, char **argv) {
              hidden = argc > 8 && !strcmp(argv[7], "hidden"),
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
+             under = argc > 7 && !strcmp(argv[7], "under"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              window = kwin && argc > 8 && !strcmp(argv[8], "window"),
@@ -599,6 +623,47 @@ int main(int argc, char **argv) {
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
 
+  if (under) {
+    /* Two windows while Zygone's keyboard is up, as a desktop with one drawn
+     * by the CPU under one drawn by a GPU. The top one fills the space it was
+     * told, above the keyboard, so nothing under it is seen, and its dma-buf
+     * goes to the panel without a copy. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    open_keyboard(display, argv[3], width, height, 0, width);
+    const double u = menu_u(width, height);
+    const int tall =
+        (int)lround(osk_grid(width / u, width > height).height * u);
+    for (int i = 0; i < 30 && told_height == height; i++)
+      settle(display);
+    expect("the window above the keyboard", told_width, told_height, width,
+           height - tall);
+    /* tall: it keeps its height, and what reaches under the keyboard shows
+     * through it, so it has to be sent too. */
+    if (!(argc > 8 && !strcmp(argv[8], "tall"))) {
+      wl_surface_attach(surface,
+                        buffer(width, height - tall, 0xff102030, false), 0, 0);
+      wl_surface_damage(surface, 0, 0, width, height - tall);
+      wl_surface_commit(surface);
+    }
+    struct wl_surface *top = wl_compositor_create_surface(compositor);
+    struct xdg_surface *top_xdg = xdg_wm_base_get_xdg_surface(base, top);
+    xdg_surface_add_listener(top_xdg, &surface_listener, NULL);
+    xdg_toplevel_add_listener(xdg_surface_get_toplevel(top_xdg),
+                              &toplevel_listener, NULL);
+    wl_surface_commit(top);
+    settle(display);
+    expect("the second window is told the same", told_width, told_height, width,
+           height - tall);
+    for (int i = 0; i < 10; i++) {
+      wl_surface_attach(top, buffer(width, height - tall, 0, true), 0, 0);
+      wl_surface_damage(top, 0, 0, width, height - tall);
+      wl_surface_commit(top);
+      settle(display);
+    }
+    return failed;
+  }
   if (kwin) {
     /* KWin 6.6+ (WaylandOutput::present, WaylandLayer::commit): the window is
      * a black single pixel stretched over it, and the picture, two dma-bufs it
@@ -876,21 +941,8 @@ int main(int argc, char **argv) {
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
     settle(display);
+    open_keyboard(display, argv[3], width, height, keys_turn, glass_w);
     const double u = menu_u(width, height);
-    double bx, by, cx, cy;
-    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
-    menu_card_at(width, height, bx, by, &cx, &cy);
-    const double taps[][2] = {
-        {bx, by},
-        {cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u,
-         cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
-        {cx + (MENU_LIST_X + 100) * u,
-         cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u}};
-    for (int i = 0; i < 3; i++) {
-      const int x = (int)taps[i][0], y = (int)taps[i][1];
-      tap_at(argv[3], keys_turn ? glass_w - 1 - y : x, keys_turn ? x : y);
-      settle(display);
-    }
     const struct osk_grid g = osk_grid(width / u, width > height);
     const int tall = (int)lround(g.height * u);
     for (int i = 0; i < 30 && told_height == height; i++)

@@ -222,13 +222,25 @@ bool direct_show(struct server *server) {
   }
   if (windows == 0)
     return false;
-  /* What can be seen: from the topmost surface that covers the panel and is
-   * opaque, or over black, up. Our window is black under all of it, and
-   * premultiplied ARGB over black is its own colour, so the bottom one's alpha
-   * changes nothing. */
+  /* What can be seen: from the topmost surface that covers the space windows
+   * are told to fill, above Zygone's keyboard while it is up, and is opaque,
+   * or over black, up. Our window is black under all of it, and premultiplied
+   * ARGB over black is its own colour, so the bottom one's alpha changes
+   * nothing. */
   const int black = black_below(placed, windows),
-            seen = first_seen(placed, windows, black,
-                              (struct rect){0, 0, panel->width, panel->height});
+            told = panel->height - osk_height(server);
+  int seen = first_seen(placed, windows, black,
+                        (struct rect){0, 0, panel->width, told});
+  /* The keyboard lets some of what is under it through: a surface below that
+   * reaches under the keyboard is seen, so then the whole panel decides. */
+  for (int i = black; i < seen - 1; i++)
+    if (placed[i].y +
+            to_panel(surface_height(placed[i].surface), placed[i].scale) >
+        told) {
+      seen = first_seen(placed, windows, black,
+                        (struct rect){0, 0, panel->width, panel->height});
+      break;
+    }
   int bottom = seen > 0 ? seen - 1 : 0;
   if (bottom < black)
     bottom = black; /* single black pixels: the window is black already */
