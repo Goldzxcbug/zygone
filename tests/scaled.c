@@ -106,9 +106,10 @@ static const struct xdg_surface_listener surface_listener = {configure};
 
 static void size(void *data, struct xdg_toplevel *toplevel, int width,
                  int height, struct wl_array *states) {
-  (void)data;
   (void)toplevel;
   (void)states;
+  if (data)
+    ++*(int *)data; /* this window's own count */
   told_times++;
   told_width = width;
   told_height = height;
@@ -650,18 +651,24 @@ int main(int argc, char **argv) {
     struct wl_surface *top = wl_compositor_create_surface(compositor);
     struct xdg_surface *top_xdg = xdg_wm_base_get_xdg_surface(base, top);
     xdg_surface_add_listener(top_xdg, &surface_listener, NULL);
+    static int top_told;
     xdg_toplevel_add_listener(xdg_surface_get_toplevel(top_xdg),
-                              &toplevel_listener, NULL);
+                              &toplevel_listener, &top_told);
     wl_surface_commit(top);
     settle(display);
     expect("the second window is told the same", told_width, told_height, width,
            height - tall);
+    /* It takes that size: nothing makes the server tell it again. The one
+     * under it hears it lose the keyboard's focus, which is its own. */
+    const int told_before = top_told;
     for (int i = 0; i < 10; i++) {
       wl_surface_attach(top, buffer(width, height - tall, 0, true), 0, 0);
       wl_surface_damage(top, 0, 0, width, height - tall);
       wl_surface_commit(top);
       settle(display);
     }
+    expect("the second window is not told its size again",
+           top_told - told_before, 0, 0, 0);
     return failed;
   }
   if (kwin) {

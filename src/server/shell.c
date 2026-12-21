@@ -460,7 +460,8 @@ void xdg_surface_committed(struct xdg_surface *xdg) {
   if (!was_mapped && xdg->mapped && !xdg->is_popup) {
     const struct panel *panel = xdg->server->panel;
     if (surface_width(xdg->surface) != panel->width / xdg->scale ||
-        surface_height(xdg->surface) != panel->height / xdg->scale)
+        surface_height(xdg->surface) !=
+            (panel->height - osk_height(xdg->server)) / xdg->scale)
       toplevel_configure(xdg);
   }
   if (was_mapped && !xdg->mapped)
