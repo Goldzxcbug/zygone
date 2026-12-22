@@ -31,6 +31,7 @@ frames() { # LEAST MOST: how many the panel got in all
 check "the GPU's clock is held up and given back as it was" "$BIN/floor"
 check "one guest owns the screen: its namespace, not another's, and Zygone's own anywhere" "$BIN/owner"
 check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
+check "Clawd's show, whole, on panels of every shape" "$BIN/show"
 check "Android's crash recovery: a mitigation in the last hour stops a takeover, read as Android writes it" \
     sh -c 'javac -source 8 -target 8 -Xlint:-options -d "$1" java/zygone/Watchdog.java tests/WatchdogTest.java && java -cp "$1" WatchdogTest "$1"' - "$T"
 
@@ -39,7 +40,7 @@ check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
 check "the server ends after the last window" ended
 
-# Turned, he is wider than tall, and each hop lifts him toward the top.
+# Turned, the panel is wider than tall, and the height decides his size.
 TURN=90 server
 check "Clawd on a panel turned 90" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "the server ends after him" ended

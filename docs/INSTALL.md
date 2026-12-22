@@ -32,11 +32,11 @@ root shell and type it whole. Check the phone, then show Clawd, Zygone's own tes
 
 ```
 /data/local/zygone/bin/zygone check   # can this phone do it? changes nothing
-/data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 15 seconds
+/data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 30 seconds
 ```
 
-With no ✗ under MUST HAVE in `check`, go on ([check](USAGE.md#check) explains each line). If Clawd walks
-on the screen, the phone's side works. Volume Down ends him sooner.
+With no ✗ under MUST HAVE in `check`, go on ([check](USAGE.md#check) explains each line). If Clawd runs in
+and dances, the phone's side works. Volume Down ends him sooner.
 
 **By hand,** with a root solution other than KernelSU, Magisk or APatch: unzip the zip. `bin/zygone` is the
 64-bit program and `bin/zygone-armhf` the 32-bit one. Put the one you need where the module would, and start

@@ -3,8 +3,8 @@
 #ifndef ZG_CLAWD_H
 #define ZG_CLAWD_H
 
-/* Clawd walks, hops and blinks as an ordinary Wayland client of the screen at
- * socket (an absolute path). Returns a process exit code.
+/* Clawd runs in and dances (show.h) as an ordinary Wayland client of the screen
+ * at socket (an absolute path). Returns a process exit code.
  *
  * With status, the splash's line ("Starting Debian 13"), the splash (splash.h)
  * is shown in his place, its bar draining over seconds, and it goes when

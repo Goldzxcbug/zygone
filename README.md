@@ -33,7 +33,7 @@ brings Android back, and `/data/local/zygone/bin/zygone show` brings the desktop
 
    ```
    /data/local/zygone/bin/zygone check   # can this phone do it? changes nothing
-   /data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 15 seconds
+   /data/local/zygone/bin/zygone clawd   # shows Clawd, the test program, for 30 seconds
    ```
 
 3. Give the container the screen with a bind mount, and set up its desktop's units, once each, on
@@ -90,6 +90,8 @@ design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
   [SIL Open Font License](src/clawd/OFL-Cantarell.txt).
 - The Android robot is reproduced or modified from work created and shared by Google and used according to
   terms described in the Creative Commons 3.0 Attribution License. Its head is the menu's way back to Android.
+- Clawd, the test program's crab, is the mascot of [Claude Code](https://claude.com/claude-code) and belongs to
+  Anthropic, which neither made nor endorses Zygone. His poses here come from his own animations.
 
 ## License
 

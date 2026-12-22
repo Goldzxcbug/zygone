@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "clawd.h"
 
+#include "show.h"
 #include "splash.h"
 
 #include <stdbool.h>
@@ -14,21 +15,6 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xdg-shell-client-protocol.h>
-
-#define COLS 17
-#define ROWS 5
-
-/* '#' body, 'o' eye, '.' background. A cell is a terminal half-block: 5 wide,
- * 12 tall. */
-static const char *const body[ROWS] = {
-    "..#############..", "..##o#######o##..", "#################",
-    "..#############..", "..#.#.......#.#..",
-};
-static const char *const legs_mid_step = "...#.#.....#.#...";
-
-#define BACKGROUND 0x1e1e1eu
-#define BODY 0xd77757u
-#define EYE 0x000000u
 
 struct clawd {
   struct wl_compositor *compositor;
@@ -53,45 +39,6 @@ static long long now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
-}
-
-static void draw(const struct clawd *c, uint32_t *pixels, long long ms) {
-  const int width = c->width, height = c->height;
-  /* From the width, or the height when that is less, as on a panel turned on
-   * its side: he is centred, and a hop lifts him a row, so ROWS rows and a row
-   * on each side must fit. */
-  const int by_height = height * 5 / (12 * (ROWS + 2));
-  const int cell_w = width / 27 < by_height ? width / 27 : by_height,
-            cell_h = cell_w * 12 / 5;
-  const int range = width > COLS * cell_w ? width - COLS * cell_w : 0;
-
-  /* walk: there and back in 8 s; hop: 0.5 s each, one leg swap per hop; blink:
-   * 150 ms every 3 s */
-  const int walk = (int)(ms % 8000);
-  const int left = range * (walk < 4000 ? walk : 8000 - walk) / 4000;
-  const int hop = (int)(ms % 500);
-  const int top = (height - ROWS * cell_h) / 2 -
-                  cell_h * 4 * hop * (500 - hop) / (500 * 500);
-  const bool blink = ms % 3000 < 150;
-
-  for (int y = 0; y < height; y++) {
-    uint32_t *line = pixels + (size_t)y * (size_t)width;
-    const int row = y < top || cell_h == 0 ? ROWS : (y - top) / cell_h;
-    if (row < ROWS && y > 0 && y > top && (y - top) % cell_h != 0) {
-      memcpy(line, line - width,
-             (size_t)width * 4); /* every line of a cell is the same */
-      continue;
-    }
-    for (int x = 0; x < width; x++)
-      line[x] = BACKGROUND;
-    if (row >= ROWS)
-      continue;
-    const char *cells =
-        row == ROWS - 1 && ms / 500 % 2 ? legs_mid_step : body[row];
-    for (int x = 0; x < COLS * cell_w; x++)
-      if (cells[x / cell_w] != '.')
-        line[left + x] = cells[x / cell_w] == 'o' && !blink ? EYE : BODY;
-  }
 }
 
 static void buffer_release(void *data, struct wl_buffer *buffer) {
@@ -181,7 +128,7 @@ static void put_frame(struct clawd *c) {
     wl_surface_damage_buffer(c->surface, 0, y, c->width, lines);
     c->frames++;
   } else if (free_buffer) {
-    draw(c, free_buffer->pixels, now_ms() - c->start_ms);
+    show_draw(free_buffer->pixels, c->width, c->height, now_ms() - c->start_ms);
     free_buffer->busy = true;
     wl_surface_attach(c->surface, free_buffer->buffer, 0, 0);
     wl_surface_damage_buffer(c->surface, 0, 0, INT32_MAX, INT32_MAX);

@@ -197,7 +197,7 @@ android: $(OUT)/zygone.jar $(OUT)/android64/libzygone.so $(OUT)/android32/libzyg
 # The zygone program, with the phone's side packed into it
 
 ZYGONE_SRCS := src/main.c src/cli/check.c src/cli/options.c src/core/proc.c src/core/payload.c src/target/container.c \
-	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/session/owner.c src/clawd/clawd.c src/clawd/splash.c
+	src/android/screen.c src/android/takeover.c src/android/floor.c src/input/input.c src/session/session.c src/session/owner.c src/clawd/clawd.c src/clawd/show.c src/clawd/splash.c
 
 # A change of flags is not tracked, so a stamp that is written only when the commit changes makes
 # main.o, the one that prints GIT_REV, build again
@@ -234,7 +234,7 @@ module: zygone armhf
 
 $(OUT)/host/fake-panel: $(call our,host,$(SERVER_SRCS) tests/fake_panel.c) $(call ext,host,$(SERVER_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
-$(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c src/clawd/splash.c tests/clawd_main.c) $(call ext,host,$(CLIENT_LIB))
+$(OUT)/host/clawd: $(call our,host,src/clawd/clawd.c src/clawd/show.c src/clawd/splash.c tests/clawd_main.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
 $(OUT)/host/hostile: $(call our,host,tests/hostile.c) $(call ext,host,$(CLIENT_LIB))
@@ -252,11 +252,14 @@ $(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
 $(OUT)/host/glyphs: $(call our,host,src/clawd/splash.c tests/glyphs.c)
 	$(CC_host) $(CFLAGS) $^ -lm -o $@
 
+$(OUT)/host/show: $(call our,host,src/clawd/show.c tests/show.c)
+	$(CC_host) $(CFLAGS) $^ -o $@
+
 $(OUT)/host/owner: $(call our,host,src/session/owner.c tests/owner.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs owner)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs show owner)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))
@@ -279,7 +282,7 @@ bump:
 	@echo "[+] Version $(VERSION) -> $(NEW). Commit zygone.h, then tag v$(NEW) to release."
 
 format:
-	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -vE 'wayland_config|cantarell')
+	clang-format -i $(shell find src tests -name '*.c' -o -name '*.h' | grep -vE 'wayland_config|cantarell|poses')
 
 clean:
 	rm -rf $(OUT)

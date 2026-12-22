@@ -17,7 +17,7 @@ Commands:
   takeover                  Stop Android's UI and show the desktop. -n NAME:
                             that container starts, or restarts, with the folder
                             bound in
-  clawd [SECONDS]           Show Clawd, the test program, 15 seconds at first
+  clawd [SECONDS]           Show Clawd, the test program, 30 seconds at first
   show                      Show the desktop again after Back to Android
   stop                      End the daemon, and a takeover with it
   status                    Say whether the daemon runs, and where its log is
@@ -115,7 +115,7 @@ in the container's settings), stopping it first if it runs. The rest is on [Take
 
 ## clawd
 
-`/data/local/zygone/bin/zygone clawd 60` shows him for 60 seconds, 15 without a number. Clawd is an ordinary
+`/data/local/zygone/bin/zygone clawd 60` shows him for 60 seconds, 30 without a number. Clawd is an ordinary
 Wayland program that tests the whole path without a desktop. He connects to the daemon's socket, starting the
 daemon first if none runs, and `clawd` ends with him. While a container's desktop is shown he is refused.
 

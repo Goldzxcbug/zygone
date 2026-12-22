@@ -36,7 +36,7 @@ static void usage(FILE *to) {
       "                            that container starts, or restarts, with "
       "the folder\n"
       "                            bound in\n"
-      "  clawd [SECONDS]           Show Clawd, the test program, 15 seconds "
+      "  clawd [SECONDS]           Show Clawd, the test program, 30 seconds "
       "at first\n"
       "  show                      Show the desktop again after Back to "
       "Android\n"
@@ -200,6 +200,6 @@ int main(int argc, char **argv) {
   if (!check_ready(true))
     return 1;
   if (clawd)
-    return session_clawd(extra ? atoi(extra) : 15);
+    return session_clawd(extra ? atoi(extra) : 30);
   return session_takeover(container);
 }
