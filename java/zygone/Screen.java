@@ -157,16 +157,20 @@ public final class Screen {
     /**
      * Called by serve() while the guest's desktop has the volume keys: Android's media volume on the speaker is
      * held at its top step, so the desktop's own volume is the only one, and its 100% is the phone's. 0 puts back
-     * what was there. Through AudioSystem, which works without system_server and saves nothing: AudioService
-     * puts its own level back at the next change if this process dies. Headphones are left alone, as Android's
-     * hearing limit is in AudioService.
+     * what was there. Through AudioSystem, which works without system_server and saves nothing. That writes only
+     * audioserver's copy: AudioService never hears of it, and Android's media starts at whatever audioserver
+     * holds until a volume key, so only pin(0) brings it back. Headphones are left alone, as Android's hearing
+     * limit is in AudioService.
      */
     private static void pin(int on) {
         try {
             Class<?> audio = Class.forName("android.media.AudioSystem");
             java.lang.reflect.Method get = audio.getMethod("getStreamVolumeIndex", int.class, int.class);
             if (on != 0 && pinnedFrom < 0) {
-                pinnedFrom = (Integer) get.invoke(null, STREAM_MUSIC, SPEAKER);
+                // audioserver's own copy may be a pin a killed visit left behind, which would then stay for good
+                pinnedFrom = backlight < 0 ? androidsLevel() : -1;
+                if (pinnedFrom < 0)
+                    pinnedFrom = (Integer) get.invoke(null, STREAM_MUSIC, SPEAKER);
                 int step = pinnedFrom;
                 while (step < 100 && setSpeaker(audio, step + 1) == 0)
                     step++; // audioserver refuses a step past the top
@@ -178,6 +182,33 @@ public final class Screen {
             }
         } catch (ReflectiveOperationException e) {
             System.err.println("Android's media volume is left as it is: " + e); // two volumes then, as before
+        }
+    }
+
+    /**
+     * Android's own media level on the speaker, as AudioService keeps it, or -1. AudioService saves it as this
+     * setting for the current user and reads it back at boot (persistVolume, VolumeStreamState.readSettings).
+     * Through the settings command: AMS hands no content provider to this process, which it never started.
+     * Only with Android's UI up: the setting lives in system_server.
+     */
+    private static int androidsLevel() {
+        Process settings = null;
+        try {
+            settings = new ProcessBuilder("/system/bin/settings", "get", "system", "volume_music_speaker")
+                    .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            // The server waits meanwhile, and a busy system_server must not freeze the guest.
+            if (!settings.waitFor(2, java.util.concurrent.TimeUnit.SECONDS))
+                throw new java.io.IOException("no answer in 2 seconds");
+            try (java.io.BufferedReader in = new java.io.BufferedReader(
+                         new java.io.InputStreamReader(settings.getInputStream()))) {
+                return Integer.parseInt(String.valueOf(in.readLine()).trim()); // "null" when it was never set
+            }
+        } catch (java.io.IOException | InterruptedException | NumberFormatException e) {
+            System.err.println("Android's media volume on the speaker is not known, audioserver's is taken: " + e);
+            return -1;
+        } finally {
+            if (settings != null)
+                settings.destroy();
         }
     }
 

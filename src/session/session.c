@@ -705,8 +705,11 @@ static enum end visit(struct daemon *d, int first) {
     usleep(500000);
   }
   input_close(&input);
-  end_child(pid);
+  /* Its own way out, on the closed socket, puts Android's media volume back:
+   * SIGTERM would kill it with the speaker still at the top. */
   close(pair[0]);
+  if (!wait_child(pid, 20))
+    end_child(pid);
   if (ours && !booted)
     give_back();
   return end;

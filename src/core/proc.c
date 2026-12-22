@@ -77,13 +77,19 @@ int run(char *out, size_t size, const char *const argv[]) {
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-void end_child(pid_t pid) {
-  kill(pid, SIGTERM);
-  for (int i = 0; i < 20; i++) {
+bool wait_child(pid_t pid, int tenths) {
+  for (int i = 0; i < tenths; i++) {
     if (waitpid(pid, NULL, WNOHANG) != 0)
-      return;
+      return true;
     usleep(100000);
   }
+  return false;
+}
+
+void end_child(pid_t pid) {
+  kill(pid, SIGTERM);
+  if (wait_child(pid, 20))
+    return;
   kill(pid, SIGKILL);
   waitpid(pid, NULL, 0);
 }

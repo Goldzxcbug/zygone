@@ -134,8 +134,13 @@ While the guest is shown its desktop owns the volume. The volume keys reach it a
 `KEY_VOLUMEDOWN` taps on its `wl_keyboard`, which the seat offers even with no keyboard plugged in, and
 `CONTROL_PIN` has the screen process set Android's media volume on the speaker to its top step through
 `AudioSystem`, and put back what was there on hide and at the end. So the desktop's 100 % is the phone's,
-and nothing goes past what Android allows. Without a takeover the keys are taken from Android:
-`input_take_keys()` grabs each button device with a volume key, and what else that device carries (on most
+and nothing goes past what Android allows. `AudioSystem` writes only audioserver's copy, which Android's media
+starts at, and `AudioService` never hears of it. So with Android's UI up the level put back is `AudioService`'s
+own, its `volume_music_speaker` setting: audioserver's copy may still be a pin that a killed screen process
+left. In a takeover audioserver's copy is all there is, and the restart of `system_server` pushes its levels
+anyway. For the same reason a visit ends by closing the control socket, so that `serve()` returns and puts the
+level back, and the screen process gets SIGTERM only if it has not ended 2 seconds later. Without a takeover
+the keys are taken from Android: `input_take_keys()` grabs each button device with a volume key, and what else that device carries (on most
 phones the power key shares a chip with Volume Down) goes on to Android through a `/dev/uinput` copy with the
 same name and ids, so the same key layout. The copy's `phys` is `zygone`, and `input_open()` skips it. No
 uinput: the keys stay Android's, and there are two volumes as before. Headphones are not pinned, since

@@ -39,6 +39,8 @@ void close_from(int first);
 void leave_app_groups(void);
 
 void end_child(pid_t pid); /* asks, and after 2 seconds no longer does */
+/* Waits up to tenths of a second for it to end by itself. */
+bool wait_child(pid_t pid, int tenths);
 /* In a child: becomes the system user, with only the first fds open, and runs a
  * class of our jar. SurfaceFlinger and servicemanager accept that user without
  * asking system_server, which may be gone. Does not return. */

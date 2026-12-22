@@ -82,7 +82,8 @@ in the guest tells which runs.
 
 While the desktop is shown, its own volume is the only one. Android's media volume on the speaker is held at
 its top, so the desktop's 100 % is as loud as Android goes and never louder, and the volume keys change the
-desktop's volume, which it shows. When Android's screen comes back, its media volume is what it was.
+desktop's volume, which it shows. When Android's screen comes back, its media volume is what it was. Only a
+crash of Zygone's screen process leaves it at the top, until a volume key press or the end of the next visit.
 
 - Headphones keep Android's volume as well as the desktop's, since Android's hearing limit for them is in
   the part of Android that Zygone leaves alone.
