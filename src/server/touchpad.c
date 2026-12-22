@@ -119,8 +119,8 @@ static const struct step {
                          [SLIDES] = {TAP_DRAG, 0, NOTHING},
                          [TIME] = {TAP_DRAG, 0, NOTHING}},
     [TAP_DRAG] = {[LANDS] = {TAP_DRAG_TWO, 0, NOTHING},
-                  [LIFTS] = {TAP_IDLE, 0, LET_GO}}, /* but see tap_event() */
-    [TAP_DRAG_TWO] = {[LANDS] = {TAP_DEAD, 0, LET_GO},
+                  [LIFTS] = {TAP_IDLE, 0, LET_GO}},    /* but see tap_event() */
+    [TAP_DRAG_TWO] = {[LANDS] = {TAP_DEAD, 0, LET_GO}, /* a third finger */
                       [LIFTS] = {TAP_DRAG, 0, NOTHING}},
     [TAP_DRAG_PAUSED] = {[LANDS] = {TAP_DRAG_AGAIN, TAP_MS, NOTHING},
                          [TIME] = {TAP_IDLE, 0, LET_GO}},
