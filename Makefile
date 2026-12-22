@@ -238,6 +238,35 @@ module: zygone armhf
 	sed -i 's/^version=.*/version=v$(VERSION)/; s/^versionCode=.*/versionCode=$(VERSION_CODE)/' $(OUT)/module/module.prop
 	rm -f $(OUT)/$(MODULE) && cd $(OUT)/module && zip -qr9 ../$(MODULE) .
 
+# The companion app: its icon and its Quick Settings tile run `zygone show`. An update installs only over
+# an app of the same key, so a release needs KEYSTORE_PASSWORD, and KEY_PASSWORD when the key has its own, for
+# droidspaces.keystore here or the file KEYSTORE names. Without a password the key is one made here.
+
+APP := $(OUT)/zygone-app-v$(VERSION)-$(shell git rev-parse --short HEAD).apk
+ifndef KEYSTORE
+KEYSTORE := $(if $(KEYSTORE_PASSWORD),droidspaces.keystore,$(OUT)/throwaway.keystore)
+endif
+$(OUT)/throwaway.keystore: export KEYSTORE_PASSWORD ?= throwaway
+$(OUT)/throwaway.keystore:
+	@mkdir -p $(OUT)
+	keytool -genkeypair -keystore $@ -storepass:env KEYSTORE_PASSWORD -alias zygone -dname CN=throwaway -keyalg RSA -keysize 2048 -validity 10000
+
+.PHONY: app
+app: export KEYSTORE_PASSWORD ?= throwaway
+app: $(KEYSTORE)
+	rm -rf $(OUT)/app && mkdir -p $(OUT)/app/classes
+	$(BUILD_TOOLS)/aapt2 compile --dir app/res -o $(OUT)/app/res.zip
+	$(BUILD_TOOLS)/aapt2 link -I $(ANDROID_JAR) --manifest app/AndroidManifest.xml --java $(OUT)/app/gen \
+		--min-sdk-version 29 --target-sdk-version 36 --version-code $(VERSION_CODE) --version-name $(VERSION) \
+		-o $(OUT)/app/app.zip $(OUT)/app/res.zip
+	javac -source 8 -target 8 -Xlint:all,-options -Werror -cp $(ANDROID_JAR) -d $(OUT)/app/classes \
+		$(wildcard app/java/com/zygone/app/*.java) $(OUT)/app/gen/com/zygone/app/R.java
+	$(BUILD_TOOLS)/d8 --release --min-api 29 --lib $(ANDROID_JAR) --output $(OUT)/app $(OUT)/app/classes/com/zygone/app/*.class
+	cd $(OUT)/app && zip -q app.zip classes.dex
+	$(BUILD_TOOLS)/zipalign -f 4 $(OUT)/app/app.zip $(OUT)/app/aligned.apk
+	rm -f $(OUT)/zygone-app-*.apk
+	$(BUILD_TOOLS)/apksigner sign --ks $(KEYSTORE) --ks-pass env:KEYSTORE_PASSWORD $(if $(KEY_PASSWORD),--key-pass env:KEY_PASSWORD) --v4-signing-enabled false --out $(APP) $(OUT)/app/aligned.apk
+
 # Tests, on this machine
 
 $(OUT)/host/fake-panel: $(call our,host,$(SERVER_SRCS) tests/fake_panel.c) $(call ext,host,$(SERVER_LIB))

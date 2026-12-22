@@ -99,10 +99,10 @@ it on the panel**.
 Droidspaces ships the binary and shows a button. What KWin 6.5 and newer ask of a host before they start.
 The screen turning by itself, from the phone's sensors.
 
-- **Back to the guest in one tap.** Without a takeover, Back to Android hides the guest and `zygone show` brings
-  it back (done, 19 December). From Android itself that wants a button or a Quick Settings tile in the
-  Droidspaces app that runs `zygone show`. Not a volume-key gesture: Android owns the keys while the guest is hidden,
-  and Volume Up with Down is Samsung's accessibility shortcut.
+- **Back to the guest in one tap.** Without a takeover, Back to Android hides the guest and `zygone show` brings it
+  back (done, 19 December). From Android itself a small app does it, with its icon and a Quick Settings tile (done,
+  22 December). It is Zygone's own and not Droidspaces', as a chroot has no Droidspaces. Not a volume-key gesture:
+  Android owns the keys while the guest is hidden, and Volume Up with Down is Samsung's accessibility shortcut.
 - **Both at once:** the guest on another Android display (DeX, an external monitor) while Android keeps the
   phone's own panel.
 - **A desktop's own brightness slider** is the guest's business: on the A16 KDE showed one that moved nothing, to

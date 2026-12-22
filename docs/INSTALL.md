@@ -76,16 +76,30 @@ first.
 2. **Start the container** in Droidspaces, or restart it. The phone's screen switches to the desktop, and
    touches go to it. From now on this happens whenever the container starts, at boot too.
 3. **Back to Android:** tap the bar on the screen's right edge, then More, then Return, or hold Volume Down
-   for 5 seconds. The desktop waits, and `/data/local/zygone/bin/zygone show` brings it back. Logging out of
-   the desktop gives Android back too, and the desktop stays down until the container starts again.
+   for 5 seconds. The desktop waits, and [the app](#the-app) or `/data/local/zygone/bin/zygone show` brings it
+   back. Logging out of the desktop gives Android back too, and the desktop stays down until the container starts
+   again.
 
 Android runs on underneath, apps and notifications included. One container's desktop is shown at a time. To
 give the phone to Linux alone, read [Takeover](TAKEOVER.md).
 
+## The app
+
+After Back to Android, the desktop is one tap away with Zygone's app. It has no screen of its own: its icon and
+its Quick Settings tile both bring the desktop back.
+
+1. Install `zygone-app-vVERSION-COMMIT.apk` from the [releases page](https://github.com/ravindu644/zygone/releases).
+   It needs the module.
+2. Allow it root: in KernelSU, turn on Superuser for Zygone in the manager.
+3. Open the Quick Settings, edit them, and drag the **Linux** tile in.
+
+On a locked phone the tile asks for the unlock first. When no desktop comes, a message says why: see
+[Troubleshooting](TROUBLESHOOTING.md#messages-from-the-app).
+
 ## Uninstall
 
-Remove the module and reboot. Its uninstall script ends the daemon and removes `/data/local/zygone`. Installed
-by hand:
+Uninstall the app like any other. Remove the module and reboot. Its uninstall script ends the daemon and removes
+`/data/local/zygone`. Installed by hand:
 
 ```
 /data/local/zygone/bin/zygone stop

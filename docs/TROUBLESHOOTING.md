@@ -61,6 +61,20 @@ container's network mode to host. See [what the container needs](TAKEOVER.md#wha
 **`the container 'NAME' did not start`.** Droidspaces did not start it within 40 seconds, and Android comes
 back. Start the container by hand with Android's UI on and read what Droidspaces says.
 
+## Messages from the app
+
+**`Allow Zygone in your root manager, then try again`** The app has no root. In KernelSU, turn on Superuser for
+Zygone in the manager.
+
+**`Install the Zygone module, then reboot`** There is no `/data/local/zygone/bin/zygone`: see
+[Install](INSTALL.md#install).
+
+**`Zygone's daemon isn't running. Enable its module, then reboot.`** The module starts the daemon at boot. If it is
+enabled and the phone was restarted, its description says what went wrong: see [The module](#the-module).
+
+**`No desktop is waiting`** The daemon runs, and no desktop is connected, or it has no window yet. Start the container
+or its desktop's service.
+
 ## The screen
 
 **The desktop does not come up when the container starts.** `/run/zygone` in it is empty or missing: give it
@@ -72,8 +86,8 @@ Another guest's desktop has the screen, and one is shown at a time. The phone an
 guest, so Clawd is refused while a container's desktop is shown, and the other way round. Log out of the shown
 desktop, then restart the refused one.
 
-**The desktop is gone after Back to Android.** Without a takeover it only waits:
-`/data/local/zygone/bin/zygone show`.
+**The desktop is gone after Back to Android.** Without a takeover it only waits: tap [the app](INSTALL.md#the-app)
+or its tile, or run `/data/local/zygone/bin/zygone show`.
 
 **The desktop does not come back right after a takeover ended on Volume Down.** Nobody can connect for 5
 seconds after that. Restart its service then, as root in the container: `systemctl restart zygone-plasma`, or

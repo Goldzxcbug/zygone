@@ -20,6 +20,7 @@ we are, [docs/DEVICES.md](docs/DEVICES.md) for what ran on which phone.
 ```
 make               # output/zygone, the one file for the phone
 make armhf         # output/zygone-armhf, the same for a 32-bit ARM kernel
+make app           # output/zygone-app-*.apk, the companion app in app/: a tile and an icon that run `zygone show`
 make check         # builds for this machine, runs the server on a fake panel against stock clients
 make check-asan    # the same with ASan and UBSan
 make format        # clang-format over src/ and tests/
@@ -37,7 +38,6 @@ WAYLAND_DISPLAY=/tmp/w any-wayland-program
 ```
 
 `/tmp/image` is then the last frame, and `tests/image.py` reads it. Debug there, not on a phone.
-
 A new `.c` file goes into its list in the `Makefile`. There is no wildcard.
 
 ## Five builds in one

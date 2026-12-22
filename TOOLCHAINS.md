@@ -9,8 +9,8 @@ What Zygone was built and tested with. The laptop's versions were read on 17 Dec
 | aarch64 musl GCC | 9.4.0, `MUSL_CC` to change it | 14.2.0 with musl 1.2.5 | `zygone` |
 | armhf musl GCC | 9.4.0, `MUSL_CC32` to change it | 14.2.0 with musl 1.2.5 | `zygone-armhf` |
 | Android NDK | 27.2.12479018, `NDK` to change it | the same | `libzygone.so` |
-| Android build-tools, platform | 36.0.0, android-36 | the same | the jar |
-| JDK | 17.0.19 | 21.0.13 | the jar |
+| Android build-tools, platform | 36.0.0, android-36 | the same | the jar and the app |
+| JDK | 17.0.19 | 21.0.13 | the jar and the app |
 | wayland-scanner | 1.26.0 | 1.23.1 | protocol code |
 | autoconf, automake, libtool | 2.72, 1.18.1, 2.5.4 | 2.72, 1.17, 2.5.4 | libffi's configure |
 | Xwayland | 24.1.15 | 24.1.6 | one of the tests, skipped without it |
@@ -41,6 +41,14 @@ tag the commit `vx.y.z` and push the tag: `.github/workflows/ci.yml` builds it a
 the module zip of both programs and its `SHA256SUMS`. `zygone help` names the commit, and its "Built on" is
 the commit's time in UTC, so two builds of one commit print the same help. A tag that does not match `ZG_VERSION`
 fails there.
+
+## The app's key
+
+Droidspaces' key signs this app too. With `KEYSTORE_PASSWORD` set, `make app` uses `droidspaces.keystore` in the
+repository's root, which git ignores, or the file `KEYSTORE` names. `KEY_PASSWORD` is for a key with a password of
+its own. Without a password it makes a throwaway key in `output/`, and such an app has to be uninstalled before the
+released one installs. CI takes the same from the secrets `RELEASE_KEYSTORE`, the file in base64,
+`KEYSTORE_PASSWORD` and `KEY_PASSWORD`, and publishes no release without the first two.
 
 ## Submodules
 

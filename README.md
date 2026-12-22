@@ -10,14 +10,15 @@
 Zygone turns a rooted Android phone's screen into a Wayland socket. Its daemon starts with the phone, a
 [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container gets the socket with a bind mount, and
 its desktop comes up on the phone's own screen, with touch, when the container starts. Volume Down held
-brings Android back, and `/data/local/zygone/bin/zygone show` brings the desktop back as it was.
+brings Android back, and a [Quick Settings tile](docs/INSTALL.md#the-app) brings the desktop back as it was.
 
 - **Any desktop, unpatched, on the phone's GPU.** Plasma, Plasma Mobile, GNOME, and XFCE through Xwayland
   booted so far, GPU accelerated on Adreno and Mali.
 - **Rotation and scale done for the desktop.** Zygone turns and scales the picture itself, from its menu on
   the screen's edge, so a desktop needs no rotation or odd scale of its own.
-- **One file, no app.** The picture goes to the screen through Android's own display service, so Zygone has
-  no display driver code and installs no app.
+- **One file, no app needed.** The picture goes to the screen through Android's own display service, so Zygone has
+  no display driver code. A [17 KB app](docs/INSTALL.md#the-app) is there for one thing: a Quick Settings tile that
+  brings the desktop back.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a touchpad, a USB mouse or keyboard can be
   plugged in, and sound comes out of the phone, with the volume keys on the desktop's own volume.
 - **The phone as a Linux computer.** In a takeover Android stops and the container boots in its place. With
@@ -85,6 +86,8 @@ design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
   the MIT license.
 - [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf
   and presentation-time protocols, under the MIT license.
+- [Wayland's logo](https://commons.wikimedia.org/wiki/File:Wayland_Logo.svg) by Kristian Høgsberg, whose brushed W the
+  app's Z is drawn after.
 - [libffi](https://github.com/libffi/libffi), which libwayland needs, under the MIT license.
 - [libinput](https://gitlab.freedesktop.org/libinput/libinput), whose touchpad gestures are the ones of touchpad mode:
   their states, times and distances were ported from it, under the MIT license.

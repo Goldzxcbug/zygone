@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <color name="ground">#0c0c0c</color>
+
+    <string name="app">Zygone</string>
+    <string name="tile">Linux</string>
+    <string name="tile_action">Show desktop</string>
+
+    <!-- Android 12 and newer cut a toast after two lines. -->
+    <string name="no_root">Allow Zygone in your root manager, then try again</string>
+    <string name="no_module">Install the Zygone module, then reboot</string>
+    <string name="no_daemon">Zygone\'s daemon isn\'t running. Enable its module, then reboot.</string>
+    <string name="no_desktop">No desktop is waiting</string>
+</resources>

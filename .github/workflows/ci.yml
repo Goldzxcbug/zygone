@@ -2,9 +2,12 @@ name: Zygone CI
 
 # Every push and pull request builds zygone for both architectures from a fresh
 # clone, runs the tests with and without the sanitizers, checks the formatting,
-# and uploads the Magisk and KernelSU module, a zip of both programs, as an
-# artifact. A v* tag, or a manual run with tag_name, also publishes it as a
-# GitHub release.
+# and uploads the Magisk and KernelSU module, a zip of both programs, and the
+# companion app as artifacts. A v* tag, or a manual run with tag_name, also
+# publishes them as a GitHub release. The app is signed with the release key
+# when the secrets RELEASE_KEYSTORE (the file, in base64) and KEYSTORE_PASSWORD
+# are set, and with a throwaway key when they are not. KEY_PASSWORD is needed
+# only when the key has a password of its own.
 #
 # The build runs in Debian 13 after scripts/setup-debian.sh, the same script a
 # person runs there.
@@ -77,6 +80,22 @@ jobs:
     - name: Build both architectures, as a Magisk and KernelSU module
       run: make module
 
+    # A pull request never sees the key. A release signed with a throwaway one
+    # could never be updated, so a release without the key stops here.
+    - name: Build the companion app
+      env:
+        RELEASE_KEYSTORE: ${{ github.event_name != 'pull_request' && secrets.RELEASE_KEYSTORE || '' }}
+        RELEASE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEYSTORE_PASSWORD || '' }}
+        KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.KEY_PASSWORD || '' }}
+      run: |
+        if [ -n "$RELEASE_KEYSTORE" ] && [ -n "$RELEASE_PASSWORD" ]; then
+          echo "$RELEASE_KEYSTORE" | base64 -d > droidspaces.keystore
+          export KEYSTORE_PASSWORD="$RELEASE_PASSWORD"
+        elif [ -n "$TAG" ]; then
+          echo "A release needs the app's key: set the secrets RELEASE_KEYSTORE and KEYSTORE_PASSWORD"; exit 1
+        fi
+        make app
+
     - name: Test
       run: make check
 
@@ -86,11 +105,11 @@ jobs:
     - name: Check the formatting
       run: make format && git diff --exit-code
 
-    # The module zip and its checksum
+    # The module zip, the app, and their checksums
     - name: Stage artifacts
       run: |
         mkdir -p dist
-        mv output/zygone-v*-*.zip dist/
+        mv output/zygone-v*-*.zip output/zygone-app-v*-*.apk dist/
         (cd dist && sha256sum * > SHA256SUMS)
 
     - name: Upload artifacts
@@ -142,5 +161,6 @@ jobs:
         target_commitish: ${{ github.sha }}
         files: |
           dist/*.zip
+          dist/*.apk
           dist/SHA256SUMS
         body_path: dist/CHANGELOG.md
