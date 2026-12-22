@@ -18,12 +18,15 @@
  * wp_viewporter, as a nested KWin and Xwayland ask. With pixel it is one pixel
  * of one colour, stretched, with a see-through one on it. With under Zygone's
  * keyboard is up, and a dma-buf window covers an shm one above it; with under
- * tall the shm one still reaches under the keyboard. */
+ * tall the shm one still reaches under the keyboard. With sharp ZOOM [dmabuf
+ * [CONTROL]] WIDTH and HEIGHT are the glass's and so is IMAGE: a window that
+ * listens to wp_fractional_scale_v1 has to come out pixel for pixel. */
 #include "../src/server/menu.h"
 #include "../src/server/osk.h"
 #include "../src/server/ring.h"
 
 #include <fcntl.h>
+#include <fractional-scale-v1-client-protocol.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
 #include <linux/udmabuf.h>
@@ -55,6 +58,7 @@ static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_presentation *presentation;
 static struct wp_viewporter *viewporter;
+static struct wp_fractional_scale_manager_v1 *fractional;
 static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static int answers, shown_answers;
 static uint32_t told_refresh;
@@ -101,6 +105,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
     pixels = wl_registry_bind(registry, name,
                               &wp_single_pixel_buffer_manager_v1_interface, 1);
+  else if (!strcmp(interface, wp_fractional_scale_manager_v1_interface.name))
+    fractional = wl_registry_bind(registry, name,
+                                  &wp_fractional_scale_manager_v1_interface, 1);
   else if (!strcmp(interface, zwp_pointer_gestures_v1_interface.name))
     gestures =
         wl_registry_bind(registry, name, &zwp_pointer_gestures_v1_interface, 3);
@@ -140,6 +147,16 @@ static void closed(void *data, struct xdg_toplevel *toplevel) {
 }
 static const struct xdg_toplevel_listener toplevel_listener = {
     .configure = size, .close = closed};
+
+static int told_scale; /* in 120ths */
+static void preferred(void *data, struct wp_fractional_scale_v1 *of,
+                      uint32_t scale) {
+  (void)data;
+  (void)of;
+  told_scale = (int)scale;
+}
+static const struct wp_fractional_scale_v1_listener scale_listener = {
+    preferred};
 
 static void down(void *data, struct wl_touch *touch, uint32_t serial,
                  uint32_t time, struct wl_surface *surface, int id,
@@ -686,13 +703,14 @@ int main(int argc, char **argv) {
              volume = argc > 7 && !strcmp(argv[7], "volume"),
              keyboard = argc > 7 && !strcmp(argv[7], "keyboard"),
              under = argc > 7 && !strcmp(argv[7], "under"),
+             sharp = argc > 8 && !strcmp(argv[7], "sharp"),
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              window = kwin && argc > 8 && !strcmp(argv[8], "window"),
              gpu_memory = argc > 7 && !pad && !hwpad && !small && !late &&
                           !turned && !turning && !viewport && !pixel && !liar &&
                           !menu && !more && !ghost && !hidden && !volume &&
-                          !keyboard,
+                          !keyboard && !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -700,13 +718,15 @@ int main(int argc, char **argv) {
    * sees the glass turned, and ZOOM percent as large. */
   const int glass_w = width, glass_h = height,
             view_turn = turned ? atoi(argv[8]) : 0,
-            zoom = turned && argc > 9 ? atoi(argv[9]) : 100;
+            zoom = turned && argc > 9 ? atoi(argv[9])
+                   : sharp            ? atoi(argv[8])
+                                      : 100;
   const int keys_turn = keyboard && argc > 8 ? atoi(argv[8]) : 0;
   if (keys_turn) {
     width = glass_h;
     height = glass_w;
   }
-  if (turned) {
+  if (turned || sharp) {
     width = (view_turn % 180 ? glass_h : glass_w) * 100 / zoom;
     height = (view_turn % 180 ? glass_w : glass_h) * 100 / zoom;
   }
@@ -971,6 +991,148 @@ int main(int argc, char **argv) {
     wl_surface_commit(surface);
     settle(display);
     expect("and not again when it has that size", told_times - before, 0, 1, 0);
+    return failed;
+  }
+
+  if (sharp) {
+    if (!viewporter || !fractional) {
+      fprintf(stderr, "no wp_viewporter or no wp_fractional_scale_v1\n");
+      return 1;
+    }
+    struct wp_fractional_scale_v1 *scale =
+        wp_fractional_scale_manager_v1_get_fractional_scale(fractional,
+                                                            surface);
+    wp_fractional_scale_v1_add_listener(scale, &scale_listener, NULL);
+    settle(display);
+    expect("the scale told", told_scale, 0, (zoom > 100 ? zoom : 100) * 1.2, 0);
+    const bool gpu = argc > 9;
+    /* As the protocol says it: rounded, half away from zero. */
+    const int w = (width * told_scale + 60) / 120,
+              h = (height * told_scale + 60) / 120,
+              iw = (int)lround(width * zoom / 100.0),
+              ih = (int)lround(height * zoom / 100.0);
+    const uint8_t *image = panel_open(argv[2], iw, ih);
+    struct wp_viewport *view = wp_viewporter_get_viewport(viewporter, surface);
+    wp_viewport_set_destination(view, width, height);
+    /* Twice, in case the second one is drawn in another way. */
+    for (turn = 0; turn < 2; turn++) {
+      wl_surface_attach(surface, buffer(w, h, 0, gpu), 0, 0);
+      wl_surface_damage(surface, 0, 0, width, height);
+      wl_surface_commit(surface);
+      settle(display);
+      int wrong = 0;
+      for (int y = 0; y < ih; y++)
+        for (int x = 0; x < iw; x++)
+          wrong += panel_at(image, iw, x, y) !=
+                   pattern(x * (int64_t)w / iw, y * (int64_t)h / ih);
+      expect("wrong pixels on the glass", wrong, 0, 0, 0);
+    }
+    /* Copied, only what is damaged is drawn again, all of it. A pixel or two
+     * more may be: the panel's are larger than these. */
+    if (!gpu) {
+      const int x1 = w / 3 + 1, y1 = h / 4 + 1, x2 = x1 + 33, y2 = y1 + 47;
+      struct wl_buffer *old = buffer(w, h, 0xff102030, false);
+      wl_surface_attach(surface, old, 0, 0);
+      wl_surface_damage_buffer(surface, 0, 0, INT32_MAX, INT32_MAX);
+      wl_surface_commit(surface);
+      settle(display);
+      for (int i = 0; i < RING_SIZE; i++) { /* each of the panel's pictures */
+        wl_surface_attach(surface, old, 0, 0);
+        wl_surface_damage_buffer(surface, x1, y1, 1, 1);
+        wl_surface_commit(surface);
+        settle(display);
+      }
+      wl_surface_attach(surface, buffer(w, h, 0xff204060, false), 0, 0);
+      wl_surface_damage_buffer(surface, x1, y1, x2 - x1, y2 - y1);
+      wl_surface_commit(surface);
+      settle(display);
+      int stale = 0, more = 0;
+      for (int y = 0; y < ih; y++)
+        for (int x = 0; x < iw; x++) {
+          const int sx = (int)(x * (int64_t)w / iw),
+                    sy = (int)(y * (int64_t)h / ih);
+          const bool fresh = panel_at(image, iw, x, y) == 0xff204060u;
+          stale += !fresh && sx >= x1 && sx < x2 && sy >= y1 && sy < y2;
+          more += fresh &&
+                  (sx < x1 - 6 || sx >= x2 + 6 || sy < y1 - 6 || sy >= y2 + 6);
+        }
+      expect("damaged pixels left old, and others drawn", stale, more, 0, 0);
+    }
+    /* A small window at a place that is no whole pixel of the glass: its first
+     * column, where it is drawn and not only where it is counted. */
+    if (!gpu && zoom > 100) {
+      struct wl_surface *top = wl_compositor_create_surface(compositor);
+      struct wl_subsurface *sub =
+          wl_subcompositor_get_subsurface(subcompositor, top, surface);
+      wl_subsurface_set_desync(sub);
+      wl_subsurface_set_position(sub, 1, 1);
+      wl_surface_attach(top, buffer(100, 100, 0xff102030, false), 0, 0);
+      wl_surface_commit(top);
+      wl_surface_commit(surface);
+      settle(display);
+      struct wl_buffer *old = buffer(100, 100, 0xff102030, false);
+      for (int i = 0; i <= RING_SIZE; i++) { /* the last one is the new one */
+        wl_surface_attach(
+            top, i < RING_SIZE ? old : buffer(100, 100, 0xff204060, false), 0,
+            0);
+        wl_surface_damage(top, 0, 0, 1, i < RING_SIZE ? 1 : 100);
+        wl_surface_commit(top);
+        settle(display);
+      }
+      const int x1 = (int)lround(zoom / 100.0),
+                across = (int)lround(101 * zoom / 100.0) - x1;
+      int stale = 0;
+      for (int i = 0; i * 100 / across == 0; i++)
+        stale += panel_at(image, iw, x1 + i, 50 * zoom / 100) != 0xff204060u;
+      expect("columns of a small window left old", stale, 0, 0, 0);
+      wl_subsurface_destroy(sub);
+      wl_surface_destroy(top);
+    }
+    if (argc > 10) { /* the cursor, dense too, then the zoom goes: run.sh reads
+                      * the sizes from the server's log */
+      const struct input_event mouse[] = {
+          {.type = EV_REL, .code = REL_X, .value = 10},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      send_events(argv[4], mouse, sizeof(mouse));
+      settle(display);
+      struct wl_surface *cursor = wl_compositor_create_surface(compositor);
+      struct wp_viewport *small =
+          wp_viewporter_get_viewport(viewporter, cursor);
+      wl_pointer_set_cursor(wl_seat_get_pointer(seat), 0, cursor, 0, 0);
+      for (int size = 400; size; size = size == 400 ? 24 : 0) {
+        wp_viewport_set_destination(small, size, size);
+        wl_surface_attach(
+            cursor,
+            buffer(size * zoom / 100, size * zoom / 100, 0xff654321, false), 0,
+            0);
+        wl_surface_commit(cursor);
+        settle(display);
+      }
+      const int control = open(argv[10], O_WRONLY | O_CLOEXEC);
+      if (control < 0 || write(control, "scale 100\n", 10) != 10)
+        return 1;
+      close(control);
+      settle(display);
+      wp_viewport_set_destination(view, iw, ih);
+      wl_surface_attach(surface, buffer(iw, ih, 0, true), 0, 0);
+      wl_surface_commit(surface);
+      settle(display);
+      return failed;
+    }
+    /* One that does not listen fills the panel still, and is stretched. */
+    turn = 0;
+    wp_fractional_scale_v1_destroy(scale);
+    wp_viewport_destroy(view);
+    wl_surface_attach(surface, buffer(width, height, 0, gpu), 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_surface_commit(surface);
+    settle(display);
+    int wrong = 0;
+    for (int y = 0; y < ih; y++)
+      for (int x = 0; x < iw; x++)
+        wrong += panel_at(image, iw, x, y) !=
+                 pattern(x * width / iw, y * height / ih);
+    expect("wrong pixels, stretched by the panel", wrong, 0, 0, 0);
     return failed;
   }
 

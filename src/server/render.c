@@ -43,19 +43,23 @@ static void copy_row(const uint32_t *from, uint32_t *to, int count) {
     to[i] = to_rgba(from[i]) | 0xff000000u;
 }
 
-/* opaque: its alpha can be left out, as it is in XRGB8888 or over black. */
+/* opaque: its alpha can be left out, as it is in XRGB8888 or over black. clip
+ * is in the pixels drawn, density percent of the panel's. */
 static void draw_surface(const struct placed *placed, bool opaque,
-                         uint32_t *pixels, int stride, struct rect clip) {
+                         uint32_t *pixels, int stride, struct rect clip,
+                         int density) {
   const struct surface *surface = placed->surface;
   struct buffer *buffer = surface->current.buffer;
   /* Pixels of the buffer, for this many of the panel */
   const int64_t from_scale = surface->current.scale, to_scale = placed->scale;
-  const bool viewed = surface_viewed(surface);
-  const int width = to_panel(surface_width(surface), placed->scale),
-            height = to_panel(surface_height(surface), placed->scale);
-  const struct rect area = rect_intersect(
-      clip, (struct rect){placed->x, placed->y, placed->x + width,
-                          placed->y + height});
+  const struct rect at = {
+      panel_pixels(placed->x, density), panel_pixels(placed->y, density),
+      panel_pixels(placed->x + to_panel(surface_width(surface), placed->scale),
+                   density),
+      panel_pixels(placed->y + to_panel(surface_height(surface), placed->scale),
+                   density)};
+  const int width = at.x2 - at.x1, height = at.y2 - at.y1;
+  const struct rect area = rect_intersect(clip, at);
   if (rect_empty(area))
     return;
   /* With a viewport: the part of the buffer it names, stretched over the
@@ -69,6 +73,13 @@ static void draw_surface(const struct placed *placed, bool opaque,
                               : (int64_t)buffer->width * 256,
                 part_h = part ? view->height * from_scale
                               : (int64_t)buffer->height * 256;
+  /* One of the buffer's pixels for each one drawn. */
+  const bool viewed = surface_viewed(surface) || density != 100;
+  const bool same = viewed ? part_x % 256 == 0 && part_y % 256 == 0 &&
+                                 part_w == (int64_t)width * 256 &&
+                                 part_h == (int64_t)height * 256
+                           : from_scale == to_scale;
+  const int64_t first = viewed ? part_x / 256 : 0;
 
   const uint8_t *source;
   int source_stride;
@@ -95,23 +106,22 @@ static void draw_surface(const struct placed *placed, bool opaque,
     source_stride = 4;
   }
   for (int y = area.y1; y < area.y2; y++) {
-    const int64_t row = viewed
-                            ? (part_y + (y - placed->y) * part_h / height) / 256
-                            : (y - placed->y) * from_scale / to_scale;
+    const int64_t row = viewed ? (part_y + (y - at.y1) * part_h / height) / 256
+                               : (y - at.y1) * from_scale / to_scale;
     const uint32_t *from =
         (const uint32_t *)(source + (size_t)row * (size_t)source_stride);
     uint32_t *to = pixels + (size_t)y * (size_t)stride + area.x1;
     const int count = area.x2 - area.x1;
-    if (opaque && from_scale == to_scale && !viewed) {
-      copy_row(from + (area.x1 - placed->x), to, count);
-    } else if (from_scale == to_scale && !viewed) {
+    if (opaque && same) {
+      copy_row(from + first + (area.x1 - at.x1), to, count);
+    } else if (same) {
       /* A GPU's memory may be uncached: read a pixel at a time, KWin's
        * full-screen layer took 130 ms to blend on the A16, a chunk at a time
        * 26. */
       for (int i = 0; i < count; i += CHUNK) {
         uint32_t chunk[CHUNK];
         const int n = count - i < CHUNK ? count - i : CHUNK;
-        memcpy(chunk, from + (area.x1 - placed->x) + i, (size_t)n * 4);
+        memcpy(chunk, from + first + (area.x1 - at.x1) + i, (size_t)n * 4);
         for (int j = 0; j < n; j++) {
           const uint32_t p = to_rgba(chunk[j]);
           to[i + j] = p >> 24 == 255 ? p : over(p, to[i + j]);
@@ -121,7 +131,7 @@ static void draw_surface(const struct placed *placed, bool opaque,
       /* shortcut: scaled or viewed blends still read the guest's memory a pixel
        * at a time, change it when one shows up in a profile. */
       for (int i = 0; i < count; i++) {
-        const int64_t x = area.x1 - placed->x + i;
+        const int64_t x = area.x1 - at.x1 + i;
         const uint32_t p =
             to_rgba(from[viewed ? (part_x + x * part_w / width) / 256
                                 : x * from_scale / to_scale]);
@@ -149,7 +159,11 @@ void render(struct server *server, uint32_t *pixels, int stride,
    * So a blend is drawn in our own memory, and the panel's is only written. */
   uint32_t *to = pixels;
   int to_stride = stride;
-  const int width = server->panel->width, height = server->panel->height;
+  /* From here on in the picture's pixels. */
+  const int density = server->panel->density,
+            width = panel_pixels(server->panel->width, density),
+            height = panel_pixels(server->panel->height, density);
+  damage = picture_rect(server->panel, damage);
   if (blends && !rect_empty(damage)) {
     const size_t size = (size_t)width * (size_t)height;
     static bool said;
@@ -179,7 +193,7 @@ void render(struct server *server, uint32_t *pixels, int stride,
   for (int i = first - 1; i < count; i++)
     draw_surface(&placed[i],
                  placed[i].surface->current.buffer->opaque || i <= black, to,
-                 to_stride, damage);
+                 to_stride, damage, density);
   if (to != pixels)
     for (int y = damage.y1; y < damage.y2; y++)
       memcpy(pixels + (size_t)y * (size_t)stride + damage.x1,
@@ -188,13 +202,13 @@ void render(struct server *server, uint32_t *pixels, int stride,
 }
 
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
-                  int width, int height, int x, int y) {
+                  int width, int height, int x, int y, int density) {
   memset(pixels, 0, (size_t)width * (size_t)height * 4);
   for (int i = 0; i < count; i++) {
     struct placed moved = placed[i];
     moved.x -= x;
     moved.y -= y;
     draw_surface(&moved, moved.surface->current.buffer->opaque, pixels, width,
-                 (struct rect){0, 0, width, height});
+                 (struct rect){0, 0, width, height}, density);
   }
 }

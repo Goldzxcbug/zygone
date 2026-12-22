@@ -141,8 +141,19 @@ is held while a desktop is shown, and given back after. Leave the desktop's own 
 
 `/data/local/zygone/bin/zygone scale 150` makes everything 1.5 times as large; `75` smaller and sharper, since
 the desktop gets more pixels than the glass; `100` as it is drawn. The desktop sees a panel of the glass's
-size divided by the scale, stretched over the glass, so touch still lands right. With a desktop's own 200 %
-and `/data/local/zygone/bin/zygone scale 75`, it looks like 150 % with sharp text.
+size divided by the scale, stretched over the glass, so touch still lands right.
+
+Above 100 a desktop is told the scale too, through Wayland's `wp_fractional_scale_v1`. One that listens draws the
+glass's own pixels, so its text stays sharp:
+
+| Desktop or program | Above 100 |
+|---|---|
+| Plasma with KWin 6.4 and later, GTK 4, Qt 6, foot | sharp |
+| Plasma with KWin 6.3 (Debian 13), sway, labwc, Phosh, Weston, XFCE and all else through Xwayland, GTK 3 | stretched, a little blurred |
+
+Where it is stretched, a desktop with a scale setting of its own is sharp with that and `scale 100`. Its 200 %
+with `/data/local/zygone/bin/zygone scale 75` looks like 150 % with sharp text. `logcat -s zygone` says
+whether the desktop asked for the scale.
 
 ## show
 

@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "internal.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -201,7 +202,8 @@ static void state_merge(struct surface_state *to, struct surface_state *from) {
   to->scale = from->scale;
   to->view = from->view;
   to->damage = rect_union(to->damage, from->damage);
-  from->damage = (struct rect){0};
+  to->buffer_damage = rect_union(to->buffer_damage, from->buffer_damage);
+  from->damage = from->buffer_damage = (struct rect){0};
   wl_list_insert_list(to->callbacks.prev, &from->callbacks);
   wl_list_init(&from->callbacks);
   if (from->input_set) {
@@ -246,6 +248,22 @@ bool surface_viewed(const struct surface *surface) {
   return !whole || !same_size;
 }
 
+bool any_dense(const struct placed *placed, int count) {
+  for (int i = 0; i < count; i++) {
+    const struct surface *s = placed[i].surface;
+    const struct surface_state *now = &s->current;
+    const struct view *v = &now->view;
+    const int64_t scale = now->scale, to = placed[i].scale;
+    if ((now->buffer->shm || now->buffer->dmabuf) &&
+        ((v->width > 0 ? v->width * scale / 256 : now->buffer->width) >
+             surface_width(s) * to ||
+         (v->height > 0 ? v->height * scale / 256 : now->buffer->height) >
+             surface_height(s) * to))
+      return true;
+  }
+  return false;
+}
+
 bool surface_takes_input(const struct surface *surface, double x, double y) {
   return surface->role != ROLE_CURSOR && x >= 0 && y >= 0 &&
          x < surface_width(surface) && y < surface_height(surface) &&
@@ -278,12 +296,60 @@ static void apply_children(struct wl_list *children) {
   }
 }
 
+/* Past the edge, and not all of it: measured on something else. A nested KWin
+ * 6.3.6 turned or scaled in its own settings measures on itself, and the rest
+ * of its picture would stay old. "Everything" is often sent as INT32_MAX, so
+ * that alone says nothing. */
+static bool lies(struct rect d, int width, int height) {
+  return (d.x1 < 0 || d.y1 < 0 || d.x2 > width || d.y2 > height) &&
+         !(d.x1 <= 0 && d.y1 <= 0 && d.x2 >= width && d.y2 >= height);
+}
+
+/* The client's numbers can make more of it than an int holds. */
+static int within(double at, int most) {
+  return at <= 0 ? 0 : at >= most ? most : (int)at;
+}
+
+/* What has to be drawn again, in surface coordinates. */
+static struct rect damaged(struct surface *surface, int width, int height) {
+  const struct surface_state *s = &surface->current;
+  const struct view *v = &s->view;
+  const struct rect whole = {0, 0, width, height}, b = s->buffer_damage;
+  if (!s->buffer || (rect_empty(s->damage) && rect_empty(b)))
+    return (struct rect){0};
+  if (lies(s->damage, width, height) ||
+      lies(b, s->buffer->width, s->buffer->height))
+    surface->damage_lies = true;
+  const bool viewed = surface_viewed(surface);
+  /* KWin 6.4.0 says this one of a zoomed picture, and it is not known in which
+   * of its units. */
+  if (surface->damage_lies || (viewed && !rect_empty(s->damage)))
+    return whole;
+  /* The viewport's part of the buffer, over all of the surface */
+  const bool part = viewed && v->width >= 0;
+  const double x = part ? wl_fixed_to_double(v->x) * s->scale : 0,
+               y = part ? wl_fixed_to_double(v->y) * s->scale : 0,
+               across = width / (part ? wl_fixed_to_double(v->width) * s->scale
+                                      : s->buffer->width),
+               down = height / (part ? wl_fixed_to_double(v->height) * s->scale
+                                     : s->buffer->height);
+  const struct rect in = rect_intersect(
+      b, (struct rect){0, 0, s->buffer->width, s->buffer->height});
+  return rect_intersect(
+      whole,
+      rect_union(s->damage,
+                 (struct rect){within(floor((in.x1 - x) * across), width),
+                               within(floor((in.y1 - y) * down), height),
+                               within(ceil((in.x2 - x) * across), width),
+                               within(ceil((in.y2 - y) * down), height)}));
+}
+
 static void apply(struct surface *surface, struct surface_state *state) {
   struct server *server = surface->server;
   const int width = surface_width(surface), height = surface_height(surface);
   const int scale = surface->current.scale;
   const struct view view = surface->current.view;
-  surface->current.damage = (struct rect){0};
+  surface->current.damage = surface->current.buffer_damage = (struct rect){0};
   state_merge(&surface->current, state);
   apply_children(&surface->below);
   apply_children(&surface->above);
@@ -302,27 +368,13 @@ static void apply(struct surface *surface, struct surface_state *state) {
       surface->current.scale != scale ||
       memcmp(&surface->current.view, &view, sizeof(view))) {
     server_damage_all(server);
-  } else if (!rect_empty(surface->current.damage)) {
-    int count;
-    const struct placed *placed = scene(server, &count, NULL);
-    const struct rect whole = {0, 0, width, height};
-    const struct rect damage = surface->current.damage;
-    /* Past the edge, and not all of it: measured on something else. A nested
-     * KWin 6.3.6 turned or scaled in its own settings measures on itself, and
-     * the rest of its picture would stay old. "Everything" is often sent as
-     * INT32_MAX, so that alone says nothing. */
-    if ((damage.x1 < 0 || damage.y1 < 0 || damage.x2 > width ||
-         damage.y2 > height) &&
-        !(damage.x1 <= 0 && damage.y1 <= 0 && damage.x2 >= width &&
-          damage.y2 >= height))
-      surface->damage_lies = true;
-    /* shortcut: damage is not turned through the viewport, all of it is
-     * drawn again. Turn it if a client that crops shows the cost. */
-    const struct rect d = surface_viewed(surface) || surface->damage_lies
-                              ? whole
-                              : rect_intersect(damage, whole);
+  } else {
+    const struct rect d = damaged(surface, width, height);
+    int count = 0;
+    const struct placed *placed =
+        rect_empty(d) ? NULL : scene(server, &count, NULL);
     for (int i = 0; i < count; i++)
-      if (placed[i].surface == surface && !rect_empty(d))
+      if (placed[i].surface == surface)
         server_damage(
             server,
             (struct rect){placed[i].x + to_panel(d.x1, placed[i].scale),
@@ -363,12 +415,8 @@ static void surface_damage_buffer(struct wl_client *client,
                                   int w, int h) {
   (void)client;
   struct surface *surface = wl_resource_get_user_data(resource);
-  const int scale = surface->pending.scale;
-  struct rect r = rect_from_size(x, y, w, h);
-  r = (struct rect){r.x1 / scale, r.y1 / scale,
-                    r.x2 / scale + (r.x2 % scale != 0),
-                    r.y2 / scale + (r.y2 % scale != 0)};
-  surface->pending.damage = rect_union(surface->pending.damage, r);
+  surface->pending.buffer_damage =
+      rect_union(surface->pending.buffer_damage, rect_from_size(x, y, w, h));
 }
 
 static void callback_gone(struct wl_resource *resource) {
@@ -481,6 +529,8 @@ static void surface_free(struct wl_resource *resource) {
   wl_signal_emit_mutable(&surface->destroyed, surface);
   if (surface->viewport)
     wl_resource_set_user_data(surface->viewport, NULL);
+  if (surface->fractional)
+    wl_resource_set_user_data(surface->fractional, NULL);
   if (surface->constraint)
     wl_resource_set_user_data(surface->constraint, NULL);
   if (surface->xdg)

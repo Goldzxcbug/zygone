@@ -206,7 +206,7 @@ the kept settings to the screen process, which applies them at once.
 `src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
 `xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
 `touchpad.c`, whose swipes, pinches and holds go out through `zwp_pointer_gestures_v1` 3, `gestures.c`), one
-`wl_output` 4, `wp_presentation`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a phone with a render
+`wl_output` 4, `wp_presentation`, `wp_viewporter`, `wp_fractional_scale_v1`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a phone with a render
 node.
 
 - Every window gets the whole panel. A desktop is one window.
@@ -267,7 +267,13 @@ node.
   it is, and `panel_view()` gives the size the guest sees: the glass turned and divided by the zoom. Windows
   and `wl_output` are told that size, and a finger is turned and divided back in `seat.c`. On a phone each
   layer is shown turned and stretched by SurfaceFlinger (`on_glass()` and the transform in `layer.c`), so no
-  picture is turned or scaled by the CPU.
+  picture is turned by the CPU.
+- A stretched picture is blurred, so above 100 percent the client hears the zoom as `wp_fractional_scale_v1`
+  (`fractional.c`) and may draw the glass's own pixels in the size it was told. Shown without a copy, that is all:
+  one of its pixels is one of the glass's. For the CPU's copy, `lock()` gives pictures `density` percent of the
+  panel's size, the glass's from the first such window on, until the zoom changes or a window that did not ask
+  comes to the top. `wl_output.scale` stays 1: a client that answers it sets a buffer scale, which here means that
+  it scales itself. Who listens, and why this one: [scaling.md](research/scaling.md).
 
 - Zygone's menu (`menu.c`, designed in `docs/research/menu.md`) is two layers of its own above everything: a
   handle on the glass's edge, `panel->button`, and the card it opens, `panel->menu`. They are drawn with

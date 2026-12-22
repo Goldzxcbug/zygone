@@ -6,6 +6,7 @@
 #include "../src/server/panel.h"
 
 #include <fcntl.h>
+#include <fractional-scale-v1-client-protocol.h>
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/udmabuf.h>
 #include <pointer-constraints-unstable-v1-client-protocol.h>
@@ -27,6 +28,7 @@ static struct wl_seat *seat;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_viewporter *viewporter;
+static struct wp_fractional_scale_manager_v1 *fractional;
 static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static struct zwp_pointer_constraints_v1 *constraints;
 static struct zwp_pointer_gestures_v1 *gestures;
@@ -55,6 +57,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
     pixels = wl_registry_bind(registry, name,
                               &wp_single_pixel_buffer_manager_v1_interface, 1);
+  else if (!strcmp(interface, wp_fractional_scale_manager_v1_interface.name))
+    fractional = wl_registry_bind(registry, name,
+                                  &wp_fractional_scale_manager_v1_interface, 1);
   else if (!strcmp(interface, zwp_pointer_constraints_v1_interface.name))
     constraints = wl_registry_bind(registry, name,
                                    &zwp_pointer_constraints_v1_interface, 1);
@@ -636,6 +641,24 @@ static void two_views(struct wl_display *display) {
   refused(display, "a second viewport");
 }
 
+/* One whose surface is gone is destroyed late, then a surface asks twice. */
+static void two_scales(struct wl_display *display) {
+  struct wl_surface *surface = wl_compositor_create_surface(compositor);
+  struct wp_fractional_scale_v1 *scale =
+      wp_fractional_scale_manager_v1_get_fractional_scale(fractional, surface);
+  wl_surface_destroy(surface);
+  wp_fractional_scale_v1_destroy(scale);
+  surface = wl_compositor_create_surface(compositor);
+  scale =
+      wp_fractional_scale_manager_v1_get_fractional_scale(fractional, surface);
+  wp_fractional_scale_v1_destroy(scale);
+  wp_fractional_scale_manager_v1_get_fractional_scale(fractional, surface);
+  if (wl_display_roundtrip(display) < 0)
+    fail("a fractional scale could not be asked for again");
+  wp_fractional_scale_manager_v1_get_fractional_scale(fractional, surface);
+  refused(display, "a second fractional scale");
+}
+
 /* Its surface is gone. Destroying it is fine, using it is not. */
 static void orphan(struct wl_display *display) {
   struct wl_surface *surface;
@@ -1144,7 +1167,7 @@ int main(int argc, char **argv) {
       actions_twice, finished,       offer_actions,
       odd_order,     vanishing,      deep,
       twice,         far_layers,     cut_pixel,
-      pulled_layer};
+      pulled_layer,  two_scales};
   if (argc != 2)
     return 2;
   socket_path = argv[1];
@@ -1158,8 +1181,8 @@ int main(int argc, char **argv) {
     manager = NULL;
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
-        !shm || !base || !dmabuf || !viewporter || !pixels || !constraints ||
-        !manager || !gestures)
+        !shm || !base || !dmabuf || !viewporter || !fractional || !pixels ||
+        !constraints || !manager || !gestures)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);

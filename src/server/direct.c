@@ -157,7 +157,7 @@ static void show_cursor(struct server *server, const struct placed *placed,
   static uint32_t pixels[CURSOR_SIZE * CURSOR_SIZE];
   struct panel *panel = server->panel;
   if (count == 0) {
-    panel->cursor(panel, NULL, 0, 0, 0, 0);
+    panel->cursor(panel, NULL, 0, 0, 0, 0, 1);
     return;
   }
   struct rect box = {0};
@@ -169,14 +169,24 @@ static void show_cursor(struct server *server, const struct placed *placed,
                       p->x + to_panel(surface_width(p->surface), p->scale),
                       p->y + to_panel(surface_height(p->surface), p->scale)});
   }
-  const int width =
-                box.x2 - box.x1 < CURSOR_SIZE ? box.x2 - box.x1 : CURSOR_SIZE,
-            height =
-                box.y2 - box.y1 < CURSOR_SIZE ? box.y2 - box.y1 : CURSOR_SIZE;
+  const int zoom = panel->zoom,
+            most = panel_pixels(box.x2 - box.x1 > box.y2 - box.y1
+                                    ? box.x2 - box.x1
+                                    : box.y2 - box.y1,
+                                zoom);
+  /* A large one is better stretched than cut off. */
+  const int density =
+                zoom > 100 && most <= CURSOR_SIZE && any_dense(placed, count)
+                    ? zoom
+                    : 100,
+            w = panel_pixels(box.x2 - box.x1, density),
+            h = panel_pixels(box.y2 - box.y1, density),
+            width = w < CURSOR_SIZE ? w : CURSOR_SIZE,
+            height = h < CURSOR_SIZE ? h : CURSOR_SIZE;
   if (server->cursor_changed)
-    render_alone(placed, count, pixels, width, height, box.x1, box.y1);
+    render_alone(placed, count, pixels, width, height, box.x1, box.y1, density);
   panel->cursor(panel, server->cursor_changed ? pixels : NULL, width, height,
-                box.x1, box.y1);
+                box.x1, box.y1, density / 100.0);
   server->cursor_changed = false;
 }
 
@@ -369,7 +379,7 @@ void direct_hide(struct server *server) {
     server_damage_all(server); /* once more, a little later */
     return;
   }
-  server->panel->cursor(server->panel, NULL, 0, 0, 0, 0);
+  server->panel->cursor(server->panel, NULL, 0, 0, 0, 0, 1);
   int read = -1;
   server->panel->show(server->panel, NULL, 0, &read);
   if (read >= 0)

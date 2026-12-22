@@ -110,6 +110,12 @@ kscreen-doctor output.1.rotation.normal output.1.scale.2
 Then turn or size the picture with [Zygone's menu](INPUT.md#zygones-menu), [`/data/local/zygone/bin/zygone
 rotate`](USAGE.md#rotate) or [`/data/local/zygone/bin/zygone scale`](USAGE.md#scale).
 
+**Text is blurred when zoomed in.** The desktop does not listen to Zygone's scale. Set Zoom back to 100 and use
+the desktop's own scale, a whole one. Which ones listen: [`scale`](USAGE.md#scale).
+
+**Plasma's own scale setting does nothing.** KWin from 6.4 on takes its scale from the screen it runs in. Use Zoom in
+[Zygone's menu](INPUT.md#zygones-menu).
+
 **A program goes fullscreen, and the desktop goes black.** KWin 6.3 and 6.4 hand Zygone a fullscreen client's
 buffer as it is, even in a format Zygone does not offer, such as vkmark's XBGR16161616F or a compressed (UBWC)
 Adreno buffer. linux-dmabuf v4 says such a buffer ends the connection, so Zygone ends KWin's. KWin 6.5 fixed

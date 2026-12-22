@@ -20,7 +20,7 @@ PulseAudio needs [one more file](../../sound/pulseaudio/README.md).
 
 ## Inside Plasma Mobile
 
-- **Plasma's notes hold here too:** a whole scale, no rotation in the desktop, the mouse speed and the volume
+- **Plasma's notes hold here too:** the scale, no rotation in the desktop, the mouse speed and the volume
   applet. See [Inside Plasma](../plasma/README.md#inside-plasma).
 - **The on-screen keyboard opens for a finger, not the pointer.** With `maliit-keyboard` as KWin's keyboard
   (`InputMethod=/usr/share/applications/com.github.maliit.keyboard.desktop` and `VirtualKeyboardEnabled=true`

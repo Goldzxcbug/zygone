@@ -172,8 +172,11 @@ struct server {
   bool setting_bad; /* too long, or a byte no setting has: wait for the next */
   struct wl_listener client_created;
 
-  struct wl_list seats;   /* wl_seat resources */
-  struct wl_list outputs; /* wl_output resources */
+  struct wl_list seats;       /* wl_seat resources */
+  struct wl_list outputs;     /* wl_output resources */
+  struct wl_list fractionals; /* wp_fractional_scale_v1 resources */
+  int scale_said;      /* what the log has: the zoom, below 0 if nobody asked */
+  int density_refused; /* there was no memory for pictures of that one */
   uint32_t capabilities;  /* of the seat, they come with the devices */
   struct wl_list devices; /* struct device.link: keyboards, mice, touchpads */
   struct pointer pointer;
@@ -282,7 +285,8 @@ struct surface_state {
   struct buffer *buffer;
   int scale;
   struct view view;
-  struct rect damage; /* in surface coordinates */
+  struct rect damage;        /* in surface coordinates */
+  struct rect buffer_damage; /* and in the buffer's pixels */
   struct wl_list callbacks;
   struct wl_list feedbacks; /* wp_presentation_feedback, for this content */
   bool input_set, input_everywhere;
@@ -302,6 +306,7 @@ struct surface {
   int height; /* levels of surfaces in it, at most. It only grows. */
   struct wl_signal destroyed;
   struct wl_resource *viewport;   /* or NULL */
+  struct wl_resource *fractional; /* its wp_fractional_scale_v1, or NULL */
   struct wl_resource *constraint; /* a pointer lock or confinement, or NULL */
   bool damage_lies; /* its damage was once measured on something else */
 };
@@ -369,6 +374,8 @@ int surface_width(const struct surface *surface);
 int surface_height(const struct surface *surface);
 /* Its viewport crops or stretches it. */
 bool surface_viewed(const struct surface *surface);
+/* Any of them has more pixels than the panel gives it. */
+bool any_dense(const struct placed *placed, int count);
 bool surface_takes_input(const struct surface *surface, double x, double y);
 /* Everything visible, bottom first. After the windows comes the cursor. The
  * array is valid until the next call. */
@@ -433,6 +440,12 @@ void viewporter_init(struct server *server);
 /* At a commit, with the buffer it will show. False when it ended the client. */
 bool viewport_check(const struct surface *surface, const struct buffer *buffer);
 
+/* fractional.c */
+void fractional_init(struct server *server);
+/* Before the windows hear their new size: a nested KWin takes the two as one
+ * when the size comes. */
+void fractional_resized(struct server *server);
+
 /* single_pixel.c */
 void single_pixel_init(struct server *server);
 /* False if that wl_buffer is another kind. */
@@ -458,9 +471,10 @@ void data_send_selection(struct server *server);
 /* render.c */
 void render(struct server *server, uint32_t *pixels, int stride,
             struct rect damage);
-/* Only these, on nothing. pixels is width * height, and starts at x, y. */
+/* Only these, on nothing. pixels is width * height, and starts at x, y of the
+ * panel. density as panel->density. */
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
-                  int width, int height, int x, int y);
+                  int width, int height, int x, int y, int density);
 
 /* pointer.c */
 void pointer_init(struct server *server);

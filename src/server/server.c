@@ -44,6 +44,48 @@ static void send_callbacks(struct server *server) {
   wl_display_flush_clients(server->display);
 }
 
+/* Why a zoomed desktop is sharp or blurred: whether its window asked for the
+ * scale. */
+static void say_scale(struct server *server) {
+  const struct xdg_surface *top =
+      wl_container_of(server->toplevels.prev, top, link);
+  const int zoom = server->panel->zoom > 100 ? server->panel->zoom : 0,
+            now = top->surface->fractional ? zoom : -zoom;
+  if (now == server->scale_said)
+    return;
+  server->scale_said = now;
+  if (now)
+    server_log(now > 0 ? "scale %d%%: the desktop is told, and can draw sharp"
+                       : "scale %d%%: the desktop does not ask for it, so its "
+                         "picture is stretched",
+               zoom);
+}
+
+/* A desktop that draws the glass's own pixels is copied as it is, from the
+ * first time it does. Not back and forth with what it shows: each change makes
+ * our pictures again. For one that did not ask for the scale the panel
+ * stretches a small picture, better than we would. say_scale() knows which it
+ * is. */
+static void fit_density(struct server *server) {
+  struct panel *panel = server->panel;
+  int count;
+  const struct placed *placed = scene(server, &count, NULL);
+  const int density = server->scale_said <= 0 ? 100
+                      : panel->density != 100 || any_dense(placed, count)
+                          ? panel->zoom
+                          : 100;
+  if (!panel->dense || density == panel->density ||
+      density == server->density_refused)
+    return;
+  if (panel->dense(panel, density)) {
+    server->damage = (struct rect){0, 0, panel->width, panel->height};
+    return;
+  }
+  server->density_refused = density;
+  server_log("no memory for pictures of %d%%: they stay at %d%%", density,
+             panel->density);
+}
+
 static void frame(struct server *server) {
   struct panel *panel = server->panel;
   server->frame_pending = false;
@@ -58,6 +100,7 @@ static void frame(struct server *server) {
   if ((!rect_empty(server->damage) || server->wants_time) &&
       !wl_list_empty(&server->toplevels)) {
     server->wants_time = false;
+    say_scale(server);
     if (direct_show(server)) {
       if (server->waiting) {
         server->wants_time = true; /* still */
@@ -65,6 +108,7 @@ static void frame(struct server *server) {
       }
       server->damage = (struct rect){0};
     } else {
+      fit_density(server);
       struct rect damage =
           server->places_count
               ? (struct rect){0, 0, panel->width, panel->height}
@@ -276,6 +320,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   dmabuf_init(server);
   presentation_init(server);
   viewporter_init(server);
+  fractional_init(server);
   single_pixel_init(server);
   constraints_init(server);
   gestures_init(server);

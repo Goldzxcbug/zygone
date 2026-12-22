@@ -42,6 +42,13 @@ struct panel {
   int camera; /* the lines the camera sits in, whether top leaves them out or
                * the picture goes under it: panel_camera() */
   int width_mm, height_mm;
+  /* Percent: the pixels of what lock() gives for the panel's own, 100 or zoom.
+   * At zoom one of them is one of the glass's. */
+  int density;
+  /* Makes lock()'s pictures anew at that density, all of them to be drawn. If
+   * it cannot, they stay as they are. NULL where they cannot be larger than the
+   * panel. */
+  bool (*dense)(struct panel *panel, int density);
   uint64_t gpu; /* device number of the render node, 0 if there is none */
   /* Returns the pixels, RGBA in memory order. Everything inside *damage must be
    * drawn again, and *damage may have grown. stride is in pixels. NULL when the
@@ -70,9 +77,10 @@ struct panel {
   bool (*show)(struct panel *panel, struct shown *stack, int count, int *read);
   int released_fd;
   /* Above show()'s picture. pixels are premultiplied RGBA without padding, or
-   * NULL for the same as before. No width means no cursor. */
+   * NULL for the same as before. No width means no cursor. density: of its
+   * pixels, for one of the panel's. */
   void (*cursor)(struct panel *panel, const uint32_t *pixels, int width,
-                 int height, int x, int y);
+                 int height, int x, int y, double density);
   /* Above everything: Zygone's menu. As cursor(), but drawn at density pixels
    * to the panel's one, the zoom, so a zoomed panel does not enlarge it: width
    * and height are the picture's, x and y the panel's. NULL where the panel
@@ -87,6 +95,12 @@ struct panel {
   void (*button)(struct panel *panel, const uint32_t *pixels, int width,
                  int height, int x, int y, double density);
 };
+
+/* A place on the panel, in pixels of density percent of it. As the glass's are
+ * counted (on_glass()), and a client's (fractional-scale-v1): rounded. */
+int panel_pixels(int at, int density);
+/* All of the picture's pixels that show any of area, which is on the panel. */
+struct rect picture_rect(const struct panel *panel, struct rect area);
 
 /* Sets the size the guest sees from the glass, the turn and the zoom. */
 void panel_view(struct panel *panel, int turn, int zoom);

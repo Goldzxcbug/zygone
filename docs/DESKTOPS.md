@@ -13,7 +13,8 @@ Once the container [has the screen](#give-the-container-the-screen), it sees Zyg
 - **One screen** with the phone's size, refresh rate and size in millimetres. On a phone with a camera notch it
   begins below the notch, unless "Use the camera area" is on in [Zygone's menu](INPUT.md#zygones-menu).
 - **One window,** which fills the screen. A desktop is that window.
-- **Whole scales** from 1 to 8, none in between.
+- **A scale.** Its own, in whole numbers from 1 to 8, or [Zygone's](USAGE.md#scale), which newer desktops draw
+  sharp at any percentage.
 - **Touch** from the start, plus a mouse and keyboard when plugged in. See
   [Touch, mouse and keyboard](INPUT.md).
 - **CPU or GPU pictures.** `linux-dmabuf` buffers are shown without a copy where the phone allows it. See

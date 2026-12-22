@@ -22,7 +22,11 @@
  * With DIRECT set it also shows dma-bufs without a copy, like a phone that can.
  * It reads each one until 8 ms after the next is there, or RELEASE_MS, and
  * complains when somebody draws into it before that. It takes stacks of them,
- * as layers, up to LAYERS if that is set. */
+ * as layers, up to LAYERS if that is set.
+ *
+ * With GLASS set IMAGE is what the glass shows, a zoomed picture stretched as
+ * SurfaceFlinger does it, but to the nearest pixel. Else it is the panel as the
+ * guest counts it. */
 #include "../src/include/control.h"
 #include "../src/server/ring.h"
 #include "../src/server/server.h"
@@ -56,6 +60,14 @@ void server_log(const char *format, ...) {
   fputc('\n', stderr);
 }
 
+/* IMAGE's size, or the glass's as the guest sees it: turned. */
+static int image_width(const struct panel *panel) {
+  return panel_pixels(panel->width, getenv("GLASS") ? panel->zoom : 100);
+}
+static int image_height(const struct panel *panel) {
+  return panel_pixels(panel->height, getenv("GLASS") ? panel->zoom : 100);
+}
+
 static unsigned long frames, menus; /* menus: pictures of the menu card */
 static struct server *server;
 
@@ -73,7 +85,7 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
             damage->y1, damage->x2, damage->y2);
     return NULL;
   }
-  *stride = panel->width + PAD;
+  *stride = panel_pixels(panel->width, panel->density) + PAD;
   drawn = ring_take(&ring, damage);
   return drawn < 0 ? NULL : pictures[drawn];
 }
@@ -83,10 +95,37 @@ static void view(struct panel *panel, int turn, int zoom) {
    * all of it, at the size before. */
   server_resized(server);
   panel_view(panel, turn, zoom);
-  pixels_size = (size_t)(panel->width + PAD) * (size_t)panel->height * 4;
+  pixels_size =
+      (size_t)(image_width(panel) + PAD) * (size_t)image_height(panel) * 4;
   ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
   drawn = posted = -1;
   server_resized(server);
+}
+
+/* NO_DENSE: a phone without the memory for them. */
+static bool dense(struct panel *panel, int density) {
+  if (getenv("NO_DENSE"))
+    return false;
+  printf("pictures at %d%%\n", density);
+  fflush(stdout);
+  panel->density = density;
+  ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
+  drawn = posted = -1;
+  return true;
+}
+
+/* A picture of ours over all of IMAGE. */
+static void stretch(const struct panel *panel, const uint32_t *picture) {
+  const int w = panel_pixels(panel->width, panel->density),
+            h = panel_pixels(panel->height, panel->density),
+            iw = image_width(panel), ih = image_height(panel);
+  if (w == iw && h == ih) {
+    memcpy(pixels, picture, pixels_size);
+    return;
+  }
+  for (int y = 0; y < ih; y++)
+    for (int x = 0; x < iw; x++)
+      pixels[y * (iw + PAD) + x] = picture[y * h / ih * (w + PAD) + x * w / iw];
 }
 
 /* TURN_TO: the panel turns half a second after the start, as a phone would. */
@@ -174,7 +213,7 @@ static void put(struct panel *panel, struct overlay *o, const uint32_t *image,
   o->y = y;
   o->density = density > 0 ? density : 1;
   if (posted >= 0)
-    memcpy(pixels, pictures[posted], pixels_size);
+    stretch(panel, pictures[posted]);
   lay_menu(panel);
 }
 
@@ -265,7 +304,7 @@ static void post(struct panel *panel) {
     puts("FAILED: a cursor layer over a copied picture, a second cursor");
     exit(1);
   }
-  memcpy(pixels, pictures[drawn], pixels_size);
+  stretch(panel, pictures[drawn]);
   if (posted >= 0)
     ring_back(&ring, posted);
   posted = drawn;
@@ -374,7 +413,8 @@ static void valid(struct rect r, const char *what) {
  * layers is black. */
 static bool show(struct panel *panel, struct shown *stack, int count,
                  int *read) {
-  const int stride = panel->width + PAD;
+  const int width = image_width(panel), height = image_height(panel),
+            stride = width + PAD, zoom = getenv("GLASS") ? panel->zoom : 100;
   *read = -1;
   /* LAYERS: a phone that takes no more than that many, to test the copy. */
   if (getenv("LAYERS") && count > atoi(getenv("LAYERS")))
@@ -385,12 +425,16 @@ static bool show(struct panel *panel, struct shown *stack, int count,
   *before = front;
   front.count = count;
   /* With none, what lock() drew shows again, and post() put it there. */
-  for (int y = 0; count && y < panel->height; y++)
-    for (int x = 0; x < panel->width; x++)
+  for (int y = 0; count && y < height; y++)
+    for (int x = 0; x < width; x++)
       pixels[y * stride + x] = 0xff000000u;
   for (int i = 0; i < count; i++) {
     const struct adopted *a = stack[i].picture;
-    const struct rect from = stack[i].from, to = stack[i].to;
+    const struct rect from = stack[i].from,
+                      to = {panel_pixels(stack[i].to.x1, zoom),
+                            panel_pixels(stack[i].to.y1, zoom),
+                            panel_pixels(stack[i].to.x2, zoom),
+                            panel_pixels(stack[i].to.y2, zoom)};
     valid(from, "a picture's part");
     valid(to, "a picture's place");
     if (stack[i].fence >= 0)
@@ -400,8 +444,8 @@ static bool show(struct panel *panel, struct shown *stack, int count,
     front.sum[i] = sum(a->pixels, front.size[i]);
     stack[i].copied = getenv("GPU") && !stack[i].opaque;
     const int64_t tw = (int64_t)to.x2 - to.x1, th = (int64_t)to.y2 - to.y1;
-    for (int y = to.y1 < 0 ? 0 : to.y1; y < to.y2 && y < panel->height; y++)
-      for (int x = to.x1 < 0 ? 0 : to.x1; x < to.x2 && x < panel->width; x++) {
+    for (int y = to.y1 < 0 ? 0 : to.y1; y < to.y2 && y < height; y++)
+      for (int x = to.x1 < 0 ? 0 : to.x1; x < to.x2 && x < width; x++) {
         const int64_t sx = from.x1 +
                            (x - (int64_t)to.x1) * (from.x2 - from.x1) / tw,
                       sy = from.y1 +
@@ -463,12 +507,21 @@ static bool show(struct panel *panel, struct shown *stack, int count,
 }
 
 static void cursor(struct panel *panel, const uint32_t *image, int width,
-                   int height, int x, int y) {
+                   int height, int x, int y, double density) {
+  static int last_width, last_height;
   (void)panel;
-  (void)image;
-  (void)height;
   (void)x;
   (void)y;
+  (void)density;
+  if (image && width) {
+    printf("cursor %dx%d\n", width, height);
+    fflush(stdout);
+    last_width = width;
+    last_height = height;
+  } else if (width && (width != last_width || height != last_height)) {
+    puts("FAILED: another size for the cursor's old pixels");
+    exit(1);
+  }
   cursor_up = width > 0;
 }
 
@@ -512,6 +565,7 @@ int main(int argc, char **argv) {
       .gpu = makedev(226, 128),
       .lock = lock,
       .post = post,
+      .dense = dense,
       .vsync = vsync,
       .vsync_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)};
   if (getenv("MENU")) {
@@ -537,11 +591,12 @@ int main(int argc, char **argv) {
   int most = panel.width > panel.height ? panel.width : panel.height;
   if (getenv("CONTROL") || getenv("MENU"))
     most = most * 100 / ZOOM_LEAST;
-  const size_t size =
-      getenv("TURN_TO") || getenv("CONTROL") || getenv("MENU")
-          ? (size_t)(most + PAD) * (size_t)most * 4
-          : (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
-  pixels_size = (size_t)(panel.width + PAD) * (size_t)panel.height * 4;
+  /* Zoomed in, a dense picture is as large as the glass. */
+  if (glass_w > most || glass_h > most)
+    most = glass_w > glass_h ? glass_w : glass_h;
+  const size_t size = (size_t)(most + PAD) * (size_t)most * 4;
+  pixels_size =
+      (size_t)(image_width(&panel) + PAD) * (size_t)image_height(&panel) * 4;
   ring_init(&ring, (struct rect){0, 0, panel.width, panel.height});
   for (int i = 0; i < RING_SIZE; i++)
     if (!(pictures[i] = calloc(1, size)))

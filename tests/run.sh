@@ -137,6 +137,18 @@ for view in "0 100" "90 100" "180 100" "270 100" "0 150" "90 75"; do
     check "turned $1, zoomed $2%: the size told, and where a finger lands" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H turned $1 $2
     check "the server ends after it" ended
 done
+# On the glass, which is where a zoomed desktop was blurred.
+for zoom in 75 100 150 175 200 300; do
+    GLASS=1 ZOOM=$zoom server
+    check "zoomed $zoom%: a window that draws at the scale it is told is sharp" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H sharp $zoom
+    check "the server ends after it" ended
+    [ $zoom -le 100 ] || check "and the log says who asked for the scale" sh -c "grep -q 'scale $zoom%: the desktop is told' '$T/log' && grep -q 'scale $zoom%: the desktop does not ask' '$T/log'"
+    [ $zoom -le 100 ] || check "and our pictures were as large as the glass only for the one who asked" sh -c "[ \"\$(grep '^pictures at' '$T/log' | tr '\n' ' ')\" = 'pictures at $zoom% pictures at 100% ' ]"
+done
+NO_DENSE=1 GLASS=1 ZOOM=200 server
+check "no memory for pictures as large as the glass: stretched, not sharp" sh -c "! timeout 30 '$BIN/scaled' '$T/socket' '$T/image' '$T/touch' '$T/device' $W $H sharp 200"
+check "the server lives on, and ends after it" ended
+check "it said so, and did not ask for them with every frame" sh -c "[ \$(grep -c 'no memory for pictures' '$T/log') = 1 ]"
 TURN_TO=90 server
 check "Clawd fills the panel again when it turns under him" sh -c "timeout 10 '$BIN/clawd' '$T/socket' 2 | grep -q '^${H}x$W, '"
 check "the server ends after it" ended
@@ -204,6 +216,14 @@ if [ -w /dev/udmabuf ]; then
     check "a viewport on a dma-buf: copied unless it changes nothing" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H viewport dmabuf
     check "the server ends after it" ended
     check "the one that changed nothing went without a copy" grep -q "without a copy [1-9]" "$T/log"
+    GLASS=1 ZOOM=175 DIRECT=1 server
+    check "zoomed 175%, a dma-buf at the scale it is told: sharp" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H sharp 175 dmabuf
+    check "the server ends after it" ended
+    check "and it went without a copy" grep -q "without a copy [1-9]" "$T/log"
+    GLASS=1 ZOOM=200 DIRECT=1 CONTROL=$T/control server
+    check "zoomed 200%, cursors at the scale it is told, then no zoom" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H sharp 200 dmabuf "$T/control"
+    check "the server ends after it" ended
+    check "a large one was not cut off, a small one sharp, and drawn again for the zoom" sh -c "[ \"\$(grep '^cursor' '$T/log' | uniq | tr '\n' ' ')\" = 'cursor 400x400 cursor 48x48 cursor 24x24 ' ]"
     DIRECT=1 server
     check "ARGB8888 dma-bufs on the window, as KWin 6.6+ draws them" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H direct
     check "the server ends after those" ended

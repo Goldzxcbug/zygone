@@ -1013,11 +1013,13 @@ static bool show(struct panel *panel, struct shown *stack, int count,
       return false;
     }
     /* The guest picks how large our copies are, three of each, for up to
-     * MAX_SHOWN layers: all of them together no more than the panel drawn
-     * at scale 2, as a sharp client draws it. */
+     * MAX_SHOWN layers: all of them together no more than the panel or the
+     * glass drawn at scale 2, as a sharp client draws it. */
     if (stack[i].copied)
       copying += (int64_t)(from.x2 - from.x1) * (from.y2 - from.y1);
-    if (copying > (int64_t)panel->width * panel->height * 4) {
+    const int64_t seen = (int64_t)panel->width * panel->height,
+                  glass = (int64_t)panel->glass.width * panel->glass.height;
+    if (copying > (seen > glass ? seen : glass) * 4) {
       static bool said;
       if (!said)
         LOGE("pictures of %lld pixels to copy, more than the panel at scale 2: "
@@ -1119,9 +1121,9 @@ static pthread_mutex_t ring_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ring_freed = PTHREAD_COND_INITIALIZER;
 static int drawn = -1;
 static int own_stride;
+static unsigned int set; /* counts own_again()'s, under the mutex */
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
-  (void)panel;
   struct timespec until;
   clock_gettime(CLOCK_REALTIME, &until);
   until.tv_sec++;
@@ -1134,9 +1136,11 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
     LOGE("the panel gives none of our pictures back");
     return NULL;
   }
-  const ARect area = {damage->x1, damage->y1, damage->x2, damage->y2};
+  const struct rect in = picture_rect(panel, *damage);
+  const ARect area = {in.x1, in.y1, in.x2, in.y2};
   void *pixels = NULL;
-  if (AHardwareBuffer_lock(own[drawn], AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY,
+  if (!own[drawn] ||
+      AHardwareBuffer_lock(own[drawn], AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY,
                            -1, &area, &pixels) != 0) {
     LOGE("cannot draw into our own picture");
     return NULL;
@@ -1146,26 +1150,31 @@ static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
 }
 
 static int given = -1; /* the last one Android got */
+#define NONE_BEFORE UINTPTR_MAX
+#define SETS 1024 /* before their numbers begin again */
 
-/* On a thread of Android's. context is the picture that was shown before. */
+/* On a thread of Android's. context is the picture that was shown before, and
+ * the set it is of: one of an old set is not ours to draw into any more. */
 static void posted_done(void *context, ASurfaceTransactionStats *stats) {
-  const int before = (int)(intptr_t)context;
+  const uintptr_t before = (uintptr_t)context;
   wait_fence(
       ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, pixels_layer));
-  if (before < 0)
+  if (before == NONE_BEFORE)
     return;
   pthread_mutex_lock(&ring_mutex);
-  ring_back(&ring, before);
+  if (before / RING_SIZE == set % SETS)
+    ring_back(&ring, (int)(before % RING_SIZE));
   pthread_cond_signal(&ring_freed);
   pthread_mutex_unlock(&ring_mutex);
 }
 
 /* Without the mutex: this talks to Android. */
-static void give(int which, int before, const struct panel *first) {
+static void give(int which, uintptr_t before, const struct panel *first) {
   ASurfaceTransaction *t = ASurfaceTransaction_create();
   ASurfaceTransaction_setBuffer(t, pixels_layer, own[which], -1);
   /* Every time: the panel may have turned since the last one. */
-  const ARect from = {0, 0, the_panel->width, the_panel->height},
+  const ARect from = {0, 0, panel_pixels(the_panel->width, the_panel->density),
+                      panel_pixels(the_panel->height, the_panel->density)},
               to = on_glass(the_panel, 0, 0, the_panel->width,
                             the_panel->height);
   ASurfaceTransaction_setGeometry(t, pixels_layer, &from, &to,
@@ -1177,7 +1186,7 @@ static void give(int which, int before, const struct panel *first) {
     if (back_pressure)
       back_pressure(t, pixels_layer, true);
   }
-  ASurfaceTransaction_setOnComplete(t, (void *)(intptr_t)before, posted_done);
+  ASurfaceTransaction_setOnComplete(t, (void *)before, posted_done);
   ASurfaceTransaction_apply(t);
   ASurfaceTransaction_delete(t);
 }
@@ -1187,25 +1196,42 @@ static void post(struct panel *panel) {
   if (!pixels_shown && !black())
     LOGE("the line next to the camera is not black");
   pthread_mutex_lock(&ring_mutex);
-  const int before = given;
+  const uintptr_t before =
+      given < 0 ? NONE_BEFORE
+                : (uintptr_t)(set % SETS) * RING_SIZE + (uintptr_t)given;
   given = drawn;
   pthread_mutex_unlock(&ring_mutex);
   give(drawn, before, pixels_shown ? NULL : panel);
   pixels_shown = true;
 }
 
+static void own_free(void) {
+  for (int i = 0; i < RING_SIZE; i++) {
+    if (own[i])
+      AHardwareBuffer_release(own[i]);
+    own[i] = NULL;
+  }
+}
+
+/* The pictures before are kept when there is no memory for these. */
 static bool own_init(struct panel *panel) {
-  AHardwareBuffer_Desc desc = {.width = (uint32_t)panel->width,
-                               .height = (uint32_t)panel->height,
-                               .layers = 1,
-                               .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
-                               .usage =
-                                   AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
-                                   AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
-                                   AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY};
+  AHardwareBuffer_Desc desc = {
+      .width = (uint32_t)panel_pixels(panel->width, panel->density),
+      .height = (uint32_t)panel_pixels(panel->height, panel->density),
+      .layers = 1,
+      .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+      .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+               AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
+               AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY};
+  AHardwareBuffer *made[RING_SIZE];
   for (int i = 0; i < RING_SIZE; i++)
-    if (AHardwareBuffer_allocate(&desc, &own[i]) != 0)
+    if (AHardwareBuffer_allocate(&desc, &made[i]) != 0) {
+      while (i--)
+        AHardwareBuffer_release(made[i]);
       return false;
+    }
+  own_free();
+  memcpy(own, made, sizeof(own));
   AHardwareBuffer_describe(own[0], &desc);
   own_stride = (int)desc.stride;
   ring_init(&ring, (struct rect){0, 0, panel->width, panel->height});
@@ -1258,9 +1284,9 @@ static void overlay(ASurfaceControl *layer, bool *shown, int z,
 }
 
 static void cursor(struct panel *panel, const uint32_t *pixels, int width,
-                   int height, int x, int y) {
+                   int height, int x, int y, double density) {
   overlay(cursor_layer, &cursor_shown, Z_CURSOR, panel, pixels, width, height,
-          x, y, 1);
+          x, y, density);
 }
 
 static void menu(struct panel *panel, const uint32_t *pixels, int width,
@@ -1281,19 +1307,41 @@ static void keyboard(struct panel *panel, const uint32_t *pixels, int width,
           height, x, y, density);
 }
 
+/* Our own pictures again, at the panel's size now. Android holds the ones it
+ * shows. */
+static bool own_again(struct panel *panel) {
+  pthread_mutex_lock(&ring_mutex);
+  const bool made = own_init(panel);
+  if (made) {
+    given = -1;
+    set++;
+  }
+  pthread_cond_broadcast(&ring_freed);
+  pthread_mutex_unlock(&ring_mutex);
+  return made;
+}
+
+static bool dense(struct panel *panel, int density) {
+  const int before = panel->density;
+  panel->density = density;
+  if (own_again(panel))
+    return true;
+  panel->density = before;
+  return false;
+}
+
 void layer_view(struct panel *panel, int turn, int zoom) {
   panel_view(panel, turn, zoom);
   if (panel->lock != lock)
     return; /* drawing into the window's own pictures, which do not turn */
-  /* Our own pictures have the turned size. Android holds the ones it shows. */
-  pthread_mutex_lock(&ring_mutex);
-  for (int i = 0; i < RING_SIZE; i++)
-    AHardwareBuffer_release(own[i]);
-  given = -1;
-  if (!own_init(panel))
+  if (!own_again(panel)) {
+    /* The ones before have another size. lock() fails without any, and the
+     * server ends. */
     LOGE("no pictures of our own at the new size");
-  pthread_cond_broadcast(&ring_freed);
-  pthread_mutex_unlock(&ring_mutex);
+    pthread_mutex_lock(&ring_mutex);
+    own_free();
+    pthread_mutex_unlock(&ring_mutex);
+  }
 }
 
 void layer_init(struct panel *panel, ANativeWindow *on) {
@@ -1310,6 +1358,7 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
   if (pixels_layer && own_init(panel)) {
     panel->lock = lock;
     panel->post = post;
+    panel->dense = dense;
   } else {
     LOGE("no pictures of our own: drawing into the window's");
   }

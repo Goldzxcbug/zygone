@@ -19,9 +19,10 @@ PulseAudio needs [one more file](../../sound/pulseaudio/README.md).
 
 ## Inside Plasma
 
-- **Use a whole scale.** At 1.5 a nested KWin 6.3.6 reads touches in other units than it draws. For other
-  sizes use Zoom in [Zygone's menu](../../INPUT.md#zygones-menu): Plasma at 200 % with Zoom at 75 looks like
-  150 %.
+- **Scale, with KWin 6.4 and later:** use Zoom in [Zygone's menu](../../INPUT.md#zygones-menu), any step is sharp.
+  Plasma's own scale setting does nothing there.
+- **Scale, with KWin 6.3 (Debian 13):** use Plasma's own, a whole one. At 1.5 a nested KWin 6.3.6 reads touches in
+  other units than it draws. For other sizes add Zoom: Plasma at 200 % with Zoom at 75 looks like 150 %.
 - **Do not rotate in the desktop.** A nested KWin 6.3.6 draws its own rotation squeezed and does not turn
   touches. Use Rotate in [Zygone's menu](../../INPUT.md#zygones-menu)
   instead.
