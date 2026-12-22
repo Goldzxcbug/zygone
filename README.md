@@ -86,6 +86,8 @@ design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
 - [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf
   and presentation-time protocols, under the MIT license.
 - [libffi](https://github.com/libffi/libffi), which libwayland needs, under the MIT license.
+- [libinput](https://gitlab.freedesktop.org/libinput/libinput), whose touchpad gestures are the ones of touchpad mode:
+  their states, times and distances were ported from it, under the MIT license.
 - [Cantarell](https://gitlab.gnome.org/GNOME/cantarell-fonts), the splash's and the menu's font, under the
   [SIL Open Font License](src/clawd/OFL-Cantarell.txt).
 - The Android robot is reproduced or modified from work created and shared by Google and used according to

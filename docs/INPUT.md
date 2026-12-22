@@ -46,18 +46,37 @@ Keys go through the US layout. It starts hidden on each visit.
 
 ## The touchscreen as a touchpad
 
-Menu, Touch, Touchpad. Or tap with three fingers: that toggles for this visit only. An on-screen keyboard
+Menu, Touch, Touchpad. Or tap with four fingers: that toggles for this visit only. An on-screen keyboard
 wants plain touch.
+
+The gestures are those of a Linux laptop, with libinput's defaults:
 
 | Fingers | What they do |
 |---|---|
 | One, moving | the mouse |
 | One, tap | left click |
 | Two, tap | right click |
+| Three, tap | middle click, which pastes in many programs |
+| Any of these taps, and one finger right after it | holds that button to drag. After a one-finger tap, lifted at once: a double click |
 | Two, moving | scroll |
-| A tap, and a touch right after it | holds the left button to drag or select. Lifted at once: a double click |
+| Two, apart, together or turning | pinch, or turn |
+| Three or four, moving | swipe, or pinch |
+| Four, tap | plain touch, and back |
 
-A tap is under 200 ms and 2 mm. "Right after" is within 300 ms.
+A tap is under 180 ms and 1.3 mm, and the one with four fingers under 300 ms in all. "Right after" is within 180 to
+220 ms. The mouse moves once a touch is no tap any more, so not for its first 1.3 mm. A drag that reaches the edge of
+the glass goes on if the finger comes back within 300 ms.
+
+Swipes and pinches are the desktop's to use. Sway does nothing with them until its config says so:
+
+```
+bindgesture swipe:right workspace prev
+bindgesture swipe:left workspace next
+```
+
+**Resizing a window in Sway** is Super and a drag with the right button: tap Super on [Zygone's
+keyboard](#zygones-keyboard) (Fn page), tap the window with two fingers, and at once drag with one. Tap Super again
+twice to let it go, or press any key.
 
 ## The mouse's speed
 

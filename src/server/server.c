@@ -258,7 +258,7 @@ struct server *server_create(int listen_fd, struct panel *panel,
   server->late_timer = wl_event_loop_add_timer(server->loop, late, server);
   server->empty_timer = wl_event_loop_add_timer(server->loop, empty, server);
   if (!server->vsync_source || !server->late_timer || !server->empty_timer ||
-      wl_display_init_shm(server->display) < 0 ||
+      !touchpad_init(server) || wl_display_init_shm(server->display) < 0 ||
       (listen_fd >= 0 &&
        wl_display_add_socket_fd(server->display, listen_fd) < 0)) {
     wl_display_destroy(server->display);

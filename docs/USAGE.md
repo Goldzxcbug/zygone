@@ -25,7 +25,7 @@ Commands:
 
 Settings:
   mouse PERCENT             The mouse's speed, 10 to 1000, 150 at first
-  touchpad on|off           The touchscreen moves the mouse. Or tap it with three
+  touchpad on|off           The touchscreen moves the mouse. Or tap it with four
                             fingers
   rotate 0|90|180|270       Turn the picture clockwise. The desktop sees a screen
                             of that shape

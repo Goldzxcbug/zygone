@@ -202,8 +202,9 @@ the kept settings to the screen process, which applies them at once.
 
 `src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
 `xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
-`touchpad.c`), one `wl_output` 4, `wp_presentation`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a
-phone with a render node.
+`touchpad.c`, whose swipes, pinches and holds go out through `zwp_pointer_gestures_v1` 3, `gestures.c`), one
+`wl_output` 4, `wp_presentation`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a phone with a render
+node.
 
 - Every window gets the whole panel. A desktop is one window.
 - A window that draws at a whole scale, up to 8, gets the panel in its own units, and its pixels are the panel's. So a desktop's

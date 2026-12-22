@@ -143,7 +143,7 @@ kbase and vgem loaded. The cause is not known. vkcube straight on Zygone showed 
 ## Touch and the mouse
 
 **A finger held on XFCE's desktop opens no menu.** Plain touch has no mouse buttons. Switch to touchpad mode
-(Zygone's menu, Touch, Touchpad, or a three-finger tap) and tap with two fingers for the right button. See
+(Zygone's menu, Touch, Touchpad, or a four-finger tap) and tap with two fingers for the right button. See
 [Touch, mouse and keyboard](INPUT.md#the-touchscreen-as-a-touchpad).
 
 **The desktop's mouse speed setting does nothing.** A desktop inside Zygone cannot read the mouse itself.

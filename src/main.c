@@ -48,7 +48,7 @@ static void usage(FILE *to) {
       "  mouse PERCENT             The mouse's speed, 10 to 1000, 150 at "
       "first\n"
       "  touchpad on|off           The touchscreen moves the mouse. Or tap it "
-      "with three\n"
+      "with four\n"
       "                            fingers\n"
       "  rotate 0|90|180|270       Turn the picture clockwise. The desktop "
       "sees "

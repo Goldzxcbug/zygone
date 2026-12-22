@@ -27,6 +27,7 @@
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/input.h>
 #include <linux/udmabuf.h>
+#include <pointer-gestures-unstable-v1-client-protocol.h>
 #include <presentation-time-client-protocol.h>
 #include <signal.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
@@ -59,7 +60,14 @@ static uint32_t told_refresh;
 static int told_width, told_height, told_times;
 static double touch_x, touch_y, mouse_x, mouse_y, wheel;
 static int touch_downs;
-static int left_down, left_up, right_down, right_up;
+static int left_down, left_up, right_down, right_up, middle_down, middle_up;
+static struct zwp_pointer_gestures_v1 *gestures;
+/* One kind of gesture, as the client heard of it. */
+struct heard {
+  int begins, fingers, ends, cancels;
+  double dx, dy, scale, turned;
+};
+static struct heard swipe, pinch, hold;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
@@ -84,6 +92,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wp_single_pixel_buffer_manager_v1_interface.name))
     pixels = wl_registry_bind(registry, name,
                               &wp_single_pixel_buffer_manager_v1_interface, 1);
+  else if (!strcmp(interface, zwp_pointer_gestures_v1_interface.name))
+    gestures =
+        wl_registry_bind(registry, name, &zwp_pointer_gestures_v1_interface, 3);
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -186,6 +197,8 @@ static void button(void *data, struct wl_pointer *pointer, uint32_t serial,
     state ? left_down++ : left_up++;
   else if (which == BTN_RIGHT)
     state ? right_down++ : right_up++;
+  else if (which == BTN_MIDDLE)
+    state ? middle_down++ : middle_up++;
 }
 static void axis(void *data, struct wl_pointer *pointer, uint32_t time,
                  uint32_t which, wl_fixed_t value) {
@@ -200,6 +213,73 @@ static const struct wl_pointer_listener pointer_listener = {.enter = enter,
                                                             .motion = motion,
                                                             .button = button,
                                                             .axis = axis};
+
+static void heard_begin(struct heard *heard, uint32_t fingers) {
+  heard->begins++;
+  heard->fingers = (int)fingers;
+  heard->dx = heard->dy = heard->turned = 0;
+  heard->scale = 1;
+}
+static void swipe_begin(void *data, struct zwp_pointer_gesture_swipe_v1 *object,
+                        uint32_t serial, uint32_t time, struct wl_surface *on,
+                        uint32_t fingers) {
+  (void)object, (void)serial, (void)time, (void)on;
+  heard_begin(data, fingers);
+}
+static void swipe_update(void *data,
+                         struct zwp_pointer_gesture_swipe_v1 *object,
+                         uint32_t time, wl_fixed_t dx, wl_fixed_t dy) {
+  (void)object, (void)time;
+  struct heard *heard = data;
+  heard->dx += wl_fixed_to_double(dx);
+  heard->dy += wl_fixed_to_double(dy);
+}
+static void swipe_end(void *data, struct zwp_pointer_gesture_swipe_v1 *object,
+                      uint32_t serial, uint32_t time, int32_t cancelled) {
+  (void)object, (void)serial, (void)time;
+  struct heard *heard = data;
+  heard->ends++;
+  heard->cancels += cancelled;
+}
+static const struct zwp_pointer_gesture_swipe_v1_listener swipe_listener = {
+    swipe_begin, swipe_update, swipe_end};
+static void pinch_begin(void *data, struct zwp_pointer_gesture_pinch_v1 *object,
+                        uint32_t serial, uint32_t time, struct wl_surface *on,
+                        uint32_t fingers) {
+  (void)object, (void)serial, (void)time, (void)on;
+  heard_begin(data, fingers);
+}
+static void pinch_update(void *data,
+                         struct zwp_pointer_gesture_pinch_v1 *object,
+                         uint32_t time, wl_fixed_t dx, wl_fixed_t dy,
+                         wl_fixed_t scale, wl_fixed_t rotation) {
+  (void)object, (void)time;
+  struct heard *heard = data;
+  heard->dx += wl_fixed_to_double(dx);
+  heard->dy += wl_fixed_to_double(dy);
+  heard->scale = wl_fixed_to_double(scale);
+  heard->turned += wl_fixed_to_double(rotation);
+}
+static void pinch_end(void *data, struct zwp_pointer_gesture_pinch_v1 *object,
+                      uint32_t serial, uint32_t time, int32_t cancelled) {
+  (void)object;
+  swipe_end(data, NULL, serial, time, cancelled);
+}
+static const struct zwp_pointer_gesture_pinch_v1_listener pinch_listener = {
+    pinch_begin, pinch_update, pinch_end};
+static void hold_begin(void *data, struct zwp_pointer_gesture_hold_v1 *object,
+                       uint32_t serial, uint32_t time, struct wl_surface *on,
+                       uint32_t fingers) {
+  (void)object, (void)serial, (void)time, (void)on;
+  heard_begin(data, fingers);
+}
+static void hold_end(void *data, struct zwp_pointer_gesture_hold_v1 *object,
+                     uint32_t serial, uint32_t time, int32_t cancelled) {
+  (void)object;
+  swipe_end(data, NULL, serial, time, cancelled);
+}
+static const struct zwp_pointer_gesture_hold_v1_listener hold_listener = {
+    hold_begin, hold_end};
 
 /* No two neighbours look the same, so a pixel that is off by one shows. */
 static int turn; /* each picture is another one */
@@ -361,6 +441,16 @@ static void tap(const char *path, int fingers) {
     finger_at(path, i, 300 + 100 * i, 800, i == fingers - 1);
   for (int i = 0; i < fingers; i++)
     finger_at(path, i, -1, 0, i == fingers - 1);
+}
+
+/* Two fingers of a hand in one packet, or with a third one between them. */
+static void two_at(const char *path, int x1, int y1, int x2, int y2) {
+  finger_at(path, 0, x1, y1, false);
+  finger_at(path, 1, x2, y2, true);
+}
+static void row_at(const char *path, int fingers, int x, int y) {
+  for (int i = 0; i < fingers; i++)
+    finger_at(path, i, x < 0 ? -1 : x + 100 * i, y, i == fingers - 1);
 }
 
 /* The keys a wl_keyboard got, as pressed and released. */
@@ -970,6 +1060,25 @@ int main(int argc, char **argv) {
            panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
            1, 1);
 
+    if (!keys_turn) { /* a key held while the touchscreen changes its ways */
+      double x, w;
+      osk_slot(&g, OSK_TEN, 0, &x, &w);
+      finger_at(argv[3], 0, (int)((x + w / 2) * u),
+                height - tall + (int)((g.top[1] + g.tall[1] / 2) * u), true);
+      for (int i = 1; i < 5; i++)
+        finger_at(argv[3], i, 200 + 100 * i, 800, i == 4);
+      for (int i = 1; i < 5; i++)
+        finger_at(argv[3], i, -1, 0, i == 4);
+      settle(display);
+      expect("q held, and four fingers tap: q is let go", keys_count,
+             keys_got[1], 2, KEY_Q * 2);
+      finger_at(argv[3], 0, -1, 0, true);
+      usleep(400000);
+      tap(argv[3], 4); /* back to plain touch */
+      settle(display);
+      keys_count = 0;
+    }
+
     /* Each: finger, row, its kind, slot, and whether this packet lifts it. */
     static const struct {
       int slot, row, kind, col;
@@ -1437,6 +1546,18 @@ int main(int argc, char **argv) {
 
   if (pad) {
     const char *touch = argv[3];
+    if (gestures) {
+      struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+      zwp_pointer_gesture_swipe_v1_add_listener(
+          zwp_pointer_gestures_v1_get_swipe_gesture(gestures, pointer),
+          &swipe_listener, &swipe);
+      zwp_pointer_gesture_pinch_v1_add_listener(
+          zwp_pointer_gestures_v1_get_pinch_gesture(gestures, pointer),
+          &pinch_listener, &pinch);
+      zwp_pointer_gesture_hold_v1_add_listener(
+          zwp_pointer_gestures_v1_get_hold_gesture(gestures, pointer),
+          &hold_listener, &hold);
+    }
     const double x = width / 2 / 2.0, y = height / 2 / 2.0; /* the middle */
     finger_at(touch, 0, 400, 600, true);
     finger_at(touch, 0, 500, 650, true);
@@ -1453,6 +1574,7 @@ int main(int argc, char **argv) {
     expect("a tap is a click", left_down, left_up, 1, 1);
     usleep(400000);
     tap(touch, 2);
+    usleep(300000);
     settle(display);
     expect("two fingers tap the right button", right_down, right_up, 1, 1);
     usleep(400000);
@@ -1487,21 +1609,226 @@ int main(int argc, char **argv) {
     expect("two quick taps are two clicks: a double-click", left_down, left_up,
            4, 4);
     usleep(400000);
+    /* The panel is 70 mm wide: 1.3 mm, a tap's slide, is 20 pixels of 1080. */
+    tap(touch, 2);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 500, 600, true);
+    settle(display);
+    expect("a two-finger tap and a touch hold the right button", right_down,
+           right_up, 2, 1);
+    expect("while the mouse moves", mouse_x, mouse_y, x + 225, y + 37.5);
+    finger_at(touch, 1, 700, 900, true);
+    usleep(150000);
+    settle(display);
+    expect("a second finger does not end the drag", right_down, right_up, 2, 1);
+    row_at(touch, 2, -1, 0);
+    settle(display);
+    expect("lifting both does", right_down, right_up, 2, 2);
+    usleep(400000);
     tap(touch, 3);
+    usleep(300000);
+    settle(display);
+    expect("three fingers tap the middle button", middle_down, middle_up, 1, 1);
+    tap(touch, 3);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 300, 600, true);
+    settle(display);
+    expect("and hold it with a touch right after", middle_down, middle_up, 2,
+           1);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("until it lifts", middle_down, middle_up, 2, 2);
+    usleep(400000);
+
+    /* What is no tap. */
+    finger_at(touch, 0, 400, 600, true);
+    usleep(250000);
+    finger_at(touch, 0, -1, 0, true);
+    usleep(300000);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 430, 600, true);
+    finger_at(touch, 0, -1, 0, true);
+    usleep(300000);
+    settle(display);
+    expect("a slow tap and one that slid click nothing", left_down, left_up, 4,
+           4);
+
+    /* A drag that runs out of glass: the finger may come back for more. */
+    tap(touch, 1);
+    finger_at(touch, 0, 900, 600, true);
+    finger_at(touch, 0, 1060, 600, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("a drag lifted at the edge goes on", left_down, left_up, 5, 4);
+    finger_at(touch, 0, 500, 600, true);
+    finger_at(touch, 0, 600, 600, true);
+    usleep(400000);
+    settle(display);
+    expect("with a finger that comes back", left_down, left_up, 5, 4);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("and ends away from it", left_down, left_up, 5, 5);
+    usleep(400000);
+    tap(touch, 1);
+    finger_at(touch, 0, 900, 600, true);
+    finger_at(touch, 0, 1060, 600, true);
+    finger_at(touch, 0, -1, 0, true);
+    usleep(400000);
+    settle(display);
+    expect("or when no finger comes", left_down, left_up, 6, 6);
+
+    /* Swipes, pinches and holds. */
+    const int clicks = left_down + right_down + middle_down;
+    swipe = pinch = hold = (struct heard){0};
+    row_at(touch, 3, 300, 800);
+    row_at(touch, 3, 400, 800);
+    row_at(touch, 3, 500, 840);
+    settle(display);
+    expect("three fingers swipe", swipe.begins, swipe.fingers, 1, 3);
+    expect("as far as the mouse would go", swipe.dx, swipe.dy, 150, 30);
+    row_at(touch, 3, -1, 0);
+    settle(display);
+    expect("and the swipe ends", swipe.ends, swipe.cancels, 1, 0);
+    row_at(touch, 4, 300, 800);
+    row_at(touch, 4, 300, 1000);
+    settle(display);
+    expect("four fingers swipe too", swipe.begins, swipe.fingers, 2, 4);
+    expect("down", swipe.dx, swipe.dy, 0, 150);
+    row_at(touch, 4, -1, 0);
+    settle(display);
+    expect("and that is no tap", swipe.ends, swipe.cancels, 2, 0);
+    expect("nor a pinch", pinch.begins, 0, 0, 0);
+
+    wheel = 0;
+    two_at(touch, 500, 700, 500, 900);
+    two_at(touch, 500, 650, 500, 950); /* tells what it is: scale 1 is here */
+    two_at(touch, 500, 500, 500, 1100);
+    settle(display);
+    expect("two fingers that part pinch", pinch.begins, pinch.fingers, 1, 2);
+    expect("to twice the size, with no scroll", pinch.scale, wheel, 2, 0);
+    two_at(touch, 800, 800, 200, 800);
+    settle(display);
+    expect("a quarter turn clockwise", pinch.turned, pinch.scale, 90, 2);
+    row_at(touch, 2, -1, 0);
+    settle(display);
+    expect("and the pinch ends", pinch.ends, pinch.cancels, 1, 0);
+
+    two_at(touch, 500, 700, 500, 900);
+    two_at(touch, 500, 650, 500, 950);
+    two_at(touch, 500, 500, 500, 1100);
+    finger_at(touch, 1, -1, 0, true);
+    finger_at(touch, 1, 500, 700, true); /* 200 apart now, not 600 */
+    settle(display);
+    expect("a pinch whose finger lands anew keeps its size", pinch.scale,
+           pinch.turned, 2, 0);
+    two_at(touch, 500, 500, 500, 800);
+    settle(display);
+    expect("and goes on from it", pinch.scale, pinch.begins, 3, 2);
+    row_at(touch, 2, -1, 0);
+    settle(display);
+
+    two_at(touch, 400, 800, 500, 800);
+    usleep(160000);
+    two_at(touch, 378, 800, 500, 800); /* so far a scroll */
+    two_at(touch, 340, 800, 560, 800);
+    settle(display);
+    expect("a scroll that turns out to be a pinch", pinch.begins, pinch.ends, 3,
+           2);
+    row_at(touch, 2, -1, 0);
+    settle(display);
+
+    hold = (struct heard){0};
+    row_at(touch, 3, 300, 800);
+    settle(display);
+    settle(display);
+    expect("three fingers at rest hold", hold.begins, hold.fingers, 1, 3);
+    row_at(touch, 3, 500, 800);
+    settle(display);
+    expect("until they move, which cancels it", hold.ends, hold.cancels, 1, 1);
+    expect("for a swipe", swipe.begins, swipe.ends, 3, 2);
+    /* The kernel lost events: where the fingers are is not known any more. */
+    const struct input_event lost[] = {{.type = EV_SYN, .code = SYN_DROPPED},
+                                       {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(touch, lost, sizeof(lost));
+    settle(display);
+    expect("fingers taken away cancel the swipe", swipe.ends, swipe.cancels, 3,
+           1);
+    row_at(touch, 3, -1, 0);
+    usleep(300000);
+    settle(display);
+    expect("no gesture clicks", left_down + right_down + middle_down, 0, clicks,
+           0);
+    tap(touch, 1);
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 500, 600, true);
+    send_events(touch, lost, sizeof(lost));
+    settle(display);
+    expect("a drag whose finger is taken away lets go", left_down, left_up, 7,
+           7);
+    finger_at(touch, 0, -1, 0, true);
+    usleep(400000);
+
+    /* Another finger in the slot, with no packet in which the old one lifts. */
+    finger_at(touch, 0, 700, 600, true);
+    finger_at(touch, 0, 400, 600, true);
+    settle(display);
+    const double here_x = mouse_x, here_y = mouse_y;
+    const struct input_event other[] = {
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 77},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 900},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = 1500},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(touch, other, sizeof(other));
+    settle(display);
+    expect("a new finger in an old one's slot moves nothing", mouse_x, mouse_y,
+           here_x, here_y);
+    finger_at(touch, 0, -1, 0, true);
+    usleep(400000);
+
+    touch_x = touch_y = 0;
+    tap(touch, 4);
     finger_at(touch, 0, 401, 601, true);
     finger_at(touch, 0, -1, 0, true);
     settle(display);
-    expect("three fingers tap, and a finger is a touch again", touch_x, touch_y,
+    expect("four fingers tap, and a finger is a touch again", touch_x, touch_y,
            200.5, 300.5);
-    expect("that clicks nothing", left_down, right_down, 4, 1);
+    expect("that clicks nothing", left_down, right_down, 7, 2);
     usleep(400000);
     tap(touch, 3);
-    finger_at(touch, 0, 400, 600, true);
-    finger_at(touch, 0, 400, 700, true);
+    finger_at(touch, 0, 403, 603, true);
     finger_at(touch, 0, -1, 0, true);
     settle(display);
-    expect("and after three more it moves the mouse", mouse_x, mouse_y, x + 150,
-           y + 112.5);
+    expect("three fingers do not", touch_x, touch_y, 201.5, 301.5);
+    usleep(400000);
+    for (int i = 0; i < 4; i++, usleep(80000)) /* as on a piano's keys */
+      finger_at(touch, i, 300 + 100 * i, 800, true);
+    for (int i = 0; i < 4; i++, usleep(80000))
+      finger_at(touch, i, -1, 0, true);
+    finger_at(touch, 0, 405, 605, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("nor do four that take their time", touch_x, touch_y, 202.5, 302.5);
+    usleep(400000);
+    tap(touch, 4);
+    const double before_x = mouse_x, before_y = mouse_y;
+    finger_at(touch, 0, 400, 600, true);
+    finger_at(touch, 0, 400, 500, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("and after four more it moves the mouse", mouse_x, mouse_y, before_x,
+           before_y - 75);
+
+    /* A window that goes in the middle of a swipe still hears it end. */
+    row_at(touch, 3, 300, 800);
+    row_at(touch, 3, 400, 800);
+    settle(display);
+    xdg_toplevel_destroy(toplevel);
+    xdg_surface_destroy(xdg);
+    wl_surface_destroy(surface);
+    row_at(touch, 3, 500, 800);
+    row_at(touch, 3, -1, 0);
+    settle(display);
+    expect("a swipe ends without its window", swipe.begins, swipe.ends, 4, 4);
     return failed;
   }
 

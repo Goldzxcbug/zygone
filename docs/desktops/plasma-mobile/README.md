@@ -24,7 +24,7 @@ PulseAudio needs [one more file](../../sound/pulseaudio/README.md).
   applet. See [Inside Plasma](../plasma/README.md#inside-plasma).
 - **The on-screen keyboard opens for a finger, not the pointer.** With `maliit-keyboard` as KWin's keyboard
   (`InputMethod=/usr/share/applications/com.github.maliit.keyboard.desktop` and `VirtualKeyboardEnabled=true`
-  under `[Wayland]` in `kwinrc`), a tap opens it, a click in touchpad mode does not. Tap with three fingers
+  under `[Wayland]` in `kwinrc`), a tap opens it, a click in touchpad mode does not. Tap with four fingers
   first.
 
 ---

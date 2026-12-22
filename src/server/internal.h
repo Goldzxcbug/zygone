@@ -41,16 +41,73 @@ struct pointer {
   int focus_x, focus_y, focus_scale, hot_x, hot_y;
 };
 
+/* touchpad.c's states. */
+enum tap {
+  TAP_SAME, /* only in its table: stay */
+  TAP_IDLE,
+  TAP_ONE, /* fingers that may be a tap still */
+  TAP_ONE_HELD,
+  TAP_TWO,
+  TAP_TWO_HELD,
+  TAP_TWO_LESS_ONE, /* one of them lifted in time */
+  TAP_THREE,
+  TAP_THREE_HELD,
+  TAP_THREE_LESS_ONE,
+  TAP_THREE_LESS_TWO,
+  TAP_TAPPED, /* the button is down, from here to TAP_DRAG_AGAIN */
+  TAP_DRAG_OR_TAP,
+  TAP_DRAG,
+  TAP_DRAG_TWO,    /* with a second finger */
+  TAP_DRAG_PAUSED, /* lifted at the edge */
+  TAP_DRAG_AGAIN,
+  TAP_DEAD, /* no tap any more, whatever these fingers do */
+  TAP_STATES
+};
+
+enum motion {
+  MOTION_NONE,
+  MOTION_UNKNOWN,
+  MOTION_HOLD,
+  MOTION_MOUSE,
+  MOTION_SCROLL,
+  MOTION_SWIPE,
+  MOTION_PINCH
+};
+
 enum gesture { GESTURE_SWIPE, GESTURE_PINCH, GESTURE_HOLD, GESTURES };
 
+struct pad_finger {
+  bool down, landed, lifted;         /* the last two in this packet */
+  double x, y, dx, dy, tap_x, tap_y; /* in panel pixels */
+  double from_x, from_y;             /* where it was when the motion began */
+};
+
 struct pad {
-  bool on;  /* the touchscreen moves the mouse */
-  int most; /* fingers at once in this touch, 0 between two */
-  int64_t began_ms, tapped_ms; /* this touch, and the last tap of one finger */
-  double slid;                 /* how far this touch went, in panel pixels */
-  bool dragging, scrolling;
-  bool held; /* a tap's press, its release waiting for AGAIN_MS */
-  struct wl_event_source *release;
+  bool on; /* the touchscreen moves the mouse */
+  struct pad_finger fingers[MAX_FINGERS];
+  struct wl_event_source *tap_timer, *hold_timer, *count_timer;
+
+  enum tap tap;
+  int touching;    /* fingers, as far as the taps have heard */
+  uint32_t button; /* that a tap holds, or 0 */
+
+  enum motion motion;
+  int count, next_count; /* fingers in it, and what COUNT_MS will make it */
+  int64_t began_ms;
+  struct pad_finger *first, *second; /* the two that are followed */
+  struct scroll {
+    bool across, along; /* the axes it is on */
+    int across_ms, along_ms;
+    double x, y; /* where it goes, in mm */
+    int64_t last_ms;
+  } scroll;
+  struct pinch {
+    double distance, angle, x, y, began; /* began: the distance then */
+  } pinch;
+
+  int most; /* fingers at once in this touch, for the tap of four */
+  bool no_tap;
+  int64_t most_ms; /* when its first finger landed */
 };
 
 struct keyboard {
@@ -441,10 +498,17 @@ void seat_drop(struct server *server);
 void seat_release_all(struct server *server);
 
 /* touchpad.c */
-/* After each packet of the touchscreen's: how many fingers are down, and how
- * far those that were down before went, on average, in panel pixels. */
-void touchpad_packet(struct server *server, int fingers, double dx, double dy);
+bool touchpad_init(struct server *server);
 void touchpad_destroy(struct server *server);
+/* Each finger that landed, moved or lifted, in panel pixels, and then the end
+ * of the packet. In plain touch too. */
+void touchpad_finger(struct server *server, int slot, bool down, double x,
+                     double y);
+void touchpad_packet(struct server *server);
+/* A finger that lifted with no packet of its own to say so. */
+void touchpad_lift(struct server *server, int slot);
+/* The fingers were taken away: no tap, and nothing stays pressed. */
+void touchpad_cancel(struct server *server);
 void seat_init(struct server *server);
 void seat_finish(struct server *server);
 void output_init(struct server *server);
