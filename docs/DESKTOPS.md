@@ -537,7 +537,8 @@ in `terrain`. See [Devices](DEVICES.md#the-guests-gpu-is-the-guests-business).
 What was run that day:
 
 - **Plasma, Android's UI on, on both phones:** it started by itself with Zygone. Stopped, as by a logout, it
-  stayed down, and Android was back. After `zygone stop` and `zygone start` it was back.
+  stayed down, and Android was back. After `zygone stop` and a new start of Zygone (then `zygone start`, now
+  `zygone daemon`) it was back.
 - **Plasma in a takeover, on the M14,** with the container stopped first, so that Zygone booted it: Plasma came
   up during the container's boot. `zygone stop` gave Android back and stopped the container.
 - **XFCE, on the M14,** with an earlier path unit (`PathExists=`): it started with Zygone, both units ended when
