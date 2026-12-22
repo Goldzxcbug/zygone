@@ -352,8 +352,20 @@ static void more_stage(const struct canvas *c, const struct server *server,
   for (int i = 1; i < MENU_ROWS; i++)
     draw_round_rect(c, (l + 44) * u, rh * i * u, 252 * u, u, 0, divider);
 
-  /* Two switches, then Brightness and Android. */
   double t = 0; /* the row's top */
+  const bool pressed = target == LEAVE;
+  glyph(c, ANDROID, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
+        sheet);
+  text_from(c, u, l + 44, t + 24, 14, 130, draw_colour(INK, 1), "Android");
+  if (pressed)
+    draw_round_rect(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u,
+                    draw_colour(INK, 1));
+  draw_round_frame(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u, u,
+                   draw_colour(INK, pressed ? 1 : 0.40));
+  draw_text(c, (l + 260) * u, (t + 24) * u, 12 * u, 60 * u,
+            draw_colour(pressed ? 0 : INK, 1), "Return");
+
+  t += rh;
   switch_row(c, u, t, target == KEYBOARD_ROW, KEYBOARD, "Keyboard", true,
              server->osk.shown);
 
@@ -376,19 +388,6 @@ static void more_stage(const struct canvas *c, const struct server *server,
             value);
   key(c, u, l + MENU_BRIGHTER_X, t + 24, 28, PLUS, 14, target == BRIGHTER,
       percent <= 0 || percent >= 100);
-
-  t += rh;
-  const bool pressed = target == LEAVE;
-  glyph(c, ANDROID, (l + 12) * u, (t + 14) * u, 20 * u, draw_colour(LABEL, 1),
-        sheet);
-  text_from(c, u, l + 44, t + 24, 14, 130, draw_colour(INK, 1), "Android");
-  if (pressed)
-    draw_round_rect(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u,
-                    draw_colour(INK, 1));
-  draw_round_frame(c, (l + 224) * u, (t + 10) * u, 72 * u, 28 * u, 14 * u, u,
-                   draw_colour(INK, pressed ? 1 : 0.40));
-  draw_text(c, (l + 260) * u, (t + 24) * u, 12 * u, 60 * u,
-            draw_colour(pressed ? 0 : INK, 1), "Return");
 }
 
 static int mouse_percent(const struct server *server) {
@@ -664,18 +663,18 @@ static int card_target(const struct server *server, double x, double y) {
       return -1;
     const int row = (int)((y + server->menu.scroll) / MENU_ROW_H);
     const int percent = server->menu.brightness;
-    if (row == 0)
+    if (row == 0 && x >= 216 && x <= 304)
+      return LEAVE;
+    if (row == 1)
       return KEYBOARD_ROW;
-    if (row == 1 && has_camera(server->panel))
+    if (row == 2 && has_camera(server->panel))
       return CUTOUT;
-    if (row == 2 && fabs(x - MENU_DIMMER_X) <= 22 &&
+    if (row == 3 && fabs(x - MENU_DIMMER_X) <= 22 &&
         percent > MENU_BRIGHTNESS_LEAST)
       return DIMMER;
-    if (row == 2 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
+    if (row == 3 && fabs(x - MENU_BRIGHTER_X) <= 22 && percent > 0 &&
         percent < 100)
       return BRIGHTER;
-    if (row == 3 && x >= 216 && x <= 304)
-      return LEAVE;
   }
   return -1;
 }

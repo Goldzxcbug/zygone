@@ -626,7 +626,7 @@ static void open_keyboard(struct wl_display *display, const char *touch,
       {cx + (menu_tab_x(MENU_MORE) + MENU_TAB_W / 2.0) * u,
        cy + (MENU_TAB_Y + MENU_TAB_H / 2.0) * u},
       {cx + (MENU_LIST_X + 100) * u,
-       cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u}};
+       cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u}};
   for (int i = 0; i < 3; i++) {
     const int x = (int)taps[i][0], y = (int)taps[i][1];
     tap_at(touch, turn ? glass_w - 1 - y : x, turn ? x : y);
@@ -1340,9 +1340,9 @@ int main(int argc, char **argv) {
 
   if (more) {
     /* The menu's More list, on a phone whose camera takes the TOP lines above
-     * the glass: Brightness's plus asks for 10 more, and "Use the camera area"
-     * gives the window those lines. Touches are on the touchscreen, which
-     * covers the camera's lines too. */
+     * the glass: Return is at the top, and "Use the camera area" gives the
+     * window those lines. Touches are on the touchscreen, which covers the
+     * camera's lines too. */
     const int top = atoi(argv[8]);
     wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
     wl_surface_commit(surface);
@@ -1359,7 +1359,8 @@ int main(int argc, char **argv) {
     if (scroll) {
       /* A finger down on the list and 40 moves up, all read at once as a phone
        * reads a backlog: drawn a few times, not 40 (run.sh counts). At the
-       * bottom of the list, Android's Return is where Brightness was. */
+       * bottom of the list, Brightness is where the camera's switch was: its
+       * plus asks for 10 more. */
       struct input_event burst[2 + 41 * 2 + 2];
       size_t n = 0;
       const int lx = (int)(cx + (MENU_LIST_X + 100) * u),
@@ -1379,17 +1380,17 @@ int main(int argc, char **argv) {
       burst[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
       send_events(argv[3], burst, n * sizeof(burst[0]));
       settle(display);
-      tap_at(argv[3], (int)(cx + (MENU_LIST_X + 260) * u),
+      tap_at(argv[3], (int)(cx + (MENU_LIST_X + MENU_BRIGHTER_X) * u),
              (int)(cy + (MENU_LIST_Y + MENU_LIST_H - MENU_ROW_H / 2.0) * u) +
                  top);
       settle(display);
       return failed;
     }
-    tap_at(argv[3], (int)(cx + (MENU_LIST_X + MENU_BRIGHTER_X) * u),
-           (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u) + top);
+    tap_at(argv[3], (int)(cx + (MENU_LIST_X + 260) * u),
+           (int)(cy + (MENU_LIST_Y + MENU_ROW_H / 2.0) * u) + top);
     settle(display);
     tap_at(argv[3], (int)(cx + (MENU_LIST_X + 100) * u),
-           (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 1.5) * u) + top);
+           (int)(cy + (MENU_LIST_Y + MENU_ROW_H * 2.5) * u) + top);
     for (int i = 0; i < 30 && told_height == height; i++)
       settle(display);
     expect("Use the camera area: the size told", told_width, told_height, width,

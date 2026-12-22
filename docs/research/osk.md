@@ -4,7 +4,7 @@
 > Written on 20 December 2026 by a design agent for variant B, "Phone keyboard with a terminal strip", which
 > Ravindu picked on the design canvas over a full PC layout (A) and swipe-to-corner keys (C). Built as written,
 > with these changes:
-> - More's rows are Keyboard, Use the camera area, Brightness, Android, so the two switches sit together.
+> - More's rows are Android, Keyboard, Use the camera area, Brightness, so the two switches sit together.
 > - Shift locked is Caps Lock, which is not Shift, so a "+Shift" key still sends its own Shift then (section 8
 >   said nothing extra).
 > - The strip's keys get no bubble: there is no room above them in the keyboard's picture.

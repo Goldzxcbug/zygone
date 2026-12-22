@@ -108,14 +108,14 @@ HIDE=1 server
 check "Back to Android without a takeover: no frame, no touch, and both again after show" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H hidden $SERVER
 check "the server ends after it" ended
 MENU=1 TOP=40 server
-check "the menu's More: Brightness's plus, and the camera's lines for the window" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H more 40
+check "the menu's More: Return at the top, and the camera's lines for the window" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H more 40
 check "the server ends after it" ended
-check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/log"
+check "Return asked for Android" grep -q "^leave$" "$T/log"
 MENU=1 server
-check "More's list: 40 moves read at once, then Return at its bottom" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H scroll 0
+check "More's list: 40 moves read at once, then Brightness at its bottom" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H scroll 0
 check "the server ends after it" ended
 check "the 40 moves were drawn a few times, not 40" menus 1 20
-check "Return was where the list's bottom shows" grep -q "^leave$" "$T/log"
+check "Brightness's plus asked for 70 %, from 60" grep -q "^brightness 70$" "$T/log"
 MENU=1 server
 check "Zygone's keyboard: from More, the window above it, Shift, Ctrl, a held layer, Caps, Hide" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H keyboard
 check "the server ends after it" ended

@@ -66,7 +66,7 @@ static inline double menu_tab_x(int tab) { return 12 + tab * 63; }
 #define MENU_DIMMER_X 194
 #define MENU_BRIGHTER_X 282
 #define MENU_BRIGHTNESS_LEAST 10 /* the menu never blacks the panel out */
-#define MENU_ROWS 4              /* Keyboard, Camera, Brightness, Android */
+#define MENU_ROWS 4              /* Android, Keyboard, Camera, Brightness */
 /* How far the list scrolls, in u. The scroll bar at card x 323 to 326. */
 #define MENU_LIST_MOST                                                         \
   (MENU_ROWS * MENU_ROW_H > MENU_LIST_H ? MENU_ROWS * MENU_ROW_H - MENU_LIST_H \
