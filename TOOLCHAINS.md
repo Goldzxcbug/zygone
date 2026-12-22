@@ -42,14 +42,6 @@ the module zip of both programs and its `SHA256SUMS`. `zygone help` names the co
 the commit's time in UTC, so two builds of one commit print the same help. A tag that does not match `ZG_VERSION`
 fails there.
 
-## The app's key
-
-Droidspaces' key signs this app too. With `KEYSTORE_PASSWORD` set, `make app` uses `droidspaces.keystore` in the
-repository's root, which git ignores, or the file `KEYSTORE` names. `KEY_PASSWORD` is for a key with a password of
-its own. Without a password it makes a throwaway key in `output/`, and such an app has to be uninstalled before the
-released one installs. CI takes the same from the secrets `RELEASE_KEYSTORE`, the file in base64,
-`KEYSTORE_PASSWORD` and `KEY_PASSWORD`, and publishes no release without the first two.
-
 ## Submodules
 
 Pinned:
