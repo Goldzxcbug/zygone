@@ -471,6 +471,20 @@ static bool take_request(char *name, size_t size) {
   return true;
 }
 
+/* ColorOS's refresh rate switch, which the screen process holds while the
+ * panel is ours (Power.java), is the whole phone's. Given back here too: that
+ * process may have been killed or crashed holding it. */
+static void give_back_refresh_rate(void) {
+  static bool oplus; /* only a yes is kept: without Android's UI it is gone */
+  char out[128];
+  if (!oplus)
+    oplus =
+        RUN(out, sizeof(out), "service", "check", "oplus_vrr_service") == 0 &&
+        strstr(out, ": found");
+  if (oplus)
+    RUN(NULL, 0, "service", "call", "oplus_vrr_service", "1", "i32", "0");
+}
+
 /* One visit of a guest, from its first client until the panel is Android's
  * again. While a takeover runs, the panel already is the guest's. */
 static enum end visit(struct daemon *d, int first) {
@@ -727,6 +741,7 @@ static enum end visit(struct daemon *d, int first) {
   close(pair[0]);
   if (!wait_child(pid, 20))
     end_child(pid);
+  give_back_refresh_rate();
   if (!ours && end != END_TAKEOVER)
     rotation_release();
   if (ours && !booted) {

@@ -47,6 +47,7 @@ public final class Screen {
         watchTurns();
         boolean served = serve(new Surface(layer), n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10],
                 n[11], n[12], n[13], n[14]);
+        Power.holdRefreshRate(false);
         System.exit(served ? 0 : 1);
     }
 
@@ -64,6 +65,7 @@ public final class Screen {
             flinger.linkToDeath(() -> {
                 System.err.println("SurfaceFlinger is gone");
                 pin(0); // audioserver's, so it still answers
+                Power.holdRefreshRate(false);
                 Runtime.getRuntime().halt(1);
             }, 0);
         } catch (ReflectiveOperationException | RuntimeException | android.os.RemoteException e) {
@@ -177,6 +179,7 @@ public final class Screen {
             turnBack(t);
         }
         t.setLayer(layer, Integer.MAX_VALUE - 1).setVisibility(layer, true).apply();
+        Power.holdRefreshRate(true);
         if (backlight < 0) {
             stayAwake();
             return;
@@ -188,6 +191,7 @@ public final class Screen {
     /** Called by serve() when Android's UI shows again over a guest that stays: only with Android's UI up. */
     private static void hide() {
         new SurfaceControl.Transaction().setVisibility(layer, false).apply();
+        Power.holdRefreshRate(false);
         if (awake != null && awake.isHeld())
             awake.release(); // Android turns the panel off again as it likes
     }
