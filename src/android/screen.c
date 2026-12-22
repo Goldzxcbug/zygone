@@ -14,19 +14,57 @@ static const char *last_number(const char *text) {
   return colon ? colon + 1 : "";
 }
 
-/* One line of 'dumpsys display' says how far Android has turned the panel:
- * -1 when it does not. */
-static void display_info(struct screen_info *screen) {
-  char line[16384]; /* a phone with many modes has a long one */
-  screen->turn = -1;
+/* Two lines of 'dumpsys display' say how Android has turned the panel, which
+ * modes it has, and how fast Android lets apps draw. The fastest mode at the
+ * size the panel runs at, within that, is its rate: an adaptive panel idles
+ * slower, at 50 on a ColorOS tablet that does 120, and a desktop told that
+ * would keep to it. 0 when the lines are not there. */
+static int display_info(struct screen_info *screen) {
+  static char line[16384]; /* a phone with many modes has a long one */
+  screen->turn = -1;       /* not known */
   if (RUN(line, sizeof(line), "sh", "-c",
-          "dumpsys display | grep -m 1 mOverrideDisplayInfo=DisplayInfo") != 0)
-    return;
+          "dumpsys display | awk '/mOverrideDisplayInfo=DisplayInfo/ && !a++ "
+          "|| /mDisplayModeSpecs=/ && !b++'") != 0)
+    return 0;
   const char *at = strstr(line, ", rotation ");
   int rotation;
   if (at && sscanf(at, ", rotation %d", &rotation) == 1 && rotation >= 0 &&
       rotation <= 3)
     screen->turn = rotation * 90;
+  int active = -1, width = 0, height = 0;
+  double active_fps = 0;
+  at = strstr(line, ", mode ");
+  if (!at || sscanf(at, ", mode %d", &active) != 1)
+    return 0;
+  double fastest = 0;
+  for (int pass = 0; pass < 2; pass++)
+    for (at = strstr(line, "{id="); at; at = strstr(at + 1, "{id=")) {
+      int id, w, h;
+      double fps;
+      if (sscanf(at, "{id=%d, width=%d, height=%d, fps=%lf", &id, &w, &h,
+                 &fps) != 4)
+        continue;
+      if (pass == 0 && id == active) {
+        width = w;
+        height = h;
+        active_fps = fps;
+      } else if (pass == 1 && w == width && h == height && fps > fastest) {
+        fastest = fps;
+      }
+    }
+  /* 14 and newer: "primary=physical: (0.0 144.0) render:  (0.0 120.0)",
+   * 11 to 13: "primaryRefreshRateRange=[0 120]" */
+  double least, most = 0;
+  at = strstr(line, "primary=physical:");
+  if (at && (at = strstr(at, "render:")))
+    sscanf(at, "render: (%lf %lf)", &least, &most);
+  else if ((at = strstr(line, "primaryRefreshRateRange=[")))
+    sscanf(at, "primaryRefreshRateRange=[%lf %lf]", &least, &most);
+  if (most < 1) /* Android 10 says no limit: the rate it runs at now */
+    fastest = active_fps;
+  else if (most < fastest)
+    fastest = most;
+  return (int)(fastest + 0.5);
 }
 
 int android_turn(void) {
@@ -120,13 +158,15 @@ bool screen_read(struct screen_info *screen) {
         "cannot read the screen's size from 'wm size'. Is Android running?\n");
     return false;
   }
-  display_info(screen);
-  /* The first line is the time of one refresh in ns. */
-  const long long ns =
-      RUN(period, sizeof(period), "dumpsys", "SurfaceFlinger", "--latency") == 0
-          ? atoll(period)
-          : 0;
-  screen->hz = ns > 0 ? (int)((1000000000LL + ns / 2) / ns) : 60;
+  screen->hz = display_info(screen);
+  if (screen->hz < 1) {
+    /* The first line is the time of one refresh in ns, at the pace now. */
+    const long long ns = RUN(period, sizeof(period), "dumpsys",
+                             "SurfaceFlinger", "--latency") == 0
+                             ? atoll(period)
+                             : 0;
+    screen->hz = ns > 0 ? (int)((1000000000LL + ns / 2) / ns) : 60;
+  }
   if (RUN(out, sizeof(out), "sh", "-c",
           /* The device's own line, which has the panel upright. */
           "dumpsys display | grep -m 1 'DisplayDeviceInfo{' | grep -m 1 -o "
