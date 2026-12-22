@@ -16,7 +16,7 @@
             android:exported="true"
             android:launchMode="singleInstance"
             android:process=":show"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@style/Invisible">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
