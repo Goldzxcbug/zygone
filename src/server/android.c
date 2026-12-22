@@ -191,7 +191,9 @@ static void control(int control_fd, void *data) {
     server_show(screen->server);
     break;
   case CONTROL_DEVICE:
-    if (fd >= 0)
+    if (fd >= 0 && message.pad.width > 0)
+      server_add_pad(screen->server, fd, &message.pad);
+    else if (fd >= 0)
       server_add_device(screen->server, fd, message.keyboard, message.mouse);
     break;
   case CONTROL_MOUSE:

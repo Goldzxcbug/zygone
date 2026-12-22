@@ -124,7 +124,7 @@ struct input {
   struct {
     char path[32];
     int fd;
-  } devices[MAX_DEVICES];  /* keyboards and mice, grabbed */
+  } devices[MAX_DEVICES];  /* keyboards, mice and touchpads, grabbed */
   int device_count, watch; /* watch is readable when one comes or goes */
 };
 bool input_open(struct input *input, bool grab);
@@ -138,10 +138,11 @@ void input_close(struct input *input);
  * uinput copy. False, and nothing taken, where a copy cannot be made. */
 bool input_take_keys(struct input *input);
 void input_give_keys(struct input *input);
-/* Finds one keyboard or mouse that is new, and forgets those that are gone.
- * False when there is none. Call it again until then. */
-bool input_new_device(struct input *input, int *fd, bool *keyboard,
-                      bool *mouse);
+/* Finds one keyboard, mouse or touchpad that is new, and forgets those that are
+ * gone. False when there is none. Call it again until then. */
+struct touchpad; /* control.h's */
+bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
+                      struct touchpad *pad);
 struct pressed {
   bool volume_up, volume_down, volume_down_released, power;
 };

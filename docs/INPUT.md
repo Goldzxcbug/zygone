@@ -79,10 +79,18 @@ bindgesture swipe:left workspace next
 keyboard](#zygones-keyboard) (Fn page), tap the window with two fingers, and at once drag with one. Tap Super again
 twice to let it go, or press any key.
 
+## A real touchpad
+
+One in a keyboard cover, or on USB or Bluetooth, has the gestures above but the tap with four fingers, whether the
+touchscreen is a touchpad or not. Zygone takes it until the visit ends, as it does a mouse.
+
+Its buttons work too. On a clickpad, which is pressed down anywhere, the fingers on it say which button: one is left,
+two are right, three are middle. Hold it down to drag, with another finger if you like.
+
 ## The mouse's speed
 
 Menu, Speed, then − or +: a step slower or faster, from 10 to 1000 percent, 150 by default. It sets a
-plugged-in mouse and one finger in touchpad mode. A desktop's own mouse setting does nothing: it only hears
+plugged-in mouse and one finger on a touchpad of either kind. A desktop's own mouse setting does nothing: it only hears
 where the pointer is.
 
 ## A USB mouse or keyboard

@@ -84,6 +84,7 @@ void server_resized(struct server *server) {
   wl_resource_for_each(resource, &server->outputs)
       describe(resource, server->panel);
   shell_resized(server);
+  seat_resized(server);
   struct pointer *pointer = &server->pointer;
   if (pointer->x >= server->panel->width)
     pointer->x = server->panel->width - 1;

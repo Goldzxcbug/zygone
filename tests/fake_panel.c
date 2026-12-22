@@ -11,6 +11,9 @@
  *
  * With TOUCHPAD set the touchscreen moves the mouse, as a laptop's does.
  *
+ * PAD names a fifo that takes a real touchpad's events: a clickpad 70 mm wide
+ * and high, like the panel's width, with two units for each of its pixels.
+ *
  * CONTROL names a fifo that is read as a guest's control pipe.
  *
  * VSYNC_MS makes its clock tick that many milliseconds apart, whatever HZ says,
@@ -606,6 +609,20 @@ int main(int argc, char **argv) {
       !server_add_device(server, open(argv[7], O_RDWR | O_NONBLOCK | O_CLOEXEC),
                          true, true)) {
     perror(argv[7]);
+    return 1;
+  }
+  if (getenv("PAD") &&
+      !server_add_pad(server,
+                      open(getenv("PAD"), O_RDWR | O_NONBLOCK | O_CLOEXEC),
+                      &(struct touchpad){.x = 100,
+                                         .y = 50,
+                                         .width = 2 * glass_w,
+                                         .height = 2 * glass_w,
+                                         .width_mm = 70,
+                                         .height_mm = 70,
+                                         .clickpad = 1,
+                                         .pressure = 1})) {
+    perror(getenv("PAD"));
     return 1;
   }
   if (getenv("CONTROL")) {

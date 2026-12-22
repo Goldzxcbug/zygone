@@ -9,7 +9,7 @@ trap cleanup EXIT
 export ASAN_OPTIONS=detect_leaks=0
 
 server() { # runs until its last window is gone
-    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device" "$T/control"
+    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device" "$T/control" "$T/pad"
     ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" ${DEVICE:+"$T/device"} >"$T/log" 2>&1 & SERVER=$!
     for _ in $(seq 50); do [ -S "$T/socket" ] && return; sleep 0.1; done
 }
@@ -153,6 +153,10 @@ check "the server ends after it" ended
 
 TOUCHPAD=1 server
 check "the touchscreen as a touchpad: move, click, scroll, drag, and back" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pad
+check "the server ends after it" ended
+
+DEVICE= PAD=$T/pad CONTROL=$T/control server
+check "a real touchpad: the same gestures, its button, and the touchscreen stays one" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pad" $W $H hwpad "$T/control"
 check "the server ends after it" ended
 
 # The guest's control pipe. What is not a setting, however it comes, changes nothing: a rotation or another

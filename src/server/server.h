@@ -66,6 +66,11 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
 /* The same from a keyboard, a mouse, or one that is both. Takes the fd. */
 bool server_add_device(struct server *server, int fd, bool keyboard,
                        bool mouse);
+/* The same from a real touchpad, which moves the mouse in either mode of the
+ * touchscreen. Takes the fd. */
+struct touchpad; /* control.h's */
+bool server_add_pad(struct server *server, int fd,
+                    const struct touchpad *shape);
 /* The client's own descriptor of /dev/kgsl-3d0. Takes the fd. */
 void server_add_gpu(struct server *server, int pid, int fd);
 /* In percent: 100 is a pixel for each step of the mouse. No desktop can set it,

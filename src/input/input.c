@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "control.h"
 #include "zygone.h"
 
 #include <fcntl.h>
@@ -45,6 +46,56 @@ static bool is_keyboard(const struct abilities *a) {
 static bool is_mouse(const struct abilities *a) {
   return has_bit(a->rel, REL_X) && has_bit(a->rel, REL_Y) &&
          has_bit(a->key, BTN_LEFT);
+}
+
+/* As udev tells one: for fingers, not for a pen, and not on a screen. */
+static bool is_touchpad(const struct abilities *a) {
+  return has_bit(a->key, BTN_TOOL_FINGER) && !has_bit(a->key, BTN_TOOL_PEN) &&
+         !has_bit(a->prop, INPUT_PROP_DIRECT) && has_bit(a->abs, ABS_MT_SLOT) &&
+         has_bit(a->abs, ABS_MT_POSITION_X) &&
+         has_bit(a->abs, ABS_MT_POSITION_Y);
+}
+
+/* 0 when the axis does not say. */
+static double length_mm(const struct input_absinfo *axis) {
+  return axis->resolution > 0
+             ? ((double)axis->maximum - axis->minimum) / axis->resolution
+             : 0;
+}
+
+/* No width if it is not one that can be used. */
+static struct touchpad touchpad_of(int fd, const struct abilities *a) {
+  struct input_absinfo x, y;
+  if (!is_touchpad(a) || ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &x) < 0 ||
+      ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &y) < 0)
+    return (struct touchpad){0};
+  int width, height;
+  if (__builtin_sub_overflow(x.maximum, x.minimum, &width) ||
+      __builtin_sub_overflow(y.maximum, y.minimum, &height) || width < 1 ||
+      height < 1) {
+    printf("a touchpad with axes from %d to %d and %d to %d is left alone\n",
+           x.minimum, x.maximum, y.minimum, y.maximum);
+    return (struct touchpad){0};
+  }
+  double width_mm = length_mm(&x), height_mm = length_mm(&y);
+  /* Some get their unit wrong: one in a tablet's keyboard said 691 mm. Then
+   * only its shape is right, and 69x50 is what libinput takes for one that
+   * says nothing. */
+  if (width_mm < 20 || width_mm > 300 || height_mm < 10 || height_mm > 300) {
+    const double says_x = width_mm, says_y = height_mm;
+    height_mm = says_x > 0 && says_y > 0 ? 69 * says_y / says_x : 50;
+    width_mm = 69;
+    printf("a touchpad that says it is %.0fx%.0f mm is taken for %.0fx%.0f\n",
+           says_x, says_y, width_mm, height_mm);
+  }
+  return (struct touchpad){.x = x.minimum,
+                           .y = y.minimum,
+                           .width = width,
+                           .height = height,
+                           .width_mm = (float)width_mm,
+                           .height_mm = (float)height_mm,
+                           .clickpad = has_bit(a->prop, INPUT_PROP_BUTTONPAD),
+                           .pressure = has_bit(a->abs, ABS_MT_PRESSURE)};
 }
 
 /* Zygone's own copies of a button device are not the phone's. */
@@ -112,8 +163,8 @@ bool input_open(struct input *input, bool grab) {
   return true;
 }
 
-bool input_new_device(struct input *input, int *fd, bool *keyboard,
-                      bool *mouse) {
+bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
+                      struct touchpad *pad) {
   char events[4096];
   while (read(input->watch, events, sizeof(events)) > 0) {
   }
@@ -136,7 +187,9 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard,
     const struct abilities a = abilities(device);
     *keyboard = is_keyboard(&a);
     *mouse = is_mouse(&a);
-    if ((!*keyboard && !*mouse) || ioctl(device, EVIOCGRAB, 1) < 0) {
+    *pad = *keyboard || *mouse ? (struct touchpad){0} : touchpad_of(device, &a);
+    if ((!*keyboard && !*mouse && !pad->width) ||
+        ioctl(device, EVIOCGRAB, 1) < 0) {
       close(device);
       continue;
     }
@@ -324,7 +377,11 @@ void input_close(struct input *input) {
   for (int i = 0; i < input->key_count; i++)
     close(input->keys[i]);
   for (int i = 0; i < input->device_count; i++) {
-    ioctl(input->devices[i].fd, EVIOCGRAB, 0);
+    const struct abilities a = abilities(input->devices[i].fd);
+    if (is_touchpad(&a)) /* Android follows its slots too */
+      give_touch(input->devices[i].fd);
+    else
+      ioctl(input->devices[i].fd, EVIOCGRAB, 0);
     close(input->devices[i].fd);
   }
   if (input->watch >= 0)

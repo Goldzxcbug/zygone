@@ -1,12 +1,13 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* The touchscreen as a laptop's touchpad, for desktops whose buttons are too
- * small for a finger. docs/INPUT.md has the gestures.
+/* Touchpads: the touchscreen as one, for desktops whose buttons are too small
+ * for a finger, and real ones. docs/INPUT.md has the gestures.
  *
  * It behaves as libinput does with its defaults, and its states, times and
  * distances are from src/evdev-mt-touchpad-tap.c and
- * src/evdev-mt-touchpad-gestures.c there, less what a phone has no use for:
- * palms, thumbs at rest and buttons to press down. Their notice:
+ * src/evdev-mt-touchpad-gestures.c there, less palms and thumbs at rest. But a
+ * clickpad's button goes by the number of fingers, which is libinput's other
+ * way: no corner of it has to be found blind. Their notice:
  *
  * Copyright (c) 2013-2015 Red Hat, Inc.
  *
@@ -226,7 +227,7 @@ static void motion_end(struct pad *pad, bool cancelled) {
     pointer_scroll(pad->server, 0, 0);
     pointer_frame(pad->server);
   } else if (was == MOTION_HOLD || was == MOTION_SWIPE || was == MOTION_PINCH) {
-    gestures_end(pad->server, cancelled);
+    gestures_end(pad, cancelled);
   }
 }
 
@@ -258,7 +259,7 @@ static int hold_time(void *data) {
   if (pad->motion == MOTION_UNKNOWN && !dragging(pad) &&
       pad->tap != TAP_DRAG_OR_TAP) {
     pad->motion = MOTION_HOLD;
-    gestures_begin(pad->server, GESTURE_HOLD, pad->count);
+    gestures_begin(pad, GESTURE_HOLD, pad->count);
   }
   return 0;
 }
@@ -297,11 +298,11 @@ static void motion_begin(struct pad *pad, enum motion motion) {
   if (motion == MOTION_SCROLL)
     pad->scroll = (struct scroll){0};
   if (motion == MOTION_SWIPE)
-    gestures_begin(pad->server, GESTURE_SWIPE, pad->count);
+    gestures_begin(pad, GESTURE_SWIPE, pad->count);
   if (motion == MOTION_PINCH) {
     pad->pinch = pinch_now(pad);
     pad->pinch.began = fmax(pad->pinch.distance, 1);
-    gestures_begin(pad->server, GESTURE_PINCH, pad->count);
+    gestures_begin(pad, GESTURE_PINCH, pad->count);
   }
 }
 
@@ -389,7 +390,7 @@ static void motion_step(struct pad *pad, double dx, double dy) {
     pointer_scroll(pad->server, -dx * SCROLL, -dy * SCROLL);
     pointer_frame(pad->server);
   } else if (pad->motion == MOTION_SWIPE && (dx != 0 || dy != 0)) {
-    gestures_update(pad->server, dx * speed, dy * speed, 1, 0);
+    gestures_update(pad, dx * speed, dy * speed, 1, 0);
   } else if (pad->motion == MOTION_PINCH) {
     const struct pinch was = pad->pinch, now = pinch_now(pad);
     if (now.x == was.x && now.y == was.y && now.distance == was.distance &&
@@ -397,10 +398,43 @@ static void motion_step(struct pad *pad, double dx, double dy) {
       return;
     pad->pinch = now;
     pad->pinch.began = was.began;
-    gestures_update(pad->server, (now.x - was.x) * speed,
-                    (now.y - was.y) * speed, now.distance / was.began,
+    gestures_update(pad, (now.x - was.x) * speed, (now.y - was.y) * speed,
+                    now.distance / was.began,
                     remainder(now.angle - was.angle, 360));
   }
+}
+
+/* A finger that moves the mouse and a thumb that presses are further apart than
+ * two fingers of a click: libinput's 40 mm, and 20 from top to bottom. */
+static bool side_by_side(struct pad *pad) {
+  pick_two(pad);
+  const struct pad_finger *a = pad->first, *b = pad->second;
+  return mm(pad, fabs(a->x - b->x)) <= 40 && mm(pad, fabs(a->y - b->y)) <= 20;
+}
+
+/* The buttons to press down. True while one is: nothing is a tap then. */
+static bool clicks(struct pad *pad, int down) {
+  const bool held = pad->keys[0] || pad->keys[1] || pad->keys[2];
+  if (held) {
+    let_go(pad);
+    wl_event_source_timer_update(pad->tap_timer, 0);
+    pad->tap = down > 0 ? TAP_DEAD : TAP_IDLE;
+    pad->touching = down;
+  }
+  for (int i = 0; i < 3; i++) {
+    if (pad->keys[i] == (pad->clicks[i] != 0))
+      continue;
+    uint32_t button = pad->clicks[i]; /* the fingers may be others by now */
+    if (pad->keys[i])
+      button = !pad->clickpad || i > 0          ? BTN_LEFT + (uint32_t)i
+               : down > 2                       ? BTN_MIDDLE
+               : down == 2 && side_by_side(pad) ? BTN_RIGHT
+                                                : BTN_LEFT;
+    pad->clicks[i] = pad->keys[i] ? button : 0;
+    pointer_button(pad->server, button, pad->keys[i]);
+    pointer_frame(pad->server);
+  }
+  return held;
 }
 
 /* The fingers that count, when they stayed as many as they are for a while. */
@@ -478,19 +512,23 @@ void touchpad_finger(struct pad *pad, int slot, bool down, double x, double y) {
 
 void touchpad_packet(struct pad *pad) {
   int down = 0;
+  const struct pad_finger *most = &pad->fingers[0]; /* that moved the most */
   bool changed = false;
   double dx = 0, dy = 0;
   for (int i = 0; i < MAX_FINGERS; i++) {
     const struct pad_finger *finger = &pad->fingers[i];
     down += finger->down;
     changed |= finger->landed || finger->lifted;
+    if (hypot(finger->dx, finger->dy) > hypot(most->dx, most->dy))
+      most = finger;
     dx += finger->dx;
     dy += finger->dy;
   }
   const bool other_way = pad == &pad->server->pad && four_tapped(pad, down);
   if (pad->on) {
+    const bool held = clicks(pad, down), pressing = held && pad->clickpad;
     count(pad, down, changed);
-    for (int i = 0; i < MAX_FINGERS; i++) {
+    for (int i = 0; !held && i < MAX_FINGERS; i++) {
       const struct pad_finger *finger = &pad->fingers[i];
       if (finger->landed) {
         pad->touching++;
@@ -502,14 +540,18 @@ void touchpad_packet(struct pad *pad) {
         tap_event(pad, SLIDES, finger);
       }
     }
-    if (dragging(pad) && down > 0) { /* the mouse, however many fingers */
+    /* The mouse, however many fingers. */
+    if ((dragging(pad) || pressing) && down > 0) {
       if (pad->motion != MOTION_MOUSE)
         motion_begin(pad, MOTION_MOUSE);
       pad->count = 1;
       pad->next_count = 0;
     }
+    /* A thumb that presses is never quite still, and no reason to go half as
+     * far. */
     if (down > 0 && pad->count <= 4 && !pad->next_count)
-      motion_step(pad, dx / down, dy / down);
+      motion_step(pad, pressing ? most->dx : dx / down,
+                  pressing ? most->dy : dy / down);
   }
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct pad_finger *finger = &pad->fingers[i];
@@ -531,6 +573,8 @@ void touchpad_lift(struct pad *pad, int slot) {
 void touchpad_cancel(struct pad *pad) {
   motion_end(pad, true);
   let_go(pad);
+  pad->keys[0] = pad->keys[1] = pad->keys[2] = false;
+  clicks(pad, 0);
   wl_event_source_timer_update(pad->tap_timer, 0);
   pad->tap = TAP_IDLE;
   pad->touching = pad->count = pad->next_count = pad->most = 0;
@@ -548,7 +592,9 @@ bool touchpad_init(struct pad *pad, struct server *server) {
 }
 
 void touchpad_destroy(struct pad *pad) {
-  wl_event_source_remove(pad->tap_timer);
-  wl_event_source_remove(pad->hold_timer);
-  wl_event_source_remove(pad->count_timer);
+  struct wl_event_source *const timers[] = {pad->tap_timer, pad->hold_timer,
+                                            pad->count_timer};
+  for (int i = 0; i < 3; i++)
+    if (timers[i]) /* not when touchpad_init() failed half way */
+      wl_event_source_remove(timers[i]);
 }

@@ -95,6 +95,10 @@ struct pad {
   int touching;    /* fingers, as far as the taps have heard */
   uint32_t button; /* that a tap holds, or 0 */
 
+  bool clickpad;      /* its one button is all of it: the fingers say which */
+  bool keys[3];       /* left, right and middle, down as the device says */
+  uint32_t clicks[3]; /* the mouse button each of them holds, or 0 */
+
   enum motion motion;
   int count, next_count; /* fingers in it, and what COUNT_MS will make it */
   int64_t began_ms;
@@ -171,11 +175,12 @@ struct server {
   struct wl_list seats;   /* wl_seat resources */
   struct wl_list outputs; /* wl_output resources */
   uint32_t capabilities;  /* of the seat, they come with the devices */
-  struct wl_list devices; /* struct device.link: keyboards and mice */
+  struct wl_list devices; /* struct device.link: keyboards, mice, touchpads */
   struct pointer pointer;
   struct pad pad;
   struct wl_list gestures[GESTURES]; /* resources, of each kind */
   enum gesture gesture;              /* the last that began */
+  const struct pad *gesturing;       /* the touchpad it is on, or NULL */
   struct {
     bool open;               /* the card, else only the handle shows */
     int tab;                 /* enum menu_tab, the card's */
@@ -436,13 +441,14 @@ bool single_pixel_get(struct wl_resource *buffer, uint32_t *pixel);
 /* constraints.c */
 void constraints_init(struct server *server);
 
-/* gestures.c: for the client under the mouse. One at a time. */
+/* gestures.c: for the client under the mouse. One at a time, and only its own
+ * touchpad goes on with it or ends it. */
 void gestures_init(struct server *server);
-void gestures_begin(struct server *server, enum gesture gesture, int fingers);
+void gestures_begin(const struct pad *pad, enum gesture gesture, int fingers);
 /* In panel pixels, the scale since the begin, and degrees since the last. */
-void gestures_update(struct server *server, double dx, double dy, double scale,
+void gestures_update(const struct pad *pad, double dx, double dy, double scale,
                      double turned);
-void gestures_end(struct server *server, bool cancelled);
+void gestures_end(const struct pad *pad, bool cancelled);
 
 /* data.c */
 void data_init(struct server *server);
@@ -507,6 +513,8 @@ void keyboard_release_all(struct server *server);
  * let go: they are Android's again. server_add_touch() brings one back. */
 void seat_drop(struct server *server);
 void seat_release_all(struct server *server);
+/* The picture has another size. */
+void seat_resized(struct server *server);
 
 /* touchpad.c */
 bool touchpad_init(struct pad *pad, struct server *server);

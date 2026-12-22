@@ -3,7 +3,7 @@
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
  * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four |
- * pad | small]
+ * pad | hwpad | small]
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
@@ -50,6 +50,7 @@ static struct wl_compositor *compositor;
 static struct wl_subcompositor *subcompositor;
 static struct wl_shm *shm;
 static struct wl_seat *seat;
+static uint32_t seat_has;
 static struct xdg_wm_base *base;
 static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_presentation *presentation;
@@ -69,6 +70,13 @@ struct heard {
 };
 static struct heard swipe, pinch, hold;
 
+static void seat_can(void *data, struct wl_seat *which, uint32_t what) {
+  (void)data;
+  (void)which;
+  seat_has = what;
+}
+static const struct wl_seat_listener seat_listener = {.capabilities = seat_can};
+
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
   (void)data;
@@ -80,9 +88,10 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
         wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
   else if (!strcmp(interface, wl_shm_interface.name))
     shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
-  else if (!strcmp(interface, wl_seat_interface.name))
+  else if (!strcmp(interface, wl_seat_interface.name)) {
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
-  else if (!strcmp(interface, xdg_wm_base_interface.name))
+    wl_seat_add_listener(seat, &seat_listener, NULL);
+  } else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
   else if (!strcmp(interface, wp_presentation_interface.name))
     presentation =
@@ -453,6 +462,21 @@ static void row_at(const char *path, int fingers, int x, int y) {
     finger_at(path, i, x < 0 ? -1 : x + 100 * i, y, i == fingers - 1);
 }
 
+/* The same on the real touchpad, in the panel's pixels: PAD in fake_panel.c. */
+static void pad_at(const char *path, int slot, int x, int y, bool ends) {
+  finger_at(path, slot, x < 0 ? -1 : 100 + 2 * x, 50 + 2 * y, ends);
+}
+static void pad_two(const char *path, int x1, int y1, int x2, int y2) {
+  pad_at(path, 0, x1, y1, false);
+  pad_at(path, 1, x2, y2, true);
+}
+static void pad_button(const char *path, int down) {
+  const struct input_event press[] = {
+      {.type = EV_KEY, .code = BTN_LEFT, .value = down},
+      {.type = EV_SYN, .code = SYN_REPORT}};
+  send_events(path, press, sizeof(press));
+}
+
 /* The keys a wl_keyboard got, as pressed and released. */
 static uint32_t keys_got[32];
 static int keys_count;
@@ -646,6 +670,7 @@ int main(int argc, char **argv) {
   if (argc < 7)
     return 2;
   const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
+             hwpad = argc > 7 && !strcmp(argv[7], "hwpad"),
              small = argc > 7 && !strcmp(argv[7], "small"),
              late = argc > 7 && !strcmp(argv[7], "late"),
              turned = argc > 8 && !strcmp(argv[7], "turned"),
@@ -664,9 +689,10 @@ int main(int argc, char **argv) {
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              window = kwin && argc > 8 && !strcmp(argv[8], "window"),
-             gpu_memory = argc > 7 && !pad && !small && !late && !turned &&
-                          !turning && !viewport && !pixel && !liar && !menu &&
-                          !more && !ghost && !hidden && !volume && !keyboard,
+             gpu_memory = argc > 7 && !pad && !hwpad && !small && !late &&
+                          !turned && !turning && !viewport && !pixel && !liar &&
+                          !menu && !more && !ghost && !hidden && !volume &&
+                          !keyboard,
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -1484,7 +1510,8 @@ int main(int argc, char **argv) {
   wl_surface_commit(child);
   wl_surface_commit(surface);
   wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
-  wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
+  if (!hwpad)
+    wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
   settle(display);
   expect("size at the scale", told_width, told_height, width / SCALE,
          height / SCALE);
@@ -1572,6 +1599,177 @@ int main(int argc, char **argv) {
         return 1;
       }
     }
+    return failed;
+  }
+
+  if (hwpad) {
+    const char *touch = argv[3], *real = argv[4];
+    for (int i = 0; i < 4; i++) { /* kept over new fingers; slot 4 has none */
+      const struct input_event presses[] = {
+          {.type = EV_ABS, .code = ABS_MT_SLOT, .value = i},
+          {.type = EV_ABS, .code = ABS_MT_PRESSURE, .value = 50},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      send_events(real, presses, sizeof(presses));
+    }
+    settle(display);
+    expect("a touchpad nobody uses is no mouse", seat_has & 1, 0, 0, 0);
+    pad_at(real, 0, 400, 600, true);
+    settle(display);
+    expect("its first finger makes it one", seat_has & 1, 0, 1, 0);
+    pad_at(real, 0, -1, 0, true);
+    if (!(seat_has & WL_SEAT_CAPABILITY_POINTER))
+      return 1; /* asking for a pointer would end us */
+    struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+    wl_pointer_add_listener(pointer, &pointer_listener, NULL);
+    zwp_pointer_gesture_pinch_v1_add_listener(
+        zwp_pointer_gestures_v1_get_pinch_gesture(gestures, pointer),
+        &pinch_listener, &pinch);
+    settle(display);
+    usleep(400000);
+    const double x = width / 2 / 2.0, y = height / 2 / 2.0; /* the middle */
+    const int downs = left_down;
+
+    pad_two(real, 300, 500, 400, 500);
+    pad_two(real, 300, 600, 400, 600);
+    row_at(real, 2, -1, 0);
+    settle(display);
+    expect("two fingers scroll before the mouse ever moved", wheel < 0,
+           right_down, 1, 0);
+    pad_at(real, 4, 100, 100, false); /* a slot with no pressure: no finger */
+    pad_at(real, 0, 400, 600, true);
+    pad_at(real, 0, 500, 650, true);
+    pad_at(real, 4, -1, 0, false);
+    pad_at(real, 0, -1, 0, true);
+    settle(display);
+    expect("a finger moves the mouse as far as on the touchscreen", mouse_x,
+           mouse_y, x + 75, y + 37.5);
+    usleep(400000);
+    pad_at(real, 0, 400, 600, true);
+    pad_at(real, 0, -1, 0, true);
+    usleep(300000);
+    settle(display);
+    expect("a tap clicks", left_down - downs, left_up, 1, 1);
+    usleep(400000);
+    pad_two(real, 500, 500, 500, 700);
+    pad_two(real, 500, 450, 500, 750);
+    pad_two(real, 500, 300, 500, 900);
+    settle(display);
+    expect("two that part pinch", pinch.begins, pinch.scale, 1, 2);
+    row_at(real, 2, -1, 0);
+    settle(display);
+
+    /* The button under it. The kernel may send it before the fingers. */
+    pad_at(real, 0, 400, 600, true);
+    pad_button(real, 1);
+    settle(display);
+    expect("pressed down with one finger: left", left_down, left_up, 2, 1);
+    pad_at(real, 0, 500, 600, true);
+    settle(display);
+    expect("and held it drags", mouse_x, mouse_y, x + 150, y + 37.5);
+    pad_button(real, 0);
+    pad_at(real, 0, -1, 0, true);
+    usleep(300000);
+    settle(display);
+    expect("once, with no tap after it", left_down, left_up, 2, 2);
+    const struct input_event press = {
+        .type = EV_KEY, .code = BTN_LEFT, .value = 1};
+    send_events(real, &press, sizeof(press));
+    pad_two(real, 300, 500, 400, 500);
+    settle(display);
+    expect("with two fingers: right", right_down, right_up, 1, 0);
+    row_at(real, 2, -1, 0);
+    pad_button(real, 0);
+    settle(display);
+    expect("which is let go when they lifted first", right_down, right_up, 1,
+           1);
+    for (int i = 0; i < 3; i++)
+      pad_at(real, i, 300 + 100 * i, 500, i == 2);
+    pad_button(real, 1);
+    pad_button(real, 0);
+    row_at(real, 3, -1, 0);
+    settle(display);
+    expect("with three: middle", middle_down, middle_up, 1, 1);
+    usleep(400000);
+
+    /* The thumb presses at the bottom, not quite still, and a finger moves. */
+    wheel = 0;
+    pad_two(real, 500, 300, 500, 1000);
+    pad_button(real, 1);
+    pad_two(real, 400, 300, 501, 1000);
+    settle(display);
+    expect("a thumb far from the finger is no second one", left_down,
+           right_down, 3, 1);
+    expect("and does not slow the drag", mouse_x, mouse_y, x + 75, y + 37.5);
+    expect("nor make it a scroll", wheel, 0, 0, 0);
+    const struct input_event lost[] = {{.type = EV_SYN, .code = SYN_DROPPED},
+                                       {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(real, lost, sizeof(lost));
+    settle(display);
+    expect("events that got lost let the button go", left_down, left_up, 3, 3);
+    pad_button(real, 0);
+    row_at(real, 2, -1, 0);
+    usleep(400000);
+
+    /* The touchscreen is the touchscreen all the while. */
+    for (int i = 0; i < 4; i++)
+      pad_at(real, i, 300 + 100 * i, 500, i == 3);
+    row_at(real, 4, -1, 0);
+    finger_at(touch, 0, 401, 601, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("four fingers tapped on it leave the touchscreen as it is", touch_x,
+           touch_y, 200.5, 300.5);
+    expect("and nothing else was clicked", left_down + right_down + middle_down,
+           left_up + right_up + middle_up, 5, 5);
+    usleep(400000);
+    tap(touch, 4); /* a touchpad too now */
+    for (int i = 0; i < 4; i++)
+      pad_at(real, i, 300 + 100 * i, 500, i == 3);
+    row_at(real, 4, -1, 0);
+    settle(display);
+    touch_x = touch_y = 0;
+    finger_at(touch, 0, 401, 601, true);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("in touchpad mode too", touch_x, touch_y, 0, 0);
+    usleep(400000);
+
+    /* Both are touchpads now, and each keeps to its own. */
+    const int begins = pinch.begins, ends = pinch.ends;
+    pad_two(real, 500, 500, 500, 700);
+    pad_two(real, 500, 450, 500, 750);
+    pad_two(real, 500, 400, 500, 800);
+    finger_at(touch, 0, 401, 601, true); /* rests there: a hold */
+    usleep(400000);
+    finger_at(touch, 0, -1, 0, true);
+    settle(display);
+    expect("a finger that rests on one leaves the other's pinch alone",
+           pinch.begins - begins, pinch.ends - ends, 1, 0);
+    row_at(real, 2, -1, 0);
+    settle(display);
+    expect("which ends with its own fingers", pinch.ends - ends, 0, 1, 0);
+    usleep(400000);
+    const int held = left_down, let = left_up;
+    pad_at(real, 0, 400, 600, true);
+    pad_button(real, 1);
+    tap(touch, 4); /* the touchscreen again */
+    settle(display);
+    expect("a held button stays down when the touchscreen's mode changes",
+           left_down - held, left_up - let, 1, 0);
+    pad_button(real, 0);
+    pad_at(real, 0, 500, 1500, true);
+    settle(display);
+    const int control = open(argv[8], O_WRONLY | O_CLOEXEC);
+    if (control < 0 || write(control, "scale 200\n", 10) != 10)
+      perror(argv[8]);
+    close(control);
+    usleep(300000);
+    settle(display);
+    pad_at(real, 0, 501, 1500, true);
+    settle(display);
+    /* It is at the bottom, and the leap would be up by a third or more. */
+    expect("a zoom under a resting finger does not make the mouse leap",
+           mouse_y > 500, 0, 1, 0);
     return failed;
   }
 

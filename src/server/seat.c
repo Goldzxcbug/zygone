@@ -1,5 +1,6 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "../include/control.h"
 #include "internal.h"
 
 #include <errno.h>
@@ -32,6 +33,9 @@ struct touch_device {
   bool pressure; /* it has the axis: a slot without pressure is no finger */
   bool dropped;  /* the kernel lost events, ignore the rest of this packet */
   struct finger fingers[MAX_FINGERS];
+  struct pad *pad;       /* the server's, or a real touchpad's own */
+  struct touchpad shape; /* a real touchpad's, no width for the touchscreen */
+  struct pad own;
 };
 
 /* Every wl_touch of the client that owns the finger's surface. */
@@ -100,10 +104,56 @@ static bool pressed(const struct touch_device *device,
   return finger->id >= 0 && (!device->pressure || finger->pressure > 0);
 }
 
+static void add_capabilities(struct server *server, uint32_t more) {
+  const uint32_t had = server->capabilities;
+  server->capabilities |= more;
+  struct wl_resource *seat;
+  if (server->capabilities != had)
+    wl_resource_for_each(seat, &server->seats)
+        wl_seat_send_capabilities(seat, server->capabilities);
+}
+
+/* A real touchpad's packet: its place on the panel is nowhere, so neither the
+ * menu nor a client's touch has a part in it. */
+static void end_pad_packet(struct touch_device *device) {
+  struct server *server = device->server;
+  struct pad *pad = device->pad;
+  const struct touchpad *shape = &device->shape;
+  const double pixels =
+      (double)server->panel->width / server->panel->width_mm; /* in a mm */
+  bool used = pad->keys[0] || pad->keys[1] || pad->keys[2];
+  pad->width = shape->width_mm * pixels;
+  pad->height = shape->height_mm * pixels;
+  for (int i = 0; i < MAX_FINGERS; i++) {
+    struct finger *finger = &device->fingers[i];
+    const bool on = pressed(device, finger);
+    used |= on;
+    if (finger->changed)
+      touchpad_finger(
+          pad, i, on,
+          ((double)finger->x - shape->x) * pad->width / shape->width,
+          ((double)finger->y - shape->y) * pad->height / shape->height);
+    finger->changed = false;
+  }
+  /* Only now, not when it was found: Samsung's phones have a touchpad that
+   * nobody ever uses, and a desktop would take it for a mouse. */
+  if (used)
+    add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
+  if (used && (!server->pointer.visible || !server->pointer.focus)) {
+    pointer_motion(server, 0, 0); /* a scroll may come first */
+    pointer_frame(server);
+  }
+  touchpad_packet(pad);
+}
+
 static void end_packet(struct touch_device *device) {
   struct server *server = device->server;
   if (server->events.active)
     server->events.active(server->events.data, true);
+  if (device->shape.width) {
+    end_pad_packet(device);
+    return;
+  }
   struct wl_resource *touch;
   struct wl_client *clients[MAX_FINGERS] = {0};
   const bool pad = server->pad.on;
@@ -190,7 +240,7 @@ static void lift_all(struct touch_device *device) {
     device->fingers[i].keys = false;
     device->fingers[i].id = -1;
   }
-  touchpad_cancel(&device->server->pad);
+  touchpad_cancel(device->pad);
   end_packet(device);
 }
 
@@ -246,7 +296,12 @@ static void handle(struct touch_device *device, const struct input_event *event,
     device->dropped = false;
     return;
   }
-  if (event->type != EV_ABS || device->dropped)
+  if (device->dropped)
+    return;
+  if (device->shape.width && event->type == EV_KEY && event->code >= BTN_LEFT &&
+      event->code <= BTN_MIDDLE)
+    device->pad->keys[event->code - BTN_LEFT] = event->value && send;
+  if (event->type != EV_ABS)
     return;
   if (event->code == ABS_MT_SLOT) {
     device->slot = event->value;
@@ -261,7 +316,7 @@ static void handle(struct touch_device *device, const struct input_event *event,
      * own. */
     if (event->value >= 0 && finger->id != event->value) {
       finger->touching = false; /* its place says nothing of the old one's */
-      touchpad_lift(&device->server->pad, device->slot);
+      touchpad_lift(device->pad, device->slot);
       if (finger->down) {
         finger_up(device->server, finger, device->slot);
         finger_forget(finger);
@@ -302,16 +357,22 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
   return 0;
 }
 
-/* Keyboards and mice */
+/* Keyboards, mice and touchpads */
 
 struct device {
   struct server *server;
   struct wl_event_source *source;
   struct wl_list link;
   int fd, dx, dy;
+  struct touch_device *touch; /* a touchpad's fingers, else NULL */
 };
 
 static void device_free(struct device *device) {
+  if (device->touch) {
+    touchpad_cancel(device->touch->pad);
+    touchpad_destroy(device->touch->pad);
+    free(device->touch);
+  }
   wl_event_source_remove(device->source);
   wl_list_remove(&device->link);
   close(device->fd);
@@ -366,22 +427,15 @@ static int device_ready(int fd, uint32_t mask, void *data) {
     return 0;
   }
   for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    if (device->server->shown)
+    if (device->touch)
+      handle(device->touch, &events[i], device->server->shown);
+    else if (device->server->shown)
       device_event(device, &events[i]);
   return 0;
 }
 
-static void add_capabilities(struct server *server, uint32_t more) {
-  const uint32_t had = server->capabilities;
-  server->capabilities |= more;
-  struct wl_resource *seat;
-  if (server->capabilities != had)
-    wl_resource_for_each(seat, &server->seats)
-        wl_seat_send_capabilities(seat, server->capabilities);
-}
-
-bool server_add_device(struct server *server, int fd, bool keyboard,
-                       bool mouse) {
+/* Takes the fd. */
+static struct device *add_device(struct server *server, int fd) {
   struct device *device = calloc(1, sizeof(*device));
   if (device)
     device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
@@ -389,13 +443,49 @@ bool server_add_device(struct server *server, int fd, bool keyboard,
   if (!device || !device->source) {
     free(device);
     close(fd);
-    return false;
+    return NULL;
   }
   device->server = server;
   device->fd = fd;
   wl_list_insert(&server->devices, &device->link);
+  return device;
+}
+
+bool server_add_device(struct server *server, int fd, bool keyboard,
+                       bool mouse) {
+  if (!add_device(server, fd))
+    return false;
   add_capabilities(server, (keyboard ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
                                (mouse ? WL_SEAT_CAPABILITY_POINTER : 0));
+  return true;
+}
+
+bool server_add_pad(struct server *server, int fd,
+                    const struct touchpad *shape) {
+  struct touch_device *touch =
+      shape->width > 0 && shape->height > 0 ? calloc(1, sizeof(*touch)) : NULL;
+  if (!touch) {
+    close(fd);
+    return false;
+  }
+  *touch = (struct touch_device){.server = server,
+                                 .fd = fd,
+                                 .pressure = shape->pressure,
+                                 .pad = &touch->own,
+                                 .shape = *shape};
+  touch->own.on = true;
+  touch->own.clickpad = shape->clickpad;
+  const bool ready = touchpad_init(touch->pad, server);
+  struct device *device = ready ? add_device(server, fd) : NULL;
+  if (!device) {
+    if (!ready)
+      close(fd);
+    touchpad_destroy(touch->pad);
+    free(touch);
+    return false;
+  }
+  device->touch = touch;
+  ask_device(touch);
   return true;
 }
 
@@ -412,10 +502,8 @@ void server_touchpad(struct server *server, bool on) {
     return;
   if (server->touch_device)
     lift_all(server->touch_device); /* what is under way is the old mode's */
-  if (!on) {
-    pointer_release_all(server);
+  if (!on)
     pointer_hide(server);
-  }
   pad->on = on;
   if (on) {
     add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
@@ -441,9 +529,20 @@ void seat_drop(struct server *server) {
   }
 }
 
+/* A finger that rests on a real touchpad starts anew: its place is in pixels of
+ * the old size, and the next move would leap. */
+void seat_resized(struct server *server) {
+  struct device *device;
+  wl_list_for_each(device, &server->devices, link) if (device->touch)
+      touchpad_cancel(device->touch->pad);
+}
+
 void seat_release_all(struct server *server) {
   if (server->touch_device)
     lift_all(server->touch_device);
+  struct device *device;
+  wl_list_for_each(device, &server->devices, link) if (device->touch)
+      lift_all(device->touch);
   osk_release(server);
   keyboard_release_all(server);
   pointer_release_all(server);
@@ -461,7 +560,8 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
                                   .fd = fd,
                                   .max_x = max_x,
                                   .max_y = max_y,
-                                  .pressure = pressure};
+                                  .pressure = pressure,
+                                  .pad = &server->pad};
   ask_device(device); /* a finger can come down where the last one was */
   device->source = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
                                         touch_ready, device);

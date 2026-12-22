@@ -64,6 +64,7 @@ it on the panel**.
 - [x] The volume keys are the desktop's while it is shown, with Android's media volume held at its top, and
   the power key passed on through uinput (A16, A01; 19 December)
 - [x] The touchscreen as a touchpad, for desktops made for a mouse
+- [ ] A real touchpad, as in a keyboard cover: on the fake panel only so far, nobody has used one yet
 - [x] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
 - [x] Settings on the phone itself: the pipe `/run/zygone/control` in the guest, and Zygone's menu behind a
       handle on the screen's edge. Both on the S10 with Plasma.

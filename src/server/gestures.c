@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* Swipes, pinches and holds of the touchscreen as a touchpad (touchpad.c), for
- * the client under the mouse. A nested KWin or wlroots takes them as if they
- * came from a laptop's touchpad. */
+/* Swipes, pinches and holds on a touchpad, or the touchscreen as one
+ * (touchpad.c), for the client under the mouse. A nested KWin or wlroots takes
+ * them as if they came from a laptop's touchpad. */
 #include "internal.h"
 
 #include <pointer-gestures-unstable-v1-server-protocol.h>
@@ -15,8 +15,16 @@
       r, &(server)                                                             \
               ->gestures[(server)->gesture]) if (wl_resource_get_user_data(r))
 
-void gestures_begin(struct server *server, enum gesture gesture, int fingers) {
+void gestures_begin(const struct pad *pad, enum gesture gesture, int fingers) {
+  struct server *server = pad->server;
   const struct surface *focus = server->pointer.focus;
+  /* Another touchpad's, still under way: a finger that only rests there gives
+   * way, a swipe or a pinch does not. */
+  if (server->gesturing && server->gesture != GESTURE_HOLD)
+    return;
+  if (server->gesturing)
+    gestures_end(server->gesturing, true);
+  server->gesturing = pad;
   server->gesture = gesture;
   if (!focus)
     return;
@@ -39,8 +47,11 @@ void gestures_begin(struct server *server, enum gesture gesture, int fingers) {
   }
 }
 
-void gestures_update(struct server *server, double dx, double dy, double scale,
+void gestures_update(const struct pad *pad, double dx, double dy, double scale,
                      double turned) {
+  struct server *server = pad->server;
+  if (server->gesturing != pad)
+    return;
   const struct pointer *pointer = &server->pointer;
   const wl_fixed_t x = wl_fixed_from_double(dx / pointer->focus_scale),
                    y = wl_fixed_from_double(dy / pointer->focus_scale);
@@ -56,7 +67,11 @@ void gestures_update(struct server *server, double dx, double dy, double scale,
   }
 }
 
-void gestures_end(struct server *server, bool cancelled) {
+void gestures_end(const struct pad *pad, bool cancelled) {
+  struct server *server = pad->server;
+  if (server->gesturing != pad)
+    return;
+  server->gesturing = NULL;
   const uint32_t serial = wl_display_next_serial(server->display),
                  time = (uint32_t)now_ms();
   struct wl_resource *r;

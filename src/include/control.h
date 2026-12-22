@@ -43,7 +43,7 @@ struct screen_message {
 
 enum control_type {
   CONTROL_SHOW,   /* with the touchscreen's descriptor, if any */
-  CONTROL_DEVICE, /* with the descriptor of a keyboard or a mouse */
+  CONTROL_DEVICE, /* with the descriptor of a keyboard, mouse or touchpad */
   CONTROL_SLEEP,  /* the panel goes off */
   CONTROL_WAKE,
   CONTROL_MOUSE,    /* a new speed */
@@ -63,12 +63,22 @@ enum control_type {
                          itself, in percent */
 };
 
+/* A real touchpad: where its axes begin and how long they are, in its own
+ * units, and its size. */
+struct touchpad {
+  int32_t x, y, width, height; /* no width: it is none */
+  float width_mm, height_mm;
+  int32_t clickpad; /* one button under all of it */
+  int32_t pressure; /* it has ABS_MT_PRESSURE */
+};
+
 struct control_message {
   int32_t type;
   int32_t backlight; /* SHOW, WAKE: 0 to 255, or -1 to leave it alone */
   int32_t touch_max_x, touch_max_y; /* SHOW */
   int32_t touch_pressure;           /* SHOW: it has ABS_MT_PRESSURE */
   int32_t keyboard, mouse;          /* DEVICE: which of them it is */
+  struct touchpad pad;              /* DEVICE: when it is a touchpad */
   int32_t speed;                    /* MOUSE: in percent */
   int32_t louder;                   /* VOLUME: 1 or -1 */
   int32_t pin;                      /* PIN: 1 to hold it, 0 to put it back */

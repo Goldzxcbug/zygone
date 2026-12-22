@@ -188,12 +188,16 @@ static void send_mouse(int screen_fd) {
 static void send_devices(int screen_fd, struct input *input) {
   int fd;
   bool keyboard, mouse;
-  while (input_new_device(input, &fd, &keyboard, &mouse)) {
-    const struct control_message message = {
-        .type = CONTROL_DEVICE, .keyboard = keyboard, .mouse = mouse};
+  struct touchpad pad;
+  while (input_new_device(input, &fd, &keyboard, &mouse, &pad)) {
+    const struct control_message message = {.type = CONTROL_DEVICE,
+                                            .keyboard = keyboard,
+                                            .mouse = mouse,
+                                            .pad = pad};
     send_fd(screen_fd, &message, sizeof(message), fd);
-    printf("%s%s%s\n", keyboard ? "keyboard" : "",
-           keyboard && mouse ? " and " : "", mouse ? "mouse" : "");
+    printf("%s%s%s%s\n", keyboard ? "keyboard" : "",
+           keyboard && mouse ? " and " : "", mouse ? "mouse" : "",
+           pad.width ? "touchpad" : "");
   }
 }
 
