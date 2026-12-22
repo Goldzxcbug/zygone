@@ -41,6 +41,8 @@ struct pointer {
   int focus_x, focus_y, focus_scale, hot_x, hot_y;
 };
 
+enum gesture { GESTURE_SWIPE, GESTURE_PINCH, GESTURE_HOLD, GESTURES };
+
 struct pad {
   bool on;  /* the touchscreen moves the mouse */
   int most; /* fingers at once in this touch, 0 between two */
@@ -106,6 +108,8 @@ struct server {
   struct wl_list devices; /* struct device.link: keyboards and mice */
   struct pointer pointer;
   struct pad pad;
+  struct wl_list gestures[GESTURES]; /* resources, of each kind */
+  enum gesture gesture;              /* the last that began */
   struct {
     bool open;               /* the card, else only the handle shows */
     int tab;                 /* enum menu_tab, the card's */
@@ -365,6 +369,14 @@ bool single_pixel_get(struct wl_resource *buffer, uint32_t *pixel);
 
 /* constraints.c */
 void constraints_init(struct server *server);
+
+/* gestures.c: for the client under the mouse. One at a time. */
+void gestures_init(struct server *server);
+void gestures_begin(struct server *server, enum gesture gesture, int fingers);
+/* In panel pixels, the scale since the begin, and degrees since the last. */
+void gestures_update(struct server *server, double dx, double dy, double scale,
+                     double turned);
+void gestures_end(struct server *server, bool cancelled);
 
 /* data.c */
 void data_init(struct server *server);

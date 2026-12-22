@@ -9,6 +9,7 @@
 #include <linux-dmabuf-client-protocol.h>
 #include <linux/udmabuf.h>
 #include <pointer-constraints-unstable-v1-client-protocol.h>
+#include <pointer-gestures-unstable-v1-client-protocol.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +29,7 @@ static struct zwp_linux_dmabuf_v1 *dmabuf;
 static struct wp_viewporter *viewporter;
 static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static struct zwp_pointer_constraints_v1 *constraints;
+static struct zwp_pointer_gestures_v1 *gestures;
 static struct wl_data_device_manager *manager;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
@@ -56,6 +58,9 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, zwp_pointer_constraints_v1_interface.name))
     constraints = wl_registry_bind(registry, name,
                                    &zwp_pointer_constraints_v1_interface, 1);
+  else if (!strcmp(interface, zwp_pointer_gestures_v1_interface.name))
+    gestures =
+        wl_registry_bind(registry, name, &zwp_pointer_gestures_v1_interface, 3);
   else if (!strcmp(interface, wl_data_device_manager_interface.name))
     manager =
         wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
@@ -777,6 +782,31 @@ static void constrained(struct wl_display *display) {
     fail("a second constraint on a surface");
 }
 
+/* Gestures: a crowd of objects that outlive their pointer and their manager,
+ * and go in another order than they came. */
+static void gestured(struct wl_display *display) {
+  struct wl_pointer *pointer = wl_seat_get_pointer(seat);
+  struct zwp_pointer_gesture_swipe_v1 *swipes[200];
+  struct zwp_pointer_gesture_pinch_v1 *pinches[200];
+  struct zwp_pointer_gesture_hold_v1 *holds[200];
+  for (int i = 0; i < 200; i++) {
+    swipes[i] = zwp_pointer_gestures_v1_get_swipe_gesture(gestures, pointer);
+    pinches[i] = zwp_pointer_gestures_v1_get_pinch_gesture(gestures, pointer);
+    holds[i] = zwp_pointer_gestures_v1_get_hold_gesture(gestures, pointer);
+  }
+  wl_pointer_release(pointer);
+  zwp_pointer_gestures_v1_release(gestures);
+  if (wl_display_roundtrip(display) < 0)
+    fail("gesture objects whose pointer and manager went were refused");
+  for (int i = 0; i < 200; i += 2) { /* the others go with the client */
+    zwp_pointer_gesture_hold_v1_destroy(holds[i]);
+    zwp_pointer_gesture_swipe_v1_destroy(swipes[199 - i]);
+    zwp_pointer_gesture_pinch_v1_destroy(pinches[i]);
+  }
+  if (wl_display_roundtrip(display) < 0)
+    fail("destroying gesture objects was refused");
+}
+
 /* The clipboard. An attack shows a window first, so it has the keyboard and is
  * offered its own selection. */
 static const char *socket_path;
@@ -1097,16 +1127,23 @@ static void vanishing(struct wl_display *display) {
 
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      far,         narrow,        roles,        joined,        joined_popups,
-      shrink,      numbers,       nested,       popups,        cursors,
-      posing,      asking,        tall,         wide,          shifted,
-      huge,        negative,      planes,       formats,       nothing_added,
-      pulled,      minus_source,  empty_source, half_unset,    half_pixels,
-      far_source,  empty_dest,    minus_dest,   huge_scale,    cached_out,
-      two_views,   orphan,        stretched,    odd_pixels,    constrained,
-      mimes,       reused,        stale,        dragged,       drag_selection,
-      actions,     actions_twice, finished,     offer_actions, odd_order,
-      vanishing,   deep,          twice,        far_layers,    cut_pixel,
+      far,           narrow,         roles,
+      joined,        joined_popups,  shrink,
+      numbers,       nested,         popups,
+      cursors,       posing,         asking,
+      tall,          wide,           shifted,
+      huge,          negative,       planes,
+      formats,       nothing_added,  pulled,
+      minus_source,  empty_source,   half_unset,
+      half_pixels,   far_source,     empty_dest,
+      minus_dest,    huge_scale,     cached_out,
+      two_views,     orphan,         stretched,
+      odd_pixels,    constrained,    gestured,
+      mimes,         reused,         stale,
+      dragged,       drag_selection, actions,
+      actions_twice, finished,       offer_actions,
+      odd_order,     vanishing,      deep,
+      twice,         far_layers,     cut_pixel,
       pulled_layer};
   if (argc != 2)
     return 2;
@@ -1122,7 +1159,7 @@ int main(int argc, char **argv) {
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
         !shm || !base || !dmabuf || !viewporter || !pixels || !constraints ||
-        !manager)
+        !manager || !gestures)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);
