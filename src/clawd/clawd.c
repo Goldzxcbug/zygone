@@ -42,7 +42,7 @@ struct clawd {
   } buffers[3];
   int width, height, frames;
   long long start_ms, length_ms;
-  const char *waiting_for;
+  const char *status;
   bool failed, covered;
 };
 
@@ -146,12 +146,12 @@ static void show_frame(struct clawd *c) {
   for (int i = 0; i < 3 && !free_buffer; i++)
     if (!c->buffers[i].busy)
       free_buffer = &c->buffers[i];
-  if (free_buffer && c->waiting_for) {
+  if (free_buffer && c->status) {
     /* Only the bar changes: the rest is drawn once into each buffer. */
     const long long ms = now_ms() - c->start_ms;
     const bool first = !free_buffer->still;
     if (first)
-      splash_still(free_buffer->pixels, c->width, c->height, c->waiting_for);
+      splash_still(free_buffer->pixels, c->width, c->height, c->status);
     free_buffer->still = true;
     int y, lines;
     splash_bar(free_buffer->pixels, c->width, c->height,
@@ -243,8 +243,8 @@ static void global_remove(void *data, struct wl_registry *registry,
 static const struct wl_registry_listener registry_listener = {
     .global = global, .global_remove = global_remove};
 
-int clawd_run(const char *socket, int seconds, const char *waiting_for) {
-  struct clawd c = {.length_ms = seconds * 1000LL, .waiting_for = waiting_for};
+int clawd_run(const char *socket, int seconds, const char *status) {
+  struct clawd c = {.length_ms = seconds * 1000LL, .status = status};
   struct wl_display *display = wl_display_connect(socket);
   if (!display) {
     perror(socket);
@@ -265,7 +265,7 @@ int clawd_run(const char *socket, int seconds, const char *waiting_for) {
   xdg_toplevel_set_title(toplevel, "Clawd");
   wl_surface_commit(c.surface);
 
-  while (!c.failed && !(c.waiting_for && c.covered) &&
+  while (!c.failed && !(c.status && c.covered) &&
          (!c.start_ms || now_ms() - c.start_ms < c.length_ms))
     if (wl_display_dispatch(display) < 0) {
       fprintf(stderr, "the screen went away\n");

@@ -531,6 +531,12 @@ static enum end visit(struct daemon *d, int first) {
     } else if (booted && *d->container && d->init < 0 &&
                (d->init = container_pid(d->container)) > 0) {
       d->restarts = false;
+    } else if (booted && d->restarts &&
+               now_ms() - d->restarts_since >= RESTART_SECONDS * 1000LL) {
+      /* The splash's own visit: serve() never looks while it runs. */
+      printf("'%s' did not come back in %d seconds\n", d->container,
+             RESTART_SECONDS);
+      done = true;
     }
     /* Before a window, the screen has no clock to end on: a visit whose
      * clients are all gone ends here, and frees the screen for another. */
@@ -747,18 +753,29 @@ static pid_t running_pid(void) {
   return held && n > 0 ? atoi(text) : 0;
 }
 
-/* Clawd's splash, a client of our own, until the guest's desktop covers it. */
-static void show_splash(struct daemon *d) {
+/* Clawd's splash, a client of our own, until the guest's desktop covers it.
+ * again: the guest's connection ended, and whether it comes back is not ours to
+ * know, so the splash waits for it rather than says it starts. */
+static void show_splash(struct daemon *d, bool again) {
+  char status[160];
+  if (*d->container)
+    snprintf(status, sizeof(status), "%s %s",
+             again ? "Waiting for" : "Starting", d->container);
+  else
+    snprintf(status, sizeof(status), "Waiting for a desktop");
   if (d->splash > 0 && waitpid(d->splash, NULL, WNOHANG) == d->splash)
     d->splash = -1; /* it left when the desktop covered it */
-  if (d->splash > 0)
+  if (d->splash > 0 && !again)
     return;
+  if (d->splash > 0) { /* still up from the start: it would say "Starting" */
+    kill(d->splash, SIGKILL);
+    waitpid(d->splash, NULL, 0);
+  }
   d->splash = fork();
   if (d->splash == 0) {
     close(d->lock);
     sigprocmask(SIG_SETMASK, &blocked, NULL);
-    _exit(clawd_run(HOST_SOCKET, BOOT_SECONDS,
-                    *d->container ? d->container : "a desktop"));
+    _exit(clawd_run(HOST_SOCKET, BOOT_SECONDS, status));
   }
 }
 
@@ -798,7 +815,7 @@ static void takeover_begin(struct daemon *d, const char *name) {
   d->booted.backlight = take_over(*d->container ? d->container : NULL);
   d->taken = true;
   d->init = -1;
-  show_splash(d);
+  show_splash(d, false);
   if (*name) {
     if (!container_start(name)) {
       takeover_end(d);
@@ -916,7 +933,7 @@ static int serve(struct daemon *d) {
     else if (d->taken && (end != END_GUEST || !restarting(d)))
       takeover_end(d); /* Volume Down, a log out, or a failure */
     else if (d->taken)
-      show_splash(d); /* it restarts */
+      show_splash(d, true); /* it restarts, or has stopped for good */
     else if (end == END_VOLUME_DOWN || end == END_FAILED)
       drain(d->guest.listen); /* no desktop back at once, nor a loop */
     /* A visit that failed is in the log; the daemon goes on. */

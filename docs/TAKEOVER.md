@@ -37,7 +37,11 @@ Android asks for the PIN, pattern or password again afterwards, as after a resta
 Galaxy S10 said "Draw pattern after restart".
 
 The start screen is black, with Zygone's name, a bar of the time that is left, "Starting" and the container's
-name, and "Hold Volume Down to return to Android". It waits 90 seconds for a window. Then the screen is empty
+name, and "Hold Volume Down to return to Android". When the desktop's connection ends during the takeover, the
+same screen comes back saying "Waiting for" the container instead: whether it restarts or has shut down is not
+Zygone's to know. If the container is not running again within 40 seconds, Android comes back; if it is, its
+desktop has the splash's 90 seconds to show a window. A takeover without a container says
+"Waiting for a desktop". It waits 90 seconds for a window. Then the screen is empty
 for 10 more, the container is
 stopped, and Android comes back: 107 seconds after the start in a test. After the last window closes, a
 desktop has 10 seconds to show a new one.

@@ -170,7 +170,7 @@ static void text(const struct frame *f, double top, double size,
           f->width - 48 * f->u, colour, line);
 }
 
-void splash_still(uint32_t *pixels, int width, int height, const char *guest) {
+void splash_still(uint32_t *pixels, int width, int height, const char *status) {
   const struct frame f = frame(pixels, width, height);
   for (size_t i = 0; i < (size_t)width * (size_t)height; i++)
     pixels[i] = 0;
@@ -189,8 +189,6 @@ void splash_still(uint32_t *pixels, int width, int height, const char *guest) {
               scale, NAME);
   }
 
-  char status[96] = "Starting ";
-  strncat(status, guest, sizeof(status) - strlen(status) - 1);
   text(&f, f.top + (40 + 36 + 3 + 16) * f.u, 13 * f.u, STATUS, status);
   text(&f, height - (44 + 12 * LINE) * f.u, 12 * f.u, HINT,
        "Hold Volume Down to return to Android");
