@@ -61,8 +61,8 @@ Settings are kept, and a running zygone changes at once.
   ends when no window has been there for 2 seconds (10 during a takeover), or on
   `/data/local/zygone/bin/zygone stop`.
 - **Without a takeover**, Back to Android or Volume Down held for 5 seconds only hides the desktop. It stays
-  connected until [`/data/local/zygone/bin/zygone show`](#show). While it is shown a short press of a volume
-  key is the desktop's volume: see [Sound](SOUND.md#how-loud).
+  connected until [`/data/local/zygone/bin/zygone show`](#show) or the [app](INSTALL.md#the-app). While it is
+  shown a short press of a volume key is the desktop's volume: see [Sound](SOUND.md#how-loud).
 - **After a takeover of a desktop that was already shown ends on Volume Down,** nobody can connect for 5
   seconds, so a desktop that restarts itself does not take the screen right back.
 

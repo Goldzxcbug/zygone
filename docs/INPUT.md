@@ -22,7 +22,8 @@ A thin bar sits on the screen's right edge. Tap it, or swipe in from it, for a c
 - **Keyboard** shows or hides [Zygone's own keyboard](#zygones-keyboard).
 - **Use the camera area** gives the desktop the strip beside the camera too. Off by default.
 - **Brightness** of the panel, on Android's own scale. During a takeover it lasts until Android comes back.
-- **Android** goes back to Android, as Volume Down held for 5 seconds does.
+- **Android** goes back to Android, as Volume Down held for 5 seconds does. Zygone's
+  [companion app](INSTALL.md#the-app) brings the desktop back.
 
 Tap beside the card to close it. Hold the bar for half a second to drag it along the edge or to the other edge.
 Choices are kept. The bar and card never pass touches to the desktop, so they work even when a desktop has
@@ -93,7 +94,7 @@ desktop can set its own on top.
 
 | Key | Android's UI on | During a takeover |
 |---|---|---|
-| Volume Down | the desktop's volume down. Held for 5 seconds: Android's screen shows again, and the desktop waits for Zygone's [`show`](USAGE.md#show) command | the desktop's volume down. Held for 5 seconds: ends the visit, and Android comes back |
+| Volume Down | the desktop's volume down. Held for 5 seconds: Android's screen shows again, and the desktop waits for Zygone's [companion app](INSTALL.md#the-app) | the desktop's volume down. Held for 5 seconds: ends the visit, and Android comes back |
 | Volume Up | the desktop's volume up | the desktop's volume up |
 | Power | Android's own | turns the screen off and on |
 

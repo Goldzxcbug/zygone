@@ -7,7 +7,7 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` is a s
 Zygone turns a rooted Android phone's screen into a Wayland socket. Its daemon, started at boot by the module,
 keeps one standard socket in a folder on the phone, which a guest gets with a bind mount: a Droidspaces
 container, or a chroot. Whatever the guest runs connects to it, and the picture goes to the panel through
-SurfaceFlinger, with no app, on top of Android's UI or instead of it.
+SurfaceFlinger, not an app, on top of Android's UI or instead of it. The companion app only brings it back.
 
 **The guest decides what runs.** Zygone never starts a desktop, names one, or carries a patch or a setting
 for one. A fix for KWin or Xwayland belongs here only when Zygone broke the Wayland protocol.

@@ -85,7 +85,7 @@ give the phone to Linux alone, read [Takeover](TAKEOVER.md).
 
 ## The app
 
-After Back to Android, the desktop is one tap away with Zygone's app. It has no screen of its own: its icon and
+After Back to Android, the desktop is one tap away with Zygone's companion app. It has no screen of its own: its icon and
 its Quick Settings tile both bring the desktop back.
 
 1. Install `zygone-app-vVERSION-COMMIT.apk` from the [releases page](https://github.com/ravindu644/zygone/releases).

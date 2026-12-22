@@ -19,6 +19,9 @@ and lets the vendor do the hard part:
 4. **Takeover.** A takeover stops `zygote`, and with it Android's apps and `system_server`. SurfaceFlinger
    and the composer keep running, so the panel stays the vendor's to drive.
 
+No app draws any of this. The companion app in `app/` only runs `zygone show`, for its icon and its Quick Settings
+tile, and has no part in the picture, the touches or the sound.
+
 So the same file runs on every phone it was tried on, these among them ([Devices](DEVICES.md) has the rest):
 
 | Phone | Kernel display driver | Composer service |

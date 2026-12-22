@@ -10,15 +10,15 @@
 Zygone turns a rooted Android phone's screen into a Wayland socket. Its daemon starts with the phone, a
 [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS) container gets the socket with a bind mount, and
 its desktop comes up on the phone's own screen, with touch, when the container starts. Volume Down held
-brings Android back, and a [Quick Settings tile](docs/INSTALL.md#the-app) brings the desktop back as it was.
+brings Android back, and a Quick Settings tile brings the desktop back as it was. The picture goes through
+Android's own display service, so Zygone has no display driver code.
 
 - **Any desktop, unpatched, on the phone's GPU.** Plasma, Plasma Mobile, GNOME, and XFCE through Xwayland
   booted so far, GPU accelerated on Adreno and Mali.
 - **Rotation and scale done for the desktop.** Zygone turns and scales the picture itself, from its menu on
   the screen's edge, so a desktop needs no rotation or odd scale of its own.
-- **One file, no app needed.** The picture goes to the screen through Android's own display service, so Zygone has
-  no display driver code. A [tiny app](docs/INSTALL.md#the-app) is there for one thing: a Quick Settings tile that
-  brings the desktop back.
+- **Android and Linux, one tap apart.** The desktop waits while you use Android, and Zygone's small
+  [companion app](docs/INSTALL.md#the-app) brings it back, from its icon or a Quick Settings tile.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a touchpad, a USB mouse or keyboard can be
   plugged in, and sound comes out of the phone, with the volume keys on the desktop's own volume.
 - **The phone as a Linux computer.** In a takeover Android stops and the container boots in its place. With
@@ -40,6 +40,8 @@ brings Android back, and a [Quick Settings tile](docs/INSTALL.md#the-app) brings
 3. Give the container the screen with a bind mount, and set up its desktop's units, once each, on
    [Desktops](docs/DESKTOPS.md#give-the-container-the-screen). Then start the container, and its desktop
    comes up by itself.
+4. For the way back from Android, install the [companion app](docs/INSTALL.md#the-app) from the same releases
+   page, allow it root, and add its **Linux** tile to the Quick Settings.
 
 With a root solution other than KernelSU, Magisk or APatch, see [Getting started](docs/INSTALL.md#install).
 To give the phone to Linux alone, read [Takeover](docs/TAKEOVER.md).
@@ -65,7 +67,7 @@ The Plasma shot has Zygone's own menu open. The POCO F6 runs GNOME on Ubuntu 26.
 
 | Page | What it covers |
 |------|----------------|
-| [Getting started](docs/INSTALL.md) | What you need, the install, the daemon at boot, Clawd, and the first desktop. |
+| [Getting started](docs/INSTALL.md) | What you need, the install, the daemon at boot, Clawd, the first desktop, and the companion app. |
 | [Desktops](docs/DESKTOPS.md) | The bind mount that gives a container the screen, and the systemd units that bring XFCE, Plasma or Plasma Mobile up with it. |
 | [GPU](docs/GPU.md) | Drawing with the phone's GPU: Turnip on Adreno, Mali, VirGL. |
 | [Touch, mouse and keyboard](docs/INPUT.md) | Zygone's menu and keyboard, touchpad mode, the mouse's speed, and the phone's keys. |
