@@ -59,6 +59,11 @@
 /* How long a guest that restarts may be gone during a takeover: what a
  * container gets to start. */
 #define RESTART_SECONDS 40
+/* How long Android's auto-rotate waits to be given back for 'settings' to
+ * answer: after a takeover Android's UI is back in 25 to 50 s, at boot later.
+ */
+#define RESTORE_SECONDS 120
+#define RESTORE_AT_BOOT_SECONDS 600
 
 static sigset_t blocked;
 
@@ -100,7 +105,7 @@ static pid_t start_screen(const struct screen_info *screen,
   const pid_t pid = fork();
   if (pid != 0)
     return pid;
-  char numbers[14][12];
+  char numbers[15][12];
   int32_t turn = 0, zoom = 100, cutout = 0;
   kept(TURN, &turn);
   kept(ZOOM, &zoom);
@@ -126,15 +131,16 @@ static pid_t start_screen(const struct screen_info *screen,
                         turn,
                         zoom,
                         6,
-                        cutout};
-  for (int i = 0; i < 14; i++)
+                        cutout,
+                        screen->turn > 0 ? screen->turn : 0};
+  for (int i = 0; i < 15; i++)
     snprintf(numbers[i], sizeof(numbers[i]), "%d", values[i]);
   /* It reads messages from a guest we may not trust, so it is not root. */
   exec_java(7, (const char *const[]){
                    "zygone.Screen", PAYLOAD_LIB, numbers[0], numbers[1],
                    numbers[2], numbers[3], numbers[4], numbers[5], numbers[6],
                    numbers[7], numbers[8], numbers[9], numbers[10], numbers[11],
-                   numbers[12], numbers[13], NULL});
+                   numbers[12], numbers[13], numbers[14], NULL});
   return -1;
 }
 
@@ -219,6 +225,7 @@ static void hide(int screen_fd, struct input *input, long long *floor_until) {
   pin(screen_fd, false);
   input_close(input);
   floor_release("");
+  rotation_release();
   *floor_until = 0;
   printf("Android shows; `zygone show` brings the guest back\n");
 }
@@ -235,6 +242,7 @@ static bool show_again(int screen_fd, struct input *input) {
   send_mouse(screen_fd);
   if (input->watch >= 0)
     send_devices(screen_fd, input);
+  rotation_hold(android_turn()); /* Android may have turned meanwhile */
   return guest_keys(screen_fd, input, false);
 }
 
@@ -475,6 +483,8 @@ static enum end visit(struct daemon *d, int first) {
     close(first);
     return END_FAILED;
   }
+  if (!booted)
+    rotation_release(); /* what a killed daemon left held */
   if (booted)
     screen = booted->screen;
   if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0) {
@@ -694,8 +704,10 @@ static enum end visit(struct daemon *d, int first) {
                       "key to get it back with\n");
     }
     shown = true;
-    printf("showing the guest, %dx%d at %d Hz\n", screen.width, screen.height,
-           screen.hz);
+    printf("showing the guest, %dx%d at %d Hz, Android turned %d\n",
+           screen.width, screen.height, screen.hz, screen.turn);
+    if (!ours)
+      rotation_hold(android_turn()); /* the phone may have turned meanwhile */
     backlight = show.backlight;
     if (!send_fd(pair[0], &show, sizeof(show), input.touch))
       done = true;
@@ -715,8 +727,12 @@ static enum end visit(struct daemon *d, int first) {
   close(pair[0]);
   if (!wait_child(pid, 20))
     end_child(pid);
-  if (ours && !booted)
+  if (!ours && end != END_TAKEOVER)
+    rotation_release();
+  if (ours && !booted) {
     give_back();
+    rotation_release_wait(RESTORE_SECONDS); /* until Android's UI is up */
+  }
   return end;
 }
 
@@ -794,6 +810,7 @@ static void takeover_end(struct daemon *d) {
     d->splash = -1;
   }
   give_back(); /* which stops the container first, if there is one */
+  rotation_release_wait(RESTORE_SECONDS); /* held from before the takeover */
   d->taken = false;
   d->container[0] = '\0';
   d->init = -1;
@@ -851,6 +868,9 @@ static bool restarting(struct daemon *d) {
 
 static int serve(struct daemon *d) {
   struct input keys = {.touch = -1, .watch = -1};
+  /* Held when the phone went down with a desktop shown: given back once
+   * Android's UI is up, at boot or now. Nothing connects before that. */
+  rotation_release_wait(RESTORE_AT_BOOT_SECONDS);
   long long idle_since = now_ms(), held_since = 0;
   for (bool stop = false; !stop;) {
     /* While a takeover waits for its guest, nobody else reads the keys. */
@@ -936,9 +956,11 @@ static int serve(struct daemon *d) {
     fflush(NULL);
     if (end == END_STOPPED)
       stop = true;
-    else if (end == END_TAKEOVER)
+    else if (end == END_TAKEOVER) {
       takeover_begin(d, d->request);
-    else if (d->taken && (end != END_GUEST || !restarting(d)))
+      if (!d->taken)
+        rotation_release(); /* refused: the visit kept it held for it */
+    } else if (d->taken && (end != END_GUEST || !restarting(d)))
       takeover_end(d); /* Volume Down, a log out, or a failure */
     else if (d->taken)
       show_splash(d, true); /* it restarts, or has stopped for good */
