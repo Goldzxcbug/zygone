@@ -112,7 +112,8 @@ void floor_release(const char *root);      /* what was there before */
 #define MAX_KEYS 8
 #define MAX_DEVICES 16
 struct input {
-  int touch, max_x, max_y;       /* touch is grabbed, -1 for none */
+  int touch, max_x, max_y;       /* -1 for none */
+  bool grabbed;                  /* touch is ours, and Android hears nothing */
   bool pressure;                 /* the touchscreen has ABS_MT_PRESSURE */
   int keys[MAX_KEYS], key_count; /* the phone's own buttons */
   /* While the guest has the volume keys: for each grabbed button device with

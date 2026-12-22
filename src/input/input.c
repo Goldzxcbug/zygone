@@ -14,6 +14,8 @@
 #include <unistd.h>
 
 #define BITS (8 * sizeof(long))
+#define MAX_SLOTS 64
+#define LIFT_MS 2000 /* how long fingers may stay before Android gets touch */
 
 static bool has_bit(const unsigned long *bits, unsigned int bit) {
   return bits[bit / BITS] >> bit % BITS & 1;
@@ -101,6 +103,7 @@ bool input_open(struct input *input, bool grab) {
     input->touch = -1;
     return false;
   }
+  input->grabbed = grab;
   if (grab) {
     input->watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     inotify_add_watch(input->watch, "/dev/input",
@@ -228,11 +231,94 @@ void input_wake_touch(const struct input *input) {
   }
 }
 
+struct slots {
+  uint32_t code;
+  int values[MAX_SLOTS];
+};
+
+/* How many fingers are on the glass, -1 when it cannot be told. */
+static int fingers(int fd, struct slots *ids, int count) {
+  *ids = (struct slots){.code = ABS_MT_TRACKING_ID};
+  if (ioctl(fd, EVIOCGMTSLOTS(sizeof(*ids)), ids) < 0)
+    return -1;
+  int down = 0;
+  for (int i = 0; i < count; i++)
+    down += ids->values[i] >= 0;
+  return down;
+}
+
+/* The kernel only tells what changes, so Android keeps its own copy of every
+ * finger, and that is out of date once we let go: a finger lifted meanwhile is
+ * still down for it, and the next one may go into the wrong slot. This writes
+ * each empty slot's state again, every value by way of another one, as the
+ * kernel drops one that did not change.
+ *
+ * The driver and we share the kernel's current slot, so a finger that moves
+ * meanwhile could end up in another's. The grab is kept until the last one is
+ * lifted, which also keeps its lift from being a tap on Android. */
+static void give_touch(int touch) {
+  char path[32];
+  /* Our own descriptor to write to: the screen process has a copy of touch, and
+   * must not be able to touch Android. */
+  snprintf(path, sizeof(path), "/proc/self/fd/%d", touch);
+  const int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  const struct abilities a = abilities(touch);
+  struct input_absinfo slot;
+  struct slots ids;
+  bool ok = fd >= 0 && ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &slot) == 0;
+  const int count =
+      ok && slot.maximum < MAX_SLOTS ? slot.maximum + 1 : MAX_SLOTS;
+  int down = 0;
+  for (int i = 0; ok && i < LIFT_MS / 10; i++) {
+    if ((down = fingers(fd, &ids, count)) <= 0)
+      break;
+    usleep(10000);
+  }
+  ioctl(touch, EVIOCGRAB, 0); /* the screen process may still hold a copy */
+  if (down > 0)
+    printf("fingers still on the glass, and Android is not told of them: %d\n",
+           down);
+  ok = ok && down >= 0 && ioctl(fd, EVIOCGABS(ABS_MT_SLOT), &slot) == 0;
+  /* From the one after the current slot, to end on that: the kernel names a
+   * slot only when it is another one than before. */
+  for (int i = 1; ok && i <= count; i++) {
+    const int at = (slot.value + i) % count;
+    if (ids.values[at] >= 0)
+      continue;
+    struct input_event events[2 * (ABS_MT_TOOL_Y - ABS_MT_SLOT) + 2] = {
+        {.type = EV_ABS, .code = ABS_MT_SLOT, .value = at}};
+    size_t n = 1;
+    /* The tracking id last: any other axis puts a finger there for Android. */
+    for (unsigned int k = ABS_MT_TOUCH_MAJOR; k <= ABS_MT_TOOL_Y + 1; k++) {
+      struct slots now = {.code = k > ABS_MT_TOOL_Y ? ABS_MT_TRACKING_ID : k};
+      struct input_absinfo range;
+      if (k == ABS_MT_TRACKING_ID || !has_bit(a.abs, now.code) ||
+          ioctl(fd, EVIOCGMTSLOTS(sizeof(now)), &now) < 0 ||
+          ioctl(fd, EVIOCGABS(now.code), &range) < 0)
+        continue;
+      const int value = now.values[at];
+      events[n++] = (struct input_event){
+          .type = EV_ABS,
+          .code = (uint16_t)now.code,
+          .value = value > range.maximum / 2 ? 0 : range.maximum};
+      events[n++] = (struct input_event){
+          .type = EV_ABS, .code = (uint16_t)now.code, .value = value};
+    }
+    /* A report for each: the kernel cuts one that is too long in two. */
+    events[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
+    ok = write(fd, events, n * sizeof(events[0])) > 0;
+  }
+  if (!ok)
+    perror("Android was not told which fingers are lifted");
+  if (fd >= 0)
+    close(fd);
+}
+
 void input_close(struct input *input) {
   input_give_keys(input);
   if (input->touch >= 0) {
-    ioctl(input->touch, EVIOCGRAB,
-          0); /* the screen process may still hold a copy */
+    if (input->grabbed)
+      give_touch(input->touch);
     close(input->touch);
   }
   for (int i = 0; i < input->key_count; i++)
