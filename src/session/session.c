@@ -425,23 +425,6 @@ static void send_gpu(const struct daemon *d, int screen_fd, int pid) {
   close(fd);
 }
 
-/* What `zygone takeover` asked, with its container's name or "": false when
- * nothing was, and the signal was `zygone show`. */
-static bool take_request(char *name, size_t size) {
-  char line[160] = "";
-  FILE *file = fopen(REQUEST, "re");
-  if (!file)
-    return false;
-  const bool read_one = fgets(line, sizeof(line), file) != NULL;
-  fclose(file);
-  unlink(REQUEST);
-  if (!read_one || strncmp(line, "takeover", 8) != 0)
-    return false;
-  line[strcspn(line, "\n")] = '\0';
-  snprintf(name, size, "%s", line[8] == ' ' ? line + 9 : "");
-  return true;
-}
-
 /* For `zygone takeover`, which waits for it, and for the log. */
 __attribute__((format(printf, 1, 2))) static void answer(const char *format,
                                                          ...) {
@@ -456,6 +439,28 @@ __attribute__((format(printf, 1, 2))) static void answer(const char *format,
   text[length] = '\n';
   write_file(ANSWER, text, length + 1, 0644);
   printf("%.*s", (int)length + 1, text);
+}
+
+/* What `zygone takeover` asked, with its container's name or "": false when
+ * nothing was, and the signal was `zygone show`. */
+static bool take_request(char *name, size_t size) {
+  char line[160] = "";
+  FILE *file = fopen(REQUEST, "re");
+  if (!file)
+    return false;
+  const bool read_one = fgets(line, sizeof(line), file) != NULL;
+  fclose(file);
+  unlink(REQUEST);
+  if (!read_one || strncmp(line, "takeover", 8) != 0)
+    return false;
+  line[strcspn(line, "\n")] = '\0';
+  if ((size_t)snprintf(name, size, "%s", line[8] == ' ' ? line + 9 : "") >=
+      size) {
+    /* Cut short, it would name another container, or none. */
+    answer("refused: a container's name is at most %zu bytes", size - 1);
+    return false;
+  }
+  return true;
 }
 
 /* One visit of a guest, from its first client until the panel is Android's
