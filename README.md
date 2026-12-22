@@ -17,7 +17,7 @@ brings Android back, and a [Quick Settings tile](docs/INSTALL.md#the-app) brings
 - **Rotation and scale done for the desktop.** Zygone turns and scales the picture itself, from its menu on
   the screen's edge, so a desktop needs no rotation or odd scale of its own.
 - **One file, no app needed.** The picture goes to the screen through Android's own display service, so Zygone has
-  no display driver code. A [17 KB app](docs/INSTALL.md#the-app) is there for one thing: a Quick Settings tile that
+  no display driver code. A [tiny app](docs/INSTALL.md#the-app) is there for one thing: a Quick Settings tile that
   brings the desktop back.
 - **Touch, mouse, keyboard and sound.** The touchscreen can be a touchpad, a USB mouse or keyboard can be
   plugged in, and sound comes out of the phone, with the volume keys on the desktop's own volume.
@@ -86,8 +86,6 @@ design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
   the MIT license.
 - [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf
   and presentation-time protocols, under the MIT license.
-- [Wayland's logo](https://commons.wikimedia.org/wiki/File:Wayland_Logo.svg) by Kristian Høgsberg, whose brushed W the
-  app's Z is drawn after.
 - [libffi](https://github.com/libffi/libffi), which libwayland needs, under the MIT license.
 - [libinput](https://gitlab.freedesktop.org/libinput/libinput), whose touchpad gestures are the ones of touchpad mode:
   their states, times and distances were ported from it, under the MIT license.

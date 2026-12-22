@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <color name="ground">#0c0c0c</color>
+    <color name="ground">#2f7f86</color>
 
     <string name="app">Zygone</string>
     <string name="tile">Linux</string>
