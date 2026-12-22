@@ -131,6 +131,11 @@ struct osk {
     int layer, row, col;       /* where that key was */
     bool shift;                /* Shift went down for it alone */
   } fingers[MAX_FINGERS];
+  struct {
+    struct canvas picture; /* the keyboard with no finger on it, kept */
+    int layer, mods[4];    /* what it was drawn for */
+    double s;
+  } base;
 };
 
 struct server {
@@ -482,6 +487,8 @@ bool osk_wants(struct server *server, int finger, double x, double y);
 void osk_lift(struct server *server, int finger);
 /* Every key and modifier it holds goes up, and it is on its letters again. */
 void osk_release(struct server *server);
+/* The kept picture goes: it is hidden, or the server ends. */
+void osk_forget(struct server *server);
 
 /* keyboard.c */
 void keyboard_init(struct server *server);
