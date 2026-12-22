@@ -72,6 +72,8 @@ it on the panel**.
       S10, live and at the start, touch at each turn. A GPU's picture and the cursor turned: not seen yet.
 - [x] Scales that are not whole numbers, by Zygone (`zygone scale`): XFCE on the S10 at 75, 100 and 150,
       taps included
+- [x] A zoomed desktop is sharp, if it listens to `wp_fractional_scale_v1`: Plasma 6.8.4 on the S10 and the A16 at
+      200, started there and changed live (23 December)
 - [ ] Gate: 30 minutes of use on the A16, and Android comes back after killing `zygone`, the screen process,
       the guest's program and the container, and after pulling the cable
 
