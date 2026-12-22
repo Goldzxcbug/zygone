@@ -151,7 +151,7 @@ static void end_packet(struct touch_device *device) {
     }
     const bool on = pressed(device, finger);
     finger->touching = on;
-    touchpad_finger(server, i, on, x, y);
+    touchpad_finger(&server->pad, i, on, x, y);
     if (pad)
       continue;
     if (on && !finger->down) {
@@ -177,7 +177,7 @@ static void end_packet(struct touch_device *device) {
       }
     }
   }
-  touchpad_packet(server);
+  touchpad_packet(&server->pad);
 }
 
 static void lift_all(struct touch_device *device) {
@@ -190,7 +190,7 @@ static void lift_all(struct touch_device *device) {
     device->fingers[i].keys = false;
     device->fingers[i].id = -1;
   }
-  touchpad_cancel(device->server);
+  touchpad_cancel(&device->server->pad);
   end_packet(device);
 }
 
@@ -261,7 +261,7 @@ static void handle(struct touch_device *device, const struct input_event *event,
      * own. */
     if (event->value >= 0 && finger->id != event->value) {
       finger->touching = false; /* its place says nothing of the old one's */
-      touchpad_lift(device->server, device->slot);
+      touchpad_lift(&device->server->pad, device->slot);
       if (finger->down) {
         finger_up(device->server, finger, device->slot);
         finger_forget(finger);

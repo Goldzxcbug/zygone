@@ -51,14 +51,14 @@
 #define PINCH_MM 1.5
 #define SCROLL 0.5 /* of the wheel's unit for a pixel under the fingers */
 
-static double mm(const struct server *server, double pixels) {
-  return pixels * server->panel->width_mm / server->panel->width;
+static double mm(const struct pad *pad, double pixels) {
+  return pixels * pad->server->panel->width_mm / pad->server->panel->width;
 }
 
 /* How far a finger is from where it landed. */
-static bool slid(const struct server *server, const struct pad_finger *finger) {
-  return mm(server, hypot(finger->x - finger->tap_x,
-                          finger->y - finger->tap_y)) > SLIDE_MM;
+static bool slid(const struct pad *pad, const struct pad_finger *finger) {
+  return mm(pad, hypot(finger->x - finger->tap_x, finger->y - finger->tap_y)) >
+         SLIDE_MM;
 }
 
 /* Taps, and drags that begin with one.
@@ -131,34 +131,33 @@ static const struct step {
     /* TAP_DEAD: until the last finger lifts, see tap_event(). */
 };
 
-static void let_go(struct server *server) {
-  struct pad *pad = &server->pad;
+static void let_go(struct pad *pad) {
   if (!pad->button)
     return;
-  pointer_button(server, pad->button, false);
-  pointer_frame(server);
+  pointer_button(pad->server, pad->button, false);
+  pointer_frame(pad->server);
   pad->button = 0;
 }
 
-static void press(struct server *server, uint32_t button) {
-  let_go(server);
-  server->pad.button = button;
-  pointer_button(server, button, true);
-  pointer_frame(server);
+static void press(struct pad *pad, uint32_t button) {
+  let_go(pad);
+  pad->button = button;
+  pointer_button(pad->server, button, true);
+  pointer_frame(pad->server);
 }
 
-static bool at_edge(const struct server *server,
-                    const struct pad_finger *finger) {
-  const struct panel *panel = server->panel;
-  return mm(server, fmin(fmin(finger->x, panel->width - finger->x),
-                         fmin(finger->y, panel->height - finger->y))) < EDGE_MM;
+static bool at_edge(const struct pad *pad, const struct pad_finger *finger) {
+  const struct panel *panel = pad->server->panel;
+  const double width = pad->width > 0 ? pad->width : panel->width,
+               height = pad->height > 0 ? pad->height : panel->height;
+  return mm(pad, fmin(fmin(finger->x, width - finger->x),
+                      fmin(finger->y, height - finger->y))) < EDGE_MM;
 }
 
-static void tap_event(struct server *server, enum event event,
+static void tap_event(struct pad *pad, enum event event,
                       const struct pad_finger *finger) {
-  struct pad *pad = &server->pad;
   struct step step = steps[pad->tap][event];
-  if (pad->tap == TAP_DRAG && event == LIFTS && at_edge(server, finger))
+  if (pad->tap == TAP_DRAG && event == LIFTS && at_edge(pad, finger))
     step = (struct step){TAP_DRAG_PAUSED, EDGE_MS, NOTHING};
   if (pad->tap == TAP_DEAD && event == LIFTS && pad->touching == 0)
     step.next = TAP_IDLE;
@@ -170,20 +169,20 @@ static void tap_event(struct server *server, enum event event,
   case NOTHING:
     break;
   case LET_GO:
-    let_go(server);
+    let_go(pad);
     break;
   case LEFT:
-    press(server, BTN_LEFT);
+    press(pad, BTN_LEFT);
     break;
   case RIGHT:
-    press(server, BTN_RIGHT);
+    press(pad, BTN_RIGHT);
     break;
   case MIDDLE:
-    press(server, BTN_MIDDLE);
+    press(pad, BTN_MIDDLE);
     break;
   case CLICK_MIDDLE:
-    press(server, BTN_MIDDLE);
-    let_go(server);
+    press(pad, BTN_MIDDLE);
+    let_go(pad);
     break;
   }
 }
@@ -207,10 +206,8 @@ static bool undecided(const struct pad *pad) {
 /* What moving fingers do: the mouse, a scroll, a swipe or a pinch. Two of them
  * tell, the top one and the bottom one, whose distance is a pinch's. */
 
-static double moved(const struct server *server,
-                    const struct pad_finger *finger) {
-  return mm(server,
-            hypot(finger->x - finger->from_x, finger->y - finger->from_y));
+static double moved(const struct pad *pad, const struct pad_finger *finger) {
+  return mm(pad, hypot(finger->x - finger->from_x, finger->y - finger->from_y));
 }
 
 /* More than a quarter turn between the ways the two went. */
@@ -221,16 +218,15 @@ static bool apart(const struct pad *pad) {
          0;
 }
 
-static void motion_end(struct server *server, bool cancelled) {
-  struct pad *pad = &server->pad;
+static void motion_end(struct pad *pad, bool cancelled) {
   const enum motion was = pad->motion;
   pad->motion = MOTION_NONE;
   wl_event_source_timer_update(pad->hold_timer, 0);
   if (was == MOTION_SCROLL) {
-    pointer_scroll(server, 0, 0);
-    pointer_frame(server);
+    pointer_scroll(pad->server, 0, 0);
+    pointer_frame(pad->server);
   } else if (was == MOTION_HOLD || was == MOTION_SWIPE || was == MOTION_PINCH) {
-    gestures_end(server, cancelled);
+    gestures_end(pad->server, cancelled);
   }
 }
 
@@ -249,8 +245,7 @@ static void pick_two(struct pad *pad) {
   }
 }
 
-static void motion_look(struct server *server) {
-  struct pad *pad = &server->pad;
+static void motion_look(struct pad *pad) {
   pick_two(pad);
   pad->motion = MOTION_UNKNOWN;
   pad->began_ms = now_ms();
@@ -259,30 +254,28 @@ static void motion_look(struct server *server) {
 }
 
 static int hold_time(void *data) {
-  struct server *server = data;
-  struct pad *pad = &server->pad;
+  struct pad *pad = data;
   if (pad->motion == MOTION_UNKNOWN && !dragging(pad) &&
       pad->tap != TAP_DRAG_OR_TAP) {
     pad->motion = MOTION_HOLD;
-    gestures_begin(server, GESTURE_HOLD, pad->count);
+    gestures_begin(pad->server, GESTURE_HOLD, pad->count);
   }
   return 0;
 }
 
 /* What the two fingers look like by now, MOTION_UNKNOWN if nothing yet. */
-static enum motion motion_guess(const struct server *server) {
-  const struct pad *pad = &server->pad;
+static enum motion motion_guess(const struct pad *pad) {
   const struct pad_finger *a = pad->first, *b = pad->second;
-  const double less = fmin(moved(server, a), moved(server, b)),
-               more = fmax(moved(server, a), moved(server, b));
+  const double less = fmin(moved(pad, a), moved(pad, b)),
+               more = fmax(moved(pad, a), moved(pad, b));
   /* With more fingers there is more to go wrong. */
   const int extra = pad->count - 2;
   const double least = 1.5 + 0.5 * extra, most = 4 + 2.0 * extra;
   const enum motion together = extra ? MOTION_SWIPE : MOTION_SCROLL;
   if (more < 1)
     return MOTION_UNKNOWN;
-  if (now_ms() - pad->began_ms > SIDE_MS &&
-      mm(server, fabs(a->x - b->x)) < 40 && mm(server, fabs(a->y - b->y)) < 7)
+  if (now_ms() - pad->began_ms > SIDE_MS && mm(pad, fabs(a->x - b->x)) < 40 &&
+      mm(pad, fabs(a->y - b->y)) < 7)
     return together;
   if (less < least) /* one moves and the other rests: a scroll, or a thumb */
     return more < most ? MOTION_UNKNOWN : extra ? MOTION_PINCH : MOTION_SCROLL;
@@ -298,26 +291,25 @@ static struct pinch pinch_now(const struct pad *pad) {
                         .y = (a->y + b->y) / 2};
 }
 
-static void motion_begin(struct server *server, enum motion motion) {
-  struct pad *pad = &server->pad;
-  motion_end(server, true);
+static void motion_begin(struct pad *pad, enum motion motion) {
+  motion_end(pad, true);
   pad->motion = motion;
   if (motion == MOTION_SCROLL)
     pad->scroll = (struct scroll){0};
   if (motion == MOTION_SWIPE)
-    gestures_begin(server, GESTURE_SWIPE, pad->count);
+    gestures_begin(pad->server, GESTURE_SWIPE, pad->count);
   if (motion == MOTION_PINCH) {
     pad->pinch = pinch_now(pad);
     pad->pinch.began = fmax(pad->pinch.distance, 1);
-    gestures_begin(server, GESTURE_PINCH, pad->count);
+    gestures_begin(pad->server, GESTURE_PINCH, pad->count);
   }
 }
 
 /* A scroll is never quite straight. It stays on the axis it keeps to for 100
  * ms, and goes free for good once it is clearly meant to be diagonal. Slopes:
  * 3.73 is 75 degrees, 1.73 is 60, 0.57 is 30 and 0.27 is 15. */
-static void keep_straight(struct server *server, double *dx, double *dy) {
-  struct scroll *scroll = &server->pad.scroll;
+static void keep_straight(struct pad *pad, double *dx, double *dy) {
+  struct scroll *scroll = &pad->scroll;
   if (scroll->across && scroll->along)
     return;
   const int64_t now = now_ms();
@@ -329,8 +321,8 @@ static void keep_straight(struct server *server, double *dx, double *dy) {
   const double fade = since == 0    ? 0
                       : since <= 33 ? (50.0 - since) / 50
                                     : (100.0 - since) / 200;
-  scroll->x = scroll->x * fade + mm(server, *dx);
-  scroll->y = scroll->y * fade + mm(server, *dy);
+  scroll->x = scroll->x * fade + mm(pad, *dx);
+  scroll->y = scroll->y * fade + mm(pad, *dy);
   const double length = hypot(scroll->x, scroll->y),
                slope = scroll->x != 0 ? fabs(scroll->y / scroll->x) : INFINITY;
   if (length > 0.15 && slope >= 0.57) {
@@ -364,41 +356,40 @@ static void keep_straight(struct server *server, double *dx, double *dy) {
 }
 
 /* dx and dy: how far the fingers went in this packet, on average. */
-static void motion_step(struct server *server, double dx, double dy) {
-  struct pad *pad = &server->pad;
-  const double speed = server->pointer.speed;
+static void motion_step(struct pad *pad, double dx, double dy) {
+  const double speed = pad->server->pointer.speed;
   if (pad->motion == MOTION_NONE)
-    motion_look(server);
+    motion_look(pad);
   if (undecided(pad) || (dx == 0 && dy == 0 && pad->count == 1))
     return;
   if (pad->count == 1) {
     /* A finger that hardly moves goes on holding, and moves the mouse. */
-    if (pad->motion != MOTION_MOUSE && moved(server, pad->first) >= STILL_MM)
-      motion_begin(server, MOTION_MOUSE);
-    pointer_motion(server, dx * speed, dy * speed);
-    pointer_frame(server);
+    if (pad->motion != MOTION_MOUSE && moved(pad, pad->first) >= STILL_MM)
+      motion_begin(pad, MOTION_MOUSE);
+    pointer_motion(pad->server, dx * speed, dy * speed);
+    pointer_frame(pad->server);
     return;
   }
   if (pad->motion == MOTION_UNKNOWN || pad->motion == MOTION_HOLD) {
-    const enum motion motion = motion_guess(server);
+    const enum motion motion = motion_guess(pad);
     if (motion == MOTION_UNKNOWN)
       return;
-    motion_begin(server, motion);
+    motion_begin(pad, motion);
   }
   if (pad->motion == MOTION_SCROLL && now_ms() - pad->began_ms < PINCH_MS &&
-      apart(pad) && moved(server, pad->first) >= PINCH_MM &&
-      moved(server, pad->second) >= PINCH_MM)
-    motion_begin(server, MOTION_PINCH);
+      apart(pad) && moved(pad, pad->first) >= PINCH_MM &&
+      moved(pad, pad->second) >= PINCH_MM)
+    motion_begin(pad, MOTION_PINCH);
 
   if (pad->motion == MOTION_SCROLL) {
-    keep_straight(server, &dx, &dy);
+    keep_straight(pad, &dx, &dy);
     if (dx == 0 && dy == 0) /* which would say that the scroll ended */
       return;
     /* What is under the fingers goes with them. */
-    pointer_scroll(server, -dx * SCROLL, -dy * SCROLL);
-    pointer_frame(server);
+    pointer_scroll(pad->server, -dx * SCROLL, -dy * SCROLL);
+    pointer_frame(pad->server);
   } else if (pad->motion == MOTION_SWIPE && (dx != 0 || dy != 0)) {
-    gestures_update(server, dx * speed, dy * speed, 1, 0);
+    gestures_update(pad->server, dx * speed, dy * speed, 1, 0);
   } else if (pad->motion == MOTION_PINCH) {
     const struct pinch was = pad->pinch, now = pinch_now(pad);
     if (now.x == was.x && now.y == was.y && now.distance == was.distance &&
@@ -406,28 +397,26 @@ static void motion_step(struct server *server, double dx, double dy) {
       return;
     pad->pinch = now;
     pad->pinch.began = was.began;
-    gestures_update(server, (now.x - was.x) * speed, (now.y - was.y) * speed,
-                    now.distance / was.began,
+    gestures_update(pad->server, (now.x - was.x) * speed,
+                    (now.y - was.y) * speed, now.distance / was.began,
                     remainder(now.angle - was.angle, 360));
   }
 }
 
 /* The fingers that count, when they stayed as many as they are for a while. */
 static int count_time(void *data) {
-  struct server *server = data;
-  struct pad *pad = &server->pad;
+  struct pad *pad = data;
   if (!pad->next_count)
     return 0;
-  motion_end(server, true);
+  motion_end(pad, true);
   pad->count = pad->next_count;
   pad->next_count = 0;
   if (pad->count <= 4) /* a resting finger sends no packet to look at */
-    motion_look(server);
+    motion_look(pad);
   return 0;
 }
 
-static void count(struct server *server, int down, bool changed) {
-  struct pad *pad = &server->pad;
+static void count(struct pad *pad, int down, bool changed) {
   if (down == pad->count) {
     pad->next_count = 0;
     if (changed && down > 0) { /* one lifted and landed somewhere else */
@@ -439,11 +428,11 @@ static void count(struct server *server, int down, bool changed) {
       }
     }
   } else if (down == 0) {
-    motion_end(server, false);
+    motion_end(pad, false);
     pad->count = pad->next_count = 0;
   } else if (pad->motion == MOTION_NONE || pad->motion == MOTION_UNKNOWN ||
              pad->motion == MOTION_MOUSE) {
-    motion_end(server, true);
+    motion_end(pad, true);
     pad->count = down;
     pad->next_count = 0;
   } else if (down != pad->next_count) {
@@ -454,14 +443,13 @@ static void count(struct server *server, int down, bool changed) {
 
 /* Four fingers tap to go to plain touch and back, so in plain touch too.
  * libinput leaves that tap free. */
-static bool four_tapped(struct server *server, int down) {
-  struct pad *pad = &server->pad;
+static bool four_tapped(struct pad *pad, int down) {
   if (pad->most == 0) {
     pad->no_tap = false;
     pad->most_ms = now_ms();
   }
   for (int i = 0; i < MAX_FINGERS; i++)
-    if (pad->fingers[i].down && slid(server, &pad->fingers[i]))
+    if (pad->fingers[i].down && slid(pad, &pad->fingers[i]))
       pad->no_tap = true;
   if (down > pad->most)
     pad->most = down;
@@ -473,9 +461,8 @@ static bool four_tapped(struct server *server, int down) {
   return tapped;
 }
 
-void touchpad_finger(struct server *server, int slot, bool down, double x,
-                     double y) {
-  struct pad_finger *finger = &server->pad.fingers[slot];
+void touchpad_finger(struct pad *pad, int slot, bool down, double x, double y) {
+  struct pad_finger *finger = &pad->fingers[slot];
   finger->landed = down && !finger->down;
   finger->lifted = !down && finger->down;
   finger->dx = down && finger->down ? x - finger->x : 0;
@@ -489,8 +476,7 @@ void touchpad_finger(struct server *server, int slot, bool down, double x,
   }
 }
 
-void touchpad_packet(struct server *server) {
-  struct pad *pad = &server->pad;
+void touchpad_packet(struct pad *pad) {
   int down = 0;
   bool changed = false;
   double dx = 0, dy = 0;
@@ -501,29 +487,29 @@ void touchpad_packet(struct server *server) {
     dx += finger->dx;
     dy += finger->dy;
   }
-  const bool other_way = four_tapped(server, down);
+  const bool other_way = pad == &pad->server->pad && four_tapped(pad, down);
   if (pad->on) {
-    count(server, down, changed);
+    count(pad, down, changed);
     for (int i = 0; i < MAX_FINGERS; i++) {
       const struct pad_finger *finger = &pad->fingers[i];
       if (finger->landed) {
         pad->touching++;
-        tap_event(server, LANDS, finger);
+        tap_event(pad, LANDS, finger);
       } else if (finger->lifted) {
         pad->touching--;
-        tap_event(server, LIFTS, finger);
-      } else if (finger->down && slid(server, finger)) {
-        tap_event(server, SLIDES, finger);
+        tap_event(pad, LIFTS, finger);
+      } else if (finger->down && slid(pad, finger)) {
+        tap_event(pad, SLIDES, finger);
       }
     }
     if (dragging(pad) && down > 0) { /* the mouse, however many fingers */
       if (pad->motion != MOTION_MOUSE)
-        motion_begin(server, MOTION_MOUSE);
+        motion_begin(pad, MOTION_MOUSE);
       pad->count = 1;
       pad->next_count = 0;
     }
     if (down > 0 && pad->count <= 4 && !pad->next_count)
-      motion_step(server, dx / down, dy / down);
+      motion_step(pad, dx / down, dy / down);
   }
   for (int i = 0; i < MAX_FINGERS; i++) {
     struct pad_finger *finger = &pad->fingers[i];
@@ -531,21 +517,20 @@ void touchpad_packet(struct server *server) {
     finger->dx = finger->dy = 0;
   }
   if (other_way) /* last: it cancels what is under way here */
-    server_touchpad(server, !pad->on);
+    server_touchpad(pad->server, !pad->on);
 }
 
-void touchpad_lift(struct server *server, int slot) {
-  const struct pad_finger *finger = &server->pad.fingers[slot];
+void touchpad_lift(struct pad *pad, int slot) {
+  const struct pad_finger *finger = &pad->fingers[slot];
   if (!finger->down)
     return;
-  touchpad_finger(server, slot, false, finger->x, finger->y);
-  touchpad_packet(server);
+  touchpad_finger(pad, slot, false, finger->x, finger->y);
+  touchpad_packet(pad);
 }
 
-void touchpad_cancel(struct server *server) {
-  struct pad *pad = &server->pad;
-  motion_end(server, true);
-  let_go(server);
+void touchpad_cancel(struct pad *pad) {
+  motion_end(pad, true);
+  let_go(pad);
   wl_event_source_timer_update(pad->tap_timer, 0);
   pad->tap = TAP_IDLE;
   pad->touching = pad->count = pad->next_count = pad->most = 0;
@@ -553,17 +538,17 @@ void touchpad_cancel(struct server *server) {
     pad->fingers[i] = (struct pad_finger){0};
 }
 
-bool touchpad_init(struct server *server) {
-  struct pad *pad = &server->pad;
+bool touchpad_init(struct pad *pad, struct server *server) {
+  pad->server = server;
   pad->tap = TAP_IDLE;
-  pad->tap_timer = wl_event_loop_add_timer(server->loop, tap_time, server);
-  pad->hold_timer = wl_event_loop_add_timer(server->loop, hold_time, server);
-  pad->count_timer = wl_event_loop_add_timer(server->loop, count_time, server);
+  pad->tap_timer = wl_event_loop_add_timer(server->loop, tap_time, pad);
+  pad->hold_timer = wl_event_loop_add_timer(server->loop, hold_time, pad);
+  pad->count_timer = wl_event_loop_add_timer(server->loop, count_time, pad);
   return pad->tap_timer && pad->hold_timer && pad->count_timer;
 }
 
-void touchpad_destroy(struct server *server) {
-  wl_event_source_remove(server->pad.tap_timer);
-  wl_event_source_remove(server->pad.hold_timer);
-  wl_event_source_remove(server->pad.count_timer);
+void touchpad_destroy(struct pad *pad) {
+  wl_event_source_remove(pad->tap_timer);
+  wl_event_source_remove(pad->hold_timer);
+  wl_event_source_remove(pad->count_timer);
 }

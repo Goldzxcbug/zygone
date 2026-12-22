@@ -82,8 +82,12 @@ struct pad_finger {
   double from_x, from_y;             /* where it was when the motion began */
 };
 
+/* The touchscreen when it is a touchpad, the server's own pad, or a real one.
+ */
 struct pad {
-  bool on; /* the touchscreen moves the mouse */
+  struct server *server;
+  bool on;              /* it moves the mouse; a real one always does */
+  double width, height; /* in panel pixels, 0 for the touchscreen: the panel */
   struct pad_finger fingers[MAX_FINGERS];
   struct wl_event_source *tap_timer, *hold_timer, *count_timer;
 
@@ -505,17 +509,16 @@ void seat_drop(struct server *server);
 void seat_release_all(struct server *server);
 
 /* touchpad.c */
-bool touchpad_init(struct server *server);
-void touchpad_destroy(struct server *server);
+bool touchpad_init(struct pad *pad, struct server *server);
+void touchpad_destroy(struct pad *pad);
 /* Each finger that landed, moved or lifted, in panel pixels, and then the end
  * of the packet. In plain touch too. */
-void touchpad_finger(struct server *server, int slot, bool down, double x,
-                     double y);
-void touchpad_packet(struct server *server);
+void touchpad_finger(struct pad *pad, int slot, bool down, double x, double y);
+void touchpad_packet(struct pad *pad);
 /* A finger that lifted with no packet of its own to say so. */
-void touchpad_lift(struct server *server, int slot);
+void touchpad_lift(struct pad *pad, int slot);
 /* The fingers were taken away: no tap, and nothing stays pressed. */
-void touchpad_cancel(struct server *server);
+void touchpad_cancel(struct pad *pad);
 void seat_init(struct server *server);
 void seat_finish(struct server *server);
 void output_init(struct server *server);
