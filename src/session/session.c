@@ -35,6 +35,7 @@
 #define CUTOUT ZG_DIR "/cutout"     /* 1: the picture goes under the camera */
 #define REQUEST ZG_DIR "/request"   /* what `zygone takeover` asks the daemon */
 #define ANSWER ZG_DIR "/answer"     /* and what the daemon answered */
+#define SHOWN "shown"               /* its yes to `zygone show` */
 
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
@@ -433,7 +434,7 @@ static void send_gpu(const struct daemon *d, int screen_fd, int pid) {
   close(fd);
 }
 
-/* For `zygone takeover`, which waits for it, and for the log. */
+/* For the command that asked, which waits for it, and for the log. */
 __attribute__((format(printf, 1, 2))) static void answer(const char *format,
                                                          ...) {
   char text[200];
@@ -634,6 +635,8 @@ static enum end visit(struct daemon *d, int first) {
         keys = show_again(pair[0], &input);
         hidden = false;
       }
+      if (!asked)
+        answer(shown ? SHOWN : "the desktop has no window yet");
       if (asked && ours) {
         answer("refused: a takeover runs already");
       } else if (asked && !*name) {
@@ -702,8 +705,10 @@ static enum end visit(struct daemon *d, int first) {
       }
       continue;
     }
-    if (hidden)
+    if (hidden) {
+      shown = true;
       continue; /* only `zygone show` shows it again */
+    }
     struct control_message show = {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     input_close(&input); /* a grab must never outlive its descriptor */
@@ -947,8 +952,10 @@ static int serve(struct daemon *d) {
         else
           takeover_begin(d, name);
         idle_since = now_ms();
+      } else if (info.ssi_signo == SIGUSR2) {
+        answer("no desktop is waiting"); /* `zygone show` */
       }
-      continue; /* a setting, or `zygone show` with nothing to show */
+      continue;
     }
     if (!fds[0].revents)
       continue;
@@ -1085,6 +1092,32 @@ int session_daemon(bool foreground) {
   return status;
 }
 
+/* Sends the daemon SIGUSR2 and prints what it answers: to stderr, and 1, when
+ * that does not begin with yes. */
+static int ask(pid_t pid, const char *yes, int seconds) {
+  unlink(ANSWER);
+  if (kill(pid, SIGUSR2) < 0) {
+    perror("ask the daemon");
+    return 1;
+  }
+  for (int i = 0; i < seconds * 10; i++) {
+    char said[200] = "";
+    FILE *file = fopen(ANSWER, "re");
+    const bool got = file && fgets(said, sizeof(said), file);
+    if (file)
+      fclose(file);
+    if (got) {
+      const bool agreed = !strncmp(said, yes, strlen(yes));
+      fputs(said, agreed ? stdout : stderr);
+      return !agreed;
+    }
+    usleep(100000);
+  }
+  fprintf(stderr, "the daemon did not answer in %d seconds, see " LOG "\n",
+          seconds);
+  return 1;
+}
+
 /* Asks the daemon, which is started first if it is not running. The answer
  * comes before Android's UI stops, which may take this terminal with it. */
 int session_takeover(const char *container) {
@@ -1099,26 +1132,11 @@ int session_takeover(const char *container) {
   char line[160];
   const int size = snprintf(line, sizeof(line), "takeover%s%s\n",
                             container ? " " : "", container ? container : "");
-  unlink(ANSWER);
-  if (!pid || !write_file(REQUEST, line, (size_t)size, 0600) ||
-      kill(pid, SIGUSR2) < 0) {
+  if (!pid || !write_file(REQUEST, line, (size_t)size, 0600)) {
     perror("ask the daemon");
     return 1;
   }
-  for (int i = 0; i < 300; i++) {
-    char said[200] = "";
-    FILE *file = fopen(ANSWER, "re");
-    const bool got = file && fgets(said, sizeof(said), file);
-    if (file)
-      fclose(file);
-    if (got) {
-      fputs(said, strncmp(said, "taking over", 11) ? stderr : stdout);
-      return strncmp(said, "taking over", 11) ? 1 : 0;
-    }
-    usleep(100000);
-  }
-  fprintf(stderr, "the daemon did not answer in 30 seconds, see " LOG "\n");
-  return 1;
+  return ask(pid, "taking over", 30);
 }
 
 /* Clawd, as a client of the daemon, like any program of the phone's. */
@@ -1169,11 +1187,7 @@ int session_show(void) {
     fprintf(stderr, "zygone is not running\n");
     return 1;
   }
-  if (kill(pid, SIGUSR2) < 0) {
-    perror("tell zygone");
-    return 1;
-  }
-  return 0;
+  return ask(pid, SHOWN, 5);
 }
 
 int session_mouse(int percent) {

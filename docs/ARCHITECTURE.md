@@ -131,7 +131,7 @@ gets the folder with a bind mount. All of it is in `src/session/session.c`, unle
 ## A takeover, through the daemon
 
 `zygone takeover [-n NAME]` starts the daemon if none runs, writes `takeover NAME` (or `takeover`) into
-`/data/local/zygone/request`, and sends it `SIGUSR2`. `SIGUSR2` with no request is `zygone show`. The daemon
+`/data/local/zygone/request`, and sends it `SIGUSR2`. `SIGUSR2` with no request is `zygone show`. To either, the daemon
 writes its answer into `/data/local/zygone/answer`, which the command prints, before Android's UI stops and
 may take the terminal with it.
 

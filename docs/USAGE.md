@@ -146,8 +146,9 @@ and `/data/local/zygone/bin/zygone scale 75`, it looks like 150 % with sharp tex
 
 ## show
 
-Shows the desktop again after Back to Android without a takeover, as it was. Does nothing while the desktop is
-shown or during a takeover. With no daemon running it says `zygone is not running`.
+Shows the desktop again after Back to Android without a takeover, as it was. Prints `shown`, also when it was
+shown already, and exits with 0. Otherwise it exits with 1 and says why: `no desktop is waiting`, `the desktop has
+no window yet`, or `zygone is not running`.
 
 ## stop
 
