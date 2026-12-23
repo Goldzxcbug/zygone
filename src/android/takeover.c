@@ -137,6 +137,11 @@ static void start_ui(void) {
    * which then crashes once. Android's own `start` command restarts netd too.
    */
   RUN(NULL, 0, "setprop", "ctl.restart", "netd");
+  /* The old one asks system_server for a permission while Samsung's waits for
+   * it, until Android's watchdog kills that: a second start. A new one waits
+   * for system_server first. init restarts it too when the UI dies by itself.
+   */
+  RUN(NULL, 0, "setprop", "ctl.restart", "cameraserver");
   if (state.zygote)
     RUN(NULL, 0, "setprop", "ctl.start", "zygote");
   if (state.secondary)
