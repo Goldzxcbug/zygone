@@ -64,9 +64,8 @@ it on the panel**.
 - [x] The volume keys are the desktop's while it is shown, with Android's media volume held at its top, and
   the power key passed on through uinput (A16, A01; 19 December)
 - [x] The touchscreen as a touchpad, for desktops made for a mouse
-- [ ] A real touchpad, as in a keyboard cover: Zygone takes both of a OnePlus Pad 2 Pro's, on its pins and over
-  Bluetooth, by its owner's log. How they feel is not known yet
-- [ ] A pen on the screen, as a mouse: with a made-up pen on the A16 and A01 so far, nobody has used a real one yet
+- [x] A real touchpad, as in a keyboard cover, and a pen on the screen, as a mouse: "completely normal", says the owner
+  of a OnePlus Pad 2 Pro (23 December)
 - [x] Guest crashes, reconnects, logging out and in again, and a guest that restarts during `--takeover`
 - [x] Settings on the phone itself: the pipe `/run/zygone/control` in the guest, and Zygone's menu behind a
       handle on the screen's edge. Both on the S10 with Plasma.
