@@ -3,6 +3,7 @@
 #include "control.h"
 #include "zygone.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <linux/uinput.h>
@@ -163,6 +164,18 @@ bool input_open(struct input *input, bool grab) {
   return true;
 }
 
+/* A key remapper holds the keyboard it reads, and gives us one of its own. Once
+ * for each: this is tried again whenever something is plugged in. */
+static void refused(struct input *input, int number, int fd) {
+  const char *why = strerror(errno);
+  char name[80] = "?";
+  if (input->refused >> number & 1)
+    return;
+  input->refused |= 1ull << number;
+  ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+  printf("event%d, \"%s\", is not the guest's: %s\n", number, name, why);
+}
+
 bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
                       struct touchpad *pad) {
   char events[4096];
@@ -182,17 +195,23 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
       known |= !strcmp(input->devices[d].path, path);
     const int device =
         known ? -1 : open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (device < 0)
+    if (device < 0) {
+      if (!known)
+        input->refused &= ~(1ull << i); /* another one may get its number */
       continue;
+    }
     const struct abilities a = abilities(device);
     *keyboard = is_keyboard(&a);
     *mouse = is_mouse(&a);
     *pad = *keyboard || *mouse ? (struct touchpad){0} : touchpad_of(device, &a);
-    if ((!*keyboard && !*mouse && !pad->width) ||
-        ioctl(device, EVIOCGRAB, 1) < 0) {
+    const bool wanted = *keyboard || *mouse || pad->width;
+    if (!wanted || ioctl(device, EVIOCGRAB, 1) < 0) {
+      if (wanted)
+        refused(input, i, device);
       close(device);
       continue;
     }
+    input->refused &= ~(1ull << i);
     strcpy(input->devices[input->device_count].path, path);
     input->devices[input->device_count++].fd = device;
     *fd = device;

@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/types.h>
 
 #define ZG_VERSION "1.3.0"
@@ -126,6 +127,7 @@ struct input {
     int fd;
   } devices[MAX_DEVICES];  /* keyboards, mice and touchpads, grabbed */
   int device_count, watch; /* watch is readable when one comes or goes */
+  uint64_t refused;        /* a bit for each eventN, said in the log already */
 };
 bool input_open(struct input *input, bool grab);
 /* Android switches a touchscreen off when its screen goes off: Samsung's
