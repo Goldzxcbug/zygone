@@ -9,7 +9,7 @@ trap cleanup EXIT
 export ASAN_OPTIONS=detect_leaks=0
 
 server() { # runs until its last window is gone
-    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device" "$T/control" "$T/pad"
+    rm -f "$T/socket"; [ -p "$T/touch" ] || mkfifo "$T/touch" "$T/device" "$T/control" "$T/pad" "$T/pen"
     ASAN_OPTIONS=detect_leaks=1 "$BIN/fake-panel" "$T/socket" $W $H $HZ "$T/image" "$T/touch" ${DEVICE:+"$T/device"} >"$T/log" 2>&1 & SERVER=$!
     for _ in $(seq 50); do [ -S "$T/socket" ] && return; sleep 0.1; done
 }
@@ -169,6 +169,20 @@ check "the server ends after it" ended
 
 DEVICE= PAD=$T/pad CONTROL=$T/control server
 check "a real touchpad: the same gestures, its button, and the touchscreen stays one" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pad" $W $H hwpad "$T/control"
+check "the server ends after it" ended
+
+DEVICE= MENU=1 PEN=$T/pen server
+check "a pen: over the glass, its tip and buttons, the hand that holds it, and Zygone's menu and keys" timeout 40 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pen" $W $H pen
+check "the server ends after it" ended
+for view in "90 100" "180 150" "270 75"; do
+    set -- $view
+    DEVICE= PEN=$T/pen TURN=$1 ZOOM=$2 server
+    check "a pen on a panel turned $1, zoomed $2%" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pen" $W $H pen $1 $2
+    check "the server ends after it" ended
+done
+
+DEVICE= PEN=$T/pen TOP=40 server
+check "a pen on a panel with a camera: below its lines, and no click beside it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pen" $W $H pen 0 100 40
 check "the server ends after it" ended
 
 # The guest's control pipe. What is not a setting, however it comes, changes nothing: a rotation or another

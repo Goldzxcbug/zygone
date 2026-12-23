@@ -695,19 +695,20 @@ static int hold(void *data) {
   return 0;
 }
 
-bool menu_wants(struct server *server, double x, double y) {
+bool menu_at(const struct server *server, double x, double y) {
   const struct panel *panel = server->panel;
   if (!panel->menu || !panel->button || !server->shown)
     return false;
   double bx, by;
   handle_middle(server, &bx, &by);
-  int target;
-  if (server->menu.open) /* the card, and all else closes it */
-    target = card_target(server, x, y);
-  else if (menu_on_handle(panel->width, panel->height, bx, by, x, y))
-    target = HANDLE;
-  else
+  return server->menu.open || /* the card, and all else closes it */
+         menu_on_handle(panel->width, panel->height, bx, by, x, y);
+}
+
+bool menu_wants(struct server *server, double x, double y) {
+  if (!menu_at(server, x, y))
     return false;
+  const int target = server->menu.open ? card_target(server, x, y) : HANDLE;
   server->menu.target = target;
   server->menu.phase = PRESSED;
   server->menu.scroll0 = server->menu.scroll;
@@ -774,6 +775,13 @@ static void stop_hold(struct server *server) {
 
 /* A finger that went down on the handle: a tap or an inward swipe opens the
  * card, a finger held still can move it, anything else is let go of. */
+void menu_cancel(struct server *server) {
+  stop_hold(server);
+  server->menu.phase = DONE;
+  server->menu.target = NOTHING;
+  menu_draw(server);
+}
+
 static void handle_finger(struct server *server, bool down, double x,
                           double y) {
   struct panel *panel = server->panel;

@@ -204,7 +204,8 @@ the kept settings to the screen process, which applies them at once.
 ## The server
 
 `src/server/`, about 4,300 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm`,
-`xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in or the touchscreen is a touchpad,
+`xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in, a pen is used or the touchscreen is
+a touchpad,
 `touchpad.c`, whose swipes, pinches and holds go out through `zwp_pointer_gestures_v1` 3, `gestures.c`), one
 `wl_output` 4, `wp_presentation`, `wp_viewporter`, `wp_fractional_scale_v1`, `wl_data_device_manager` 3, and `zwp_linux_dmabuf_v1` 4 on a phone with a render
 node.
@@ -274,6 +275,11 @@ node.
   panel's size, the glass's from the first such window on, until the zoom changes or a window that did not ask
   comes to the top. `wl_output.scale` stays 1: a client that answers it sets a buffer scale, which here means that
   it scales itself. Who listens, and why this one: [scaling.md](research/scaling.md).
+
+- A pen on the screen (`seat.c`) is a mouse that is where its tip is: no pressure or tilt, which `wl_pointer` cannot
+  tell. While it is in range the touchscreen is not listened to, as libinput does it, because the hand that holds it
+  rests there, and touches under way are taken back with `wl_touch.cancel`. That ends a second after the pen's last
+  word, so one whose driver never says that it left cannot take the touchscreen away.
 
 - Zygone's menu (`menu.c`, designed in `docs/research/menu.md`) is two layers of its own above everything: a
   handle on the glass's edge, `panel->button`, and the card it opens, `panel->menu`. They are drawn with

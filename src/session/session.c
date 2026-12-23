@@ -189,15 +189,17 @@ static void send_devices(int screen_fd, struct input *input) {
   int fd;
   bool keyboard, mouse;
   struct touchpad pad;
-  while (input_new_device(input, &fd, &keyboard, &mouse, &pad)) {
+  struct pen pen;
+  while (input_new_device(input, &fd, &keyboard, &mouse, &pad, &pen)) {
     const struct control_message message = {.type = CONTROL_DEVICE,
                                             .keyboard = keyboard,
                                             .mouse = mouse,
-                                            .pad = pad};
+                                            .pad = pad,
+                                            .pen = pen};
     send_fd(screen_fd, &message, sizeof(message), fd);
-    printf("%s%s%s%s\n", keyboard ? "keyboard" : "",
+    printf("%s%s%s%s%s\n", keyboard ? "keyboard" : "",
            keyboard && mouse ? " and " : "", mouse ? "mouse" : "",
-           pad.width ? "touchpad" : "");
+           pad.width ? "touchpad" : "", pen.width ? "pen" : "");
   }
 }
 
@@ -717,8 +719,6 @@ static enum end visit(struct daemon *d, int first) {
         .type = CONTROL_SHOW, .backlight = booted ? booted->backlight : -1};
     input_close(&input); /* a grab must never outlive its descriptor */
     if (input_open(&input, true)) {
-      if (ours)
-        input_wake_touch(&input);
       show.touch_max_x = input.max_x;
       show.touch_max_y = input.max_y;
       show.touch_pressure = input.pressure;
@@ -737,6 +737,8 @@ static enum end visit(struct daemon *d, int first) {
     send_mouse(pair[0]);
     if (input.watch >= 0)
       send_devices(pair[0], &input);
+    if (ours)
+      input_wake_touch(&input);
     keys = guest_keys(pair[0], &input, ours);
   }
   floor_release("");

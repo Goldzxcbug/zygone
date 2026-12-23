@@ -177,8 +177,9 @@ struct server {
   struct wl_list fractionals; /* wp_fractional_scale_v1 resources */
   int scale_said;      /* what the log has: the zoom, below 0 if nobody asked */
   int density_refused; /* there was no memory for pictures of that one */
-  uint32_t capabilities;  /* of the seat, they come with the devices */
-  struct wl_list devices; /* struct device.link: keyboards, mice, touchpads */
+  uint32_t capabilities; /* of the seat, they come with the devices */
+  struct wl_list
+      devices; /* struct device.link: keyboards, mice, touchpads, pens */
   struct pointer pointer;
   struct pad pad;
   struct wl_list gestures[GESTURES]; /* resources, of each kind */
@@ -210,6 +211,7 @@ struct server {
   struct data_source *selection; /* what a paste gets, or NULL */
   struct wl_list touches;        /* wl_touch resources */
   struct touch_device *touch_device;
+  int64_t pen_ms; /* when a pen in range last said something, else 0 */
 
   int format_table;         /* for dmabuf.c, -1 if there is no GPU */
   struct wl_list gpu_users; /* struct gpu_user.link, for kgsl.c */
@@ -496,8 +498,12 @@ void menu_draw(struct server *server);
 void menu_destroy(struct server *server);
 /* A finger going down at x, y belongs to the menu, not to the guest. */
 bool menu_wants(struct server *server, double x, double y);
+/* Whether one would, with nothing pressed. */
+bool menu_at(const struct server *server, double x, double y);
 /* A finger that the menu took moved, or lifted when down is false. */
 void menu_finger(struct server *server, bool down, double x, double y);
+/* Or it was taken away: no tap, and a handle that was held goes back. */
+void menu_cancel(struct server *server);
 
 /* osk.c: Zygone's own keyboard, docked at the bottom, for a guest with none. */
 void osk_show(struct server *server, bool on);
@@ -509,6 +515,10 @@ int osk_height(const struct server *server);
 bool osk_wants(struct server *server, int finger, double x, double y);
 /* A finger the keyboard took lifted. */
 void osk_lift(struct server *server, int finger);
+/* Or it was taken away: its key goes up, but Hide hides nothing. */
+void osk_cancel(struct server *server, int finger);
+/* Whether a finger at this height would be the keyboard's. */
+bool osk_at(const struct server *server, double y);
 /* Every key and modifier it holds goes up, and it is on its letters again. */
 void osk_release(struct server *server);
 /* The kept picture goes: it is hidden, or the server ends. */

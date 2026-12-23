@@ -87,6 +87,14 @@ touchscreen is a touchpad or not. Zygone takes it until the visit ends, as it do
 Its buttons work too. On a clickpad, which is pressed down anywhere, the fingers on it say which button: one is left,
 two are right, three are middle. Hold it down to drag, with another finger if you like.
 
+## A pen
+
+A pen made for the phone's own screen is a mouse that is where its tip is. Over the glass it moves the mouse, its
+tip is the left button, as is an eraser, and its side buttons are right and middle. It works on Zygone's menu and
+keyboard too. A desktop hears nothing of how hard it presses or how it is tilted.
+
+While the pen is at the glass, fingers and the hand that holds it do nothing.
+
 ## The mouse's speed
 
 Menu, Speed, then − or +: a step slower or faster, from 10 to 1000 percent, 150 by default. It sets a

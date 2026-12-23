@@ -57,6 +57,31 @@ static bool is_touchpad(const struct abilities *a) {
          has_bit(a->abs, ABS_MT_POSITION_Y);
 }
 
+/* One on the screen, with a device of its own. Where it shares the
+ * touchscreen's, it comes as a finger already. */
+static bool is_pen(const struct abilities *a) {
+  return has_bit(a->prop, INPUT_PROP_DIRECT) && has_bit(a->key, BTN_TOOL_PEN) &&
+         has_bit(a->abs, ABS_X) && has_bit(a->abs, ABS_Y) &&
+         !has_bit(a->abs, ABS_MT_POSITION_X);
+}
+
+/* Both axes, and their lengths in units. False if they cannot be used. */
+static bool axes(int fd, const char *what, unsigned int code_x,
+                 unsigned int code_y, struct input_absinfo *x,
+                 struct input_absinfo *y, int *width, int *height) {
+  if (ioctl(fd, EVIOCGABS(code_x), x) < 0 ||
+      ioctl(fd, EVIOCGABS(code_y), y) < 0)
+    return false;
+  if (__builtin_sub_overflow(x->maximum, x->minimum, width) ||
+      __builtin_sub_overflow(y->maximum, y->minimum, height) || *width < 1 ||
+      *height < 1) {
+    printf("a %s with axes from %d to %d and %d to %d is left alone\n", what,
+           x->minimum, x->maximum, y->minimum, y->maximum);
+    return false;
+  }
+  return true;
+}
+
 /* 0 when the axis does not say. */
 static double length_mm(const struct input_absinfo *axis) {
   return axis->resolution > 0
@@ -67,17 +92,10 @@ static double length_mm(const struct input_absinfo *axis) {
 /* No width if it is not one that can be used. */
 static struct touchpad touchpad_of(int fd, const struct abilities *a) {
   struct input_absinfo x, y;
-  if (!is_touchpad(a) || ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &x) < 0 ||
-      ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &y) < 0)
-    return (struct touchpad){0};
   int width, height;
-  if (__builtin_sub_overflow(x.maximum, x.minimum, &width) ||
-      __builtin_sub_overflow(y.maximum, y.minimum, &height) || width < 1 ||
-      height < 1) {
-    printf("a touchpad with axes from %d to %d and %d to %d is left alone\n",
-           x.minimum, x.maximum, y.minimum, y.maximum);
+  if (!is_touchpad(a) || !axes(fd, "touchpad", ABS_MT_POSITION_X,
+                               ABS_MT_POSITION_Y, &x, &y, &width, &height))
     return (struct touchpad){0};
-  }
   double width_mm = length_mm(&x), height_mm = length_mm(&y);
   /* Some get their unit wrong: one in a tablet's keyboard said 691 mm. Then
    * only its shape is right, and 69x50 is what libinput takes for one that
@@ -97,6 +115,14 @@ static struct touchpad touchpad_of(int fd, const struct abilities *a) {
                            .height_mm = (float)height_mm,
                            .clickpad = has_bit(a->prop, INPUT_PROP_BUTTONPAD),
                            .pressure = has_bit(a->abs, ABS_MT_PRESSURE)};
+}
+
+static struct pen pen_of(int fd, const struct abilities *a) {
+  struct input_absinfo x, y;
+  int width, height;
+  if (!is_pen(a) || !axes(fd, "pen", ABS_X, ABS_Y, &x, &y, &width, &height))
+    return (struct pen){0};
+  return (struct pen){x.minimum, y.minimum, width, height};
 }
 
 /* Zygone's own copies of a button device are not the phone's. */
@@ -177,7 +203,7 @@ static void refused(struct input *input, int number, int fd) {
 }
 
 bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
-                      struct touchpad *pad) {
+                      struct touchpad *pad, struct pen *pen) {
   char events[4096];
   while (read(input->watch, events, sizeof(events)) > 0) {
   }
@@ -204,7 +230,8 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
     *keyboard = is_keyboard(&a);
     *mouse = is_mouse(&a);
     *pad = *keyboard || *mouse ? (struct touchpad){0} : touchpad_of(device, &a);
-    const bool wanted = *keyboard || *mouse || pad->width;
+    *pen = *keyboard || *mouse ? (struct pen){0} : pen_of(device, &a);
+    const bool wanted = *keyboard || *mouse || pad->width || pen->width;
     if (!wanted || ioctl(device, EVIOCGRAB, 1) < 0) {
       if (wanted)
         refused(input, i, device);
@@ -278,28 +305,38 @@ bool input_take_keys(struct input *input) {
   return true;
 }
 
-void input_wake_touch(const struct input *input) {
+static void wake(int fd, const char *what) {
   static const struct {
     const char *name;
     char on;
   } knobs[] = {{"enabled", '1'}, {"inhibited", '0'}};
   struct stat st;
-  if (input->touch < 0 || fstat(input->touch, &st) < 0)
+  if (fstat(fd, &st) < 0)
     return;
   for (size_t i = 0; i < sizeof(knobs) / sizeof(knobs[0]); i++) {
     char path[96], now = 0;
     snprintf(path, sizeof(path), "/sys/dev/char/%u:%u/device/%s",
              major(st.st_rdev), minor(st.st_rdev), knobs[i].name);
-    const int fd = open(path, O_RDWR | O_CLOEXEC);
-    if (fd < 0)
+    const int knob = open(path, O_RDWR | O_CLOEXEC);
+    if (knob < 0)
       continue; /* this kernel has no such switch */
-    if (read(fd, &now, 1) == 1 && now != knobs[i].on) {
+    if (read(knob, &now, 1) == 1 && now != knobs[i].on) {
       const bool done =
-          lseek(fd, 0, SEEK_SET) == 0 && write(fd, &knobs[i].on, 1) == 1;
-      printf("the touchscreen was switched off (%s): %s\n", path,
+          lseek(knob, 0, SEEK_SET) == 0 && write(knob, &knobs[i].on, 1) == 1;
+      printf("the %s was switched off (%s): %s\n", what, path,
              done ? "switched on" : "and stays off");
     }
-    close(fd);
+    close(knob);
+  }
+}
+
+void input_wake_touch(const struct input *input) {
+  if (input->touch >= 0)
+    wake(input->touch, "touchscreen");
+  for (int i = 0; i < input->device_count; i++) {
+    const struct abilities a = abilities(input->devices[i].fd);
+    if (is_pen(&a))
+      wake(input->devices[i].fd, "pen");
   }
 }
 
@@ -319,6 +356,14 @@ static int fingers(int fd, struct slots *ids, int count) {
   return down;
 }
 
+/* Our own descriptor to write to: the screen process has a copy of the other,
+ * and must not be able to touch Android. */
+static int to_write(int device) {
+  char path[32];
+  snprintf(path, sizeof(path), "/proc/self/fd/%d", device);
+  return open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+}
+
 /* The kernel only tells what changes, so Android keeps its own copy of every
  * finger, and that is out of date once we let go: a finger lifted meanwhile is
  * still down for it, and the next one may go into the wrong slot. This writes
@@ -329,11 +374,7 @@ static int fingers(int fd, struct slots *ids, int count) {
  * meanwhile could end up in another's. The grab is kept until the last one is
  * lifted, which also keeps its lift from being a tap on Android. */
 static void give_touch(int touch) {
-  char path[32];
-  /* Our own descriptor to write to: the screen process has a copy of touch, and
-   * must not be able to touch Android. */
-  snprintf(path, sizeof(path), "/proc/self/fd/%d", touch);
-  const int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  const int fd = to_write(touch);
   const struct abilities a = abilities(touch);
   struct input_absinfo slot;
   struct slots ids;
@@ -386,6 +427,42 @@ static void give_touch(int touch) {
     close(fd);
 }
 
+/* The same for a pen: one that tapped `zygone show`'s tile was over the glass
+ * when it was taken, and would be there for Android until it is used again. All
+ * in one report, so Android sees only how it ends. */
+static void give_pen(int pen) {
+  static const uint16_t codes[] = {BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2,
+                                   BTN_TOOL_RUBBER, BTN_TOOL_PEN};
+  const size_t count = sizeof(codes) / sizeof(codes[0]);
+  const int fd = to_write(pen);
+  const struct abilities a = abilities(pen);
+  struct abilities now = {0};
+  bool ok = false;
+  for (int i = 0; fd >= 0 && i < LIFT_MS / 10; i++) {
+    ok = ioctl(fd, EVIOCGKEY(sizeof(now.key)), now.key) >= 0;
+    if (!ok || !has_bit(now.key, BTN_TOUCH))
+      break;
+    usleep(10000);
+  }
+  ioctl(pen, EVIOCGRAB, 0);
+  struct input_event events[2 * sizeof(codes) / sizeof(codes[0]) + 1];
+  size_t n = 0;
+  for (size_t i = 0; i < count; i++) {
+    if (!has_bit(a.key, codes[i]))
+      continue;
+    const int value = has_bit(now.key, codes[i]);
+    events[n++] =
+        (struct input_event){.type = EV_KEY, .code = codes[i], .value = !value};
+    events[n++] =
+        (struct input_event){.type = EV_KEY, .code = codes[i], .value = value};
+  }
+  events[n++] = (struct input_event){.type = EV_SYN, .code = SYN_REPORT};
+  if (!ok || write(fd, events, n * sizeof(events[0])) < 0)
+    perror("Android was not told where the pen is");
+  if (fd >= 0)
+    close(fd);
+}
+
 void input_close(struct input *input) {
   input_give_keys(input);
   if (input->touch >= 0) {
@@ -399,6 +476,8 @@ void input_close(struct input *input) {
     const struct abilities a = abilities(input->devices[i].fd);
     if (is_touchpad(&a)) /* Android follows its slots too */
       give_touch(input->devices[i].fd);
+    else if (is_pen(&a))
+      give_pen(input->devices[i].fd);
     else
       ioctl(input->devices[i].fd, EVIOCGRAB, 0);
     close(input->devices[i].fd);

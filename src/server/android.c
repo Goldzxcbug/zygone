@@ -193,6 +193,8 @@ static void control(int control_fd, void *data) {
   case CONTROL_DEVICE:
     if (fd >= 0 && message.pad.width > 0)
       server_add_pad(screen->server, fd, &message.pad);
+    else if (fd >= 0 && message.pen.width > 0)
+      server_add_pen(screen->server, fd, &message.pen);
     else if (fd >= 0)
       server_add_device(screen->server, fd, message.keyboard, message.mouse);
     break;

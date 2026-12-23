@@ -501,8 +501,7 @@ static void lift(struct server *server, int finger) {
 bool osk_wants(struct server *server, int finger, double x, double y) {
   const struct panel *panel = server->panel;
   const int tall = osk_height(server);
-  if (!server->shown || !tall || !panel->keyboard || finger < 0 ||
-      finger >= MAX_FINGERS || y < panel->height - tall)
+  if (!osk_at(server, y) || finger < 0 || finger >= MAX_FINGERS)
     return false;
   const struct osk_grid g = grid_of(panel);
   const double u = u_of(panel);
@@ -532,6 +531,21 @@ void osk_lift(struct server *server, int finger) {
     return;
   lift(server, finger);
   osk_draw(server);
+}
+
+void osk_cancel(struct server *server, int finger) {
+  if (finger < 0 || finger >= MAX_FINGERS)
+    return;
+  const struct osk_key *key = server->osk.fingers[finger].key;
+  if (key && key->does == HIDE) /* the one that waits for the lift */
+    server->osk.fingers[finger].key = NULL;
+  osk_lift(server, finger);
+}
+
+bool osk_at(const struct server *server, double y) {
+  const int tall = osk_height(server);
+  return server->shown && tall && server->panel->keyboard &&
+         y >= server->panel->height - tall;
 }
 
 void osk_release(struct server *server) {

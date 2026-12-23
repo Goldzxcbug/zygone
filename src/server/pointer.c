@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* A mouse. It is not there until one is plugged in. */
+/* A mouse. It is not there until one is plugged in, or a pen is used. */
 #include "internal.h"
 
 #include <linux/input-event-codes.h>

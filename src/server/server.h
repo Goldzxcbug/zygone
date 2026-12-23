@@ -71,6 +71,10 @@ bool server_add_device(struct server *server, int fd, bool keyboard,
 struct touchpad; /* control.h's */
 bool server_add_pad(struct server *server, int fd,
                     const struct touchpad *shape);
+/* The same from a pen on the screen, which moves the mouse to where it is.
+ * Takes the fd. */
+struct pen; /* control.h's */
+bool server_add_pen(struct server *server, int fd, const struct pen *shape);
 /* The client's own descriptor of /dev/kgsl-3d0. Takes the fd. */
 void server_add_gpu(struct server *server, int pid, int fd);
 /* In percent: 100 is a pixel for each step of the mouse. No desktop can set it,

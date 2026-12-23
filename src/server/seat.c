@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <linux/input.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
@@ -146,6 +147,27 @@ static void end_pad_packet(struct touch_device *device) {
   touchpad_packet(pad);
 }
 
+/* From a device that lies on the glass, whose axes are of_x and of_y long, to
+ * the picture: below the camera's lines, and then turned and zoomed as the
+ * picture is, as the device does neither. */
+static void from_glass(const struct panel *panel, double at_x, double of_x,
+                       double at_y, double of_y, double *x, double *y) {
+  const int glass_w = panel->glass.width, glass_h = panel->glass.height;
+  const double gx = at_x * glass_w / of_x;
+  const double gy = at_y * (glass_h + panel->top) / of_y - panel->top;
+  const double zoom = (panel->zoom > 0 ? panel->zoom : 100) / 100.0;
+  *x = (panel->turn == 90    ? gy
+        : panel->turn == 180 ? glass_w - gx
+        : panel->turn == 270 ? glass_h - gy
+                             : gx) /
+       zoom;
+  *y = (panel->turn == 90    ? glass_w - gx
+        : panel->turn == 180 ? glass_h - gy
+        : panel->turn == 270 ? gx
+                             : gy) /
+       zoom;
+}
+
 static void end_packet(struct touch_device *device) {
   struct server *server = device->server;
   if (server->events.active)
@@ -162,25 +184,9 @@ static void end_packet(struct touch_device *device) {
     if (!finger->changed)
       continue;
     finger->changed = false;
-    /* Where on the glass, below the camera's lines, and then turned and
-     * zoomed as the picture is: the touchscreen does neither. */
-    const struct panel *panel = server->panel;
-    const int glass_w = panel->glass.width, glass_h = panel->glass.height;
-    const double gx = (double)finger->x * glass_w / (device->max_x + 1);
-    const double gy =
-        (double)finger->y * (glass_h + panel->top) / (device->max_y + 1) -
-        panel->top;
-    const double zoom = (panel->zoom > 0 ? panel->zoom : 100) / 100.0;
-    const double x = (panel->turn == 90    ? gy
-                      : panel->turn == 180 ? glass_w - gx
-                      : panel->turn == 270 ? glass_h - gy
-                                           : gx) /
-                     zoom;
-    const double y = (panel->turn == 90    ? glass_w - gx
-                      : panel->turn == 180 ? glass_h - gy
-                      : panel->turn == 270 ? gx
-                                           : gy) /
-                     zoom;
+    double x, y;
+    from_glass(server->panel, finger->x, device->max_x + 1.0, finger->y,
+               device->max_y + 1.0, &x, &y);
     if (pressed(device, finger) && !finger->touching && !finger->down)
       finger->menu = menu_wants(server, x, y);
     if (finger->menu) {
@@ -234,9 +240,11 @@ static void lift_all(struct touch_device *device) {
   for (int i = 0; i < MAX_FINGERS; i++) {
     device->fingers[i].changed = device->fingers[i].down;
     device->fingers[i].touching = false;
-    device->fingers[i].menu = false; /* taken away, not a tap */
+    if (device->fingers[i].menu)
+      menu_cancel(device->server); /* taken away, not a tap */
+    device->fingers[i].menu = false;
     if (device->fingers[i].keys)
-      osk_lift(device->server, i); /* its key would stay down */
+      osk_cancel(device->server, i); /* its key would stay down */
     device->fingers[i].keys = false;
     device->fingers[i].id = -1;
   }
@@ -339,6 +347,35 @@ static void handle(struct touch_device *device, const struct input_event *event,
   finger->changed = true;
 }
 
+/* While a pen is in use the hand that holds it rests on the glass, so fingers
+ * are not listened to, as libinput does it. One that never says that it left
+ * must not take the touchscreen away for good. */
+#define PEN_MS 1000
+static bool pen_in_use(const struct server *server) {
+  return server->pen_ms && now_ms() - server->pen_ms < PEN_MS;
+}
+
+/* What the hand had touched before the pen was near was not meant: a lift would
+ * be a tap there. */
+static void cancel_touches(struct touch_device *device) {
+  struct wl_resource *touch;
+  wl_resource_for_each(touch, &device->server->touches) {
+    for (int i = 0; i < MAX_FINGERS; i++) {
+      const struct surface *surface = device->fingers[i].surface;
+      if (surface && wl_resource_get_client(surface->resource) ==
+                         wl_resource_get_client(touch)) {
+        wl_touch_send_cancel(touch);
+        break;
+      }
+    }
+  }
+  for (int i = 0; i < MAX_FINGERS; i++) {
+    device->fingers[i].down = false;
+    finger_forget(&device->fingers[i]);
+  }
+  lift_all(device);
+}
+
 static int touch_ready(int fd, uint32_t mask, void *data) {
   (void)mask;
   struct touch_device *device = data;
@@ -353,11 +390,156 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
     return 0;
   }
   for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    handle(device, &events[i], device->server->shown);
+    handle(device, &events[i],
+           device->server->shown && !pen_in_use(device->server));
   return 0;
 }
 
-/* Keyboards, mice and touchpads */
+/* A pen on the screen: a mouse that is where the tip is */
+
+#define PEN_FINGER (MAX_FINGERS - 1) /* what Zygone's keyboard takes it for */
+
+struct pen_device {
+  struct pen shape;
+  int x, y;      /* in its own units */
+  bool tools[2]; /* its tip or its eraser is over the glass, or on it */
+  bool dropped;
+  bool keys[3]; /* the tip and its two buttons, down as the device says */
+  bool held[3]; /* the mouse's buttons they hold */
+  bool tip;     /* as of the last packet */
+  bool ours;    /* the tip went down on Zygone's menu or keyboard ... */
+  bool menu;    /* ... and which: never the guest's */
+  bool seen;    /* the mouse is where it is */
+};
+
+/* The side buttons as Android has them: a pen with one has the right one. */
+static const uint32_t pen_buttons[3] = {BTN_LEFT, BTN_RIGHT, BTN_MIDDLE};
+
+/* The eraser is a tip too: a mouse has none. */
+static bool pen_near(const struct pen_device *pen) {
+  return pen->tools[0] || pen->tools[1];
+}
+
+static void pen_hold(struct server *server, struct pen_device *pen, int i,
+                     bool down) {
+  if (pen->held[i] != down)
+    pointer_button(server, pen_buttons[i], down);
+  pen->held[i] = down;
+}
+
+/* Nothing that it holds stays down, and what was under way is no tap. A tip or
+ * button still down counts for nothing until it is let go. */
+static void pen_release(struct server *server, struct pen_device *pen) {
+  if (pen->ours && pen->menu)
+    menu_cancel(server);
+  else if (pen->ours)
+    osk_cancel(server, PEN_FINGER);
+  pen->ours = pen->tip = false;
+  for (int i = 0; i < 3; i++) {
+    pen->keys[i] = false;
+    pen_hold(server, pen, i, false);
+  }
+  if (pen->seen) {
+    pointer_frame(server);
+    pointer_hide(server);
+    server->pen_ms = 0;
+  }
+  pen->seen = false;
+}
+
+static void end_pen_packet(struct server *server, struct pen_device *pen) {
+  const bool near = pen_near(pen);
+  if (!near && !pen->seen)
+    return;
+  if (server->events.active)
+    server->events.active(server->events.data, true);
+  /* Not when it was found: a phone with a pen in it may never see it used. */
+  add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
+  if (server->touch_device && !pen_in_use(server))
+    cancel_touches(server->touch_device);
+  server->pen_ms = now_ms();
+  pen->seen = true;
+  double x, y;
+  from_glass(server->panel, (double)pen->x - pen->shape.x,
+             pen->shape.width + 1.0, (double)pen->y - pen->shape.y,
+             pen->shape.height + 1.0, &x, &y);
+  const bool tip = near && pen->keys[0];
+  if (tip && !pen->tip) {
+    pen->menu = menu_wants(server, x, y);
+    pen->ours = pen->menu || osk_wants(server, PEN_FINGER, x, y);
+  }
+  pen->tip = tip;
+  /* What is pressed over the menu, the keyboard or the strip beside the camera
+   * is not for the window behind it, nor when it is dragged off there. */
+  const struct panel *panel = server->panel;
+  const bool window = !pen->ours && x >= 0 && y >= 0 && x < panel->width &&
+                      y < panel->height && !menu_at(server, x, y) &&
+                      !osk_at(server, y);
+  for (int i = pen->ours ? 1 : 0; i < 3 && !window; i++)
+    pen->keys[i] &= pen->held[i];
+  if (pen->ours) {
+    if (pen->menu)
+      menu_finger(server, tip, x, y);
+    else if (!tip) /* it stays on its key wherever it moves */
+      osk_lift(server, PEN_FINGER);
+    pen->ours = tip;
+  } else {
+    pointer_motion(server, x - server->pointer.x, y - server->pointer.y);
+    for (int i = 0; i < 3; i++)
+      pen_hold(server, pen, i, near && pen->keys[i]);
+    pointer_frame(server);
+  }
+  if (!near)
+    pen_release(server, pen);
+}
+
+/* The kernel only tells what changes, as with the fingers. */
+static void ask_pen(int fd, struct pen_device *pen) {
+  struct input_absinfo x, y;
+  unsigned char keys[KEY_CNT / 8 + 1] = {0};
+  if (ioctl(fd, EVIOCGABS(ABS_X), &x) == 0)
+    pen->x = x.value;
+  if (ioctl(fd, EVIOCGABS(ABS_Y), &y) == 0)
+    pen->y = y.value;
+  if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) < 0)
+    return;
+  pen->tools[0] = keys[BTN_TOOL_PEN / 8] >> BTN_TOOL_PEN % 8 & 1;
+  pen->tools[1] = keys[BTN_TOOL_RUBBER / 8] >> BTN_TOOL_RUBBER % 8 & 1;
+}
+
+static void pen_event(struct server *server, int fd, struct pen_device *pen,
+                      const struct input_event *event) {
+  if (event->type == EV_SYN && event->code == SYN_DROPPED) {
+    pen_release(server, pen);
+    pen->dropped = true;
+  } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
+    if (pen->dropped)
+      ask_pen(fd, pen);
+    else if (server->shown)
+      end_pen_packet(server, pen);
+    else /* a tip that rests on the dark panel is no click when it wakes */
+      memset(pen->keys, 0, sizeof(pen->keys));
+    pen->dropped = false;
+  } else if (pen->dropped) {
+    return;
+  } else if (event->type == EV_ABS && event->code == ABS_X) {
+    pen->x = event->value;
+  } else if (event->type == EV_ABS && event->code == ABS_Y) {
+    pen->y = event->value;
+  } else if (event->type == EV_KEY && event->code == BTN_TOOL_PEN) {
+    pen->tools[0] = event->value;
+  } else if (event->type == EV_KEY && event->code == BTN_TOOL_RUBBER) {
+    pen->tools[1] = event->value;
+  } else if (event->type == EV_KEY && event->code == BTN_TOUCH) {
+    pen->keys[0] = event->value;
+  } else if (event->type == EV_KEY && event->code == BTN_STYLUS) {
+    pen->keys[1] = event->value;
+  } else if (event->type == EV_KEY && event->code == BTN_STYLUS2) {
+    pen->keys[2] = event->value;
+  }
+}
+
+/* Keyboards, mice, touchpads and pens */
 
 struct device {
   struct server *server;
@@ -365,6 +547,7 @@ struct device {
   struct wl_list link;
   int fd, dx, dy;
   struct touch_device *touch; /* a touchpad's fingers, else NULL */
+  struct pen_device *pen;     /* a pen's state, else NULL */
 };
 
 static void device_free(struct device *device) {
@@ -373,6 +556,9 @@ static void device_free(struct device *device) {
     touchpad_destroy(device->touch->pad);
     free(device->touch);
   }
+  if (device->pen)
+    pen_release(device->server, device->pen);
+  free(device->pen);
   wl_event_source_remove(device->source);
   wl_list_remove(&device->link);
   close(device->fd);
@@ -429,6 +615,8 @@ static int device_ready(int fd, uint32_t mask, void *data) {
   for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
     if (device->touch)
       handle(device->touch, &events[i], device->server->shown);
+    else if (device->pen)
+      pen_event(device->server, fd, device->pen, &events[i]);
     else if (device->server->shown)
       device_event(device, &events[i]);
   return 0;
@@ -489,6 +677,24 @@ bool server_add_pad(struct server *server, int fd,
   return true;
 }
 
+bool server_add_pen(struct server *server, int fd, const struct pen *shape) {
+  struct pen_device *pen =
+      shape->width > 0 && shape->height > 0 ? calloc(1, sizeof(*pen)) : NULL;
+  if (!pen) {
+    close(fd);
+    return false;
+  }
+  pen->shape = *shape;
+  struct device *device = add_device(server, fd);
+  if (!device) {
+    free(pen);
+    return false;
+  }
+  device->pen = pen;
+  ask_pen(fd, pen);
+  return true;
+}
+
 void server_mouse_speed(struct server *server, int percent) {
   if (percent > 0)
     server->pointer.speed = percent / 100.0;
@@ -541,8 +747,12 @@ void seat_release_all(struct server *server) {
   if (server->touch_device)
     lift_all(server->touch_device);
   struct device *device;
-  wl_list_for_each(device, &server->devices, link) if (device->touch)
+  wl_list_for_each(device, &server->devices, link) {
+    if (device->touch)
       lift_all(device->touch);
+    if (device->pen)
+      pen_release(server, device->pen);
+  }
   osk_release(server);
   keyboard_release_all(server);
   pointer_release_all(server);

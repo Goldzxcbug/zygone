@@ -125,12 +125,12 @@ struct input {
   struct {
     char path[32];
     int fd;
-  } devices[MAX_DEVICES];  /* keyboards, mice and touchpads, grabbed */
+  } devices[MAX_DEVICES];  /* keyboards, mice, touchpads and pens, grabbed */
   int device_count, watch; /* watch is readable when one comes or goes */
   uint64_t refused;        /* a bit for each eventN, said in the log already */
 };
 bool input_open(struct input *input, bool grab);
-/* Android switches a touchscreen off when its screen goes off: Samsung's
+/* Android switches a touchscreen or pen off when its screen goes off: Samsung's
  * kernels through device/enabled, mainline's through device/inhibited. In a
  * takeover Android is gone and would never switch it on: this does. */
 void input_wake_touch(const struct input *input);
@@ -140,11 +140,12 @@ void input_close(struct input *input);
  * uinput copy. False, and nothing taken, where a copy cannot be made. */
 bool input_take_keys(struct input *input);
 void input_give_keys(struct input *input);
-/* Finds one keyboard, mouse or touchpad that is new, and forgets those that are
- * gone. False when there is none. Call it again until then. */
+/* Finds one keyboard, mouse, touchpad or pen that is new, and forgets those
+ * that are gone. False when there is none. Call it again until then. */
 struct touchpad; /* control.h's */
+struct pen;
 bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
-                      struct touchpad *pad);
+                      struct touchpad *pad, struct pen *pen);
 struct pressed {
   bool volume_up, volume_down, volume_down_released, power;
 };

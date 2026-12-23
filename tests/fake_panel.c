@@ -14,6 +14,9 @@
  * PAD names a fifo that takes a real touchpad's events: a clickpad 70 mm wide
  * and high, like the panel's width, with two units for each of its pixels.
  *
+ * PEN names a fifo that takes a pen's, with two units for each of the glass's
+ * pixels.
+ *
  * CONTROL names a fifo that is read as a guest's control pipe.
  *
  * VSYNC_MS makes its clock tick that many milliseconds apart, whatever HZ says,
@@ -678,6 +681,14 @@ int main(int argc, char **argv) {
                                          .clickpad = 1,
                                          .pressure = 1})) {
     perror(getenv("PAD"));
+    return 1;
+  }
+  if (getenv("PEN") &&
+      !server_add_pen(server,
+                      open(getenv("PEN"), O_RDWR | O_NONBLOCK | O_CLOEXEC),
+                      &(struct pen){100, 50, 2 * glass_w - 1,
+                                    2 * (panel.top + glass_h) - 1})) {
+    perror(getenv("PEN"));
     return 1;
   }
   if (getenv("CONTROL")) {

@@ -3,7 +3,7 @@
 /* A window that draws at twice its size, like a scaled KWin. It has to fill the
  * panel pixel for pixel, and to be touched in its own units. usage: scaled
  * SOCKET IMAGE TOUCH_FIFO DEVICE_FIFO WIDTH HEIGHT [dmabuf | direct | four |
- * pad | hwpad | small]
+ * pad | hwpad | pen [TURN ZOOM TOP] | small]
  *
  * With dmabuf its picture is in one, like a GPU's. With direct nothing is on
  * top of it, so it can be shown without a copy, and it draws into two in turns.
@@ -64,7 +64,7 @@ static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height, told_times;
 static double touch_x, touch_y, mouse_x, mouse_y, wheel;
-static int touch_downs;
+static int touch_downs, touch_cancels;
 static int left_down, left_up, right_down, right_up, middle_down, middle_up;
 static struct zwp_pointer_gestures_v1 *gestures;
 /* One kind of gesture, as the client heard of it. */
@@ -186,11 +186,16 @@ static void nothing(void *data, struct wl_touch *touch) {
   (void)data;
   (void)touch;
 }
+static void cancelled(void *data, struct wl_touch *touch) {
+  (void)data;
+  (void)touch;
+  touch_cancels++;
+}
 static const struct wl_touch_listener touch_listener = {.down = down,
                                                         .up = up,
                                                         .motion = moved,
                                                         .frame = nothing,
-                                                        .cancel = nothing};
+                                                        .cancel = cancelled};
 
 static void motion(void *data, struct wl_pointer *pointer, uint32_t time,
                    wl_fixed_t x, wl_fixed_t y) {
@@ -494,6 +499,24 @@ static void pad_button(const char *path, int down) {
   send_events(path, press, sizeof(press));
 }
 
+/* A pen's packet, in the glass's pixels from its very top: PEN in
+ * fake_panel.c. */
+static void pen_at(const char *path, int near, int tip, int x, int y) {
+  const struct input_event packet[] = {
+      {.type = EV_KEY, .code = BTN_TOOL_PEN, .value = near},
+      {.type = EV_KEY, .code = BTN_TOUCH, .value = tip},
+      {.type = EV_ABS, .code = ABS_X, .value = 100 + 2 * x},
+      {.type = EV_ABS, .code = ABS_Y, .value = 50 + 2 * y},
+      {.type = EV_SYN, .code = SYN_REPORT}};
+  send_events(path, packet, sizeof(packet));
+}
+static void pen_key(const char *path, int code, int down) {
+  const struct input_event packet[] = {
+      {.type = EV_KEY, .code = (uint16_t)code, .value = down},
+      {.type = EV_SYN, .code = SYN_REPORT}};
+  send_events(path, packet, sizeof(packet));
+}
+
 /* The keys a wl_keyboard got, as pressed and released. */
 static uint32_t keys_got[32];
 static int keys_count;
@@ -688,6 +711,7 @@ int main(int argc, char **argv) {
     return 2;
   const bool pad = argc > 7 && !strcmp(argv[7], "pad"),
              hwpad = argc > 7 && !strcmp(argv[7], "hwpad"),
+             pen = argc > 7 && !strcmp(argv[7], "pen"),
              small = argc > 7 && !strcmp(argv[7], "small"),
              late = argc > 7 && !strcmp(argv[7], "late"),
              turned = argc > 8 && !strcmp(argv[7], "turned"),
@@ -707,26 +731,26 @@ int main(int argc, char **argv) {
              kwin = argc > 7 && !strcmp(argv[7], "kwin"),
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              window = kwin && argc > 8 && !strcmp(argv[8], "window"),
-             gpu_memory = argc > 7 && !pad && !hwpad && !small && !late &&
-                          !turned && !turning && !viewport && !pixel && !liar &&
-                          !menu && !more && !ghost && !hidden && !volume &&
-                          !keyboard && !(sharp && argc < 10),
+             gpu_memory = argc > 7 && !pad && !hwpad && !pen && !small &&
+                          !late && !turned && !turning && !viewport && !pixel &&
+                          !liar && !menu && !more && !ghost && !hidden &&
+                          !volume && !keyboard && !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
   /* turned: WIDTH and HEIGHT are the glass's, then TURN and ZOOM. The window
    * sees the glass turned, and ZOOM percent as large. */
   const int glass_w = width, glass_h = height,
-            view_turn = turned ? atoi(argv[8]) : 0,
-            zoom = turned && argc > 9 ? atoi(argv[9])
-                   : sharp            ? atoi(argv[8])
-                                      : 100;
+            view_turn = (turned || pen) && argc > 8 ? atoi(argv[8]) : 0,
+            zoom = (turned || pen) && argc > 9 ? atoi(argv[9])
+                   : sharp                     ? atoi(argv[8])
+                                               : 100;
   const int keys_turn = keyboard && argc > 8 ? atoi(argv[8]) : 0;
   if (keys_turn) {
     width = glass_h;
     height = glass_w;
   }
-  if (turned || sharp) {
+  if (turned || sharp || pen) {
     width = (view_turn % 180 ? glass_h : glass_w) * 100 / zoom;
     height = (view_turn % 180 ? glass_w : glass_h) * 100 / zoom;
   }
@@ -974,6 +998,230 @@ int main(int argc, char **argv) {
     expect("a finger on a turned panel", touch_x, touch_y,
            wl_fixed_to_double(wl_fixed_from_double(x * 100 / zoom)),
            wl_fixed_to_double(wl_fixed_from_double(y * 100 / zoom)));
+    return failed;
+  }
+
+  if (pen) {
+    const char *touch = argv[3], *tip = argv[4];
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
+    settle(display);
+    expect("a pen nobody uses is no mouse", seat_has & 1, 0, 0, 0);
+    pen_at(tip, 1, 0, 10, 10);
+    settle(display);
+    expect("in range it is one", seat_has & 1, 0, 1, 0);
+    if (!(seat_has & WL_SEAT_CAPABILITY_POINTER))
+      return 1; /* asking for a pointer would end us */
+    wl_pointer_add_listener(wl_seat_get_pointer(seat), &pointer_listener, NULL);
+    pen_at(tip, 1, 0, 401, 601);
+    settle(display);
+    const int top = argc > 10 ? atoi(argv[10]) : 0, gy = 601 - top;
+    const double x = view_turn == 90    ? gy
+                     : view_turn == 180 ? glass_w - 401
+                     : view_turn == 270 ? glass_h - gy
+                                        : 401;
+    const double y = view_turn == 90    ? glass_w - 401
+                     : view_turn == 180 ? glass_h - gy
+                     : view_turn == 270 ? 401
+                                        : gy;
+    expect("over the glass the mouse is where it is", mouse_x, mouse_y,
+           wl_fixed_to_double(wl_fixed_from_double(x * 100 / zoom)),
+           wl_fixed_to_double(wl_fixed_from_double(y * 100 / zoom)));
+    expect("with no click", left_down + right_down + middle_down, 0, 0, 0);
+    if (top) {
+      pen_at(tip, 1, 1, 401, top / 2);
+      const struct input_event slides[] = {
+          {.type = EV_ABS, .code = ABS_Y, .value = 50 + 2 * 601},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      send_events(tip, slides, sizeof(slides));
+      settle(display);
+      expect("beside the camera the tip presses nothing, nor dragged off there",
+             left_down, 0, 0, 0);
+      pen_at(tip, 1, 0, 401, 601);
+      pen_at(tip, 1, 1, 401, 601);
+      settle(display);
+      expect("the next press does", left_down, 0, 1, 0);
+    }
+    if (argc > 8)
+      return failed;
+
+    pen_at(tip, 1, 1, 500, 700);
+    settle(display);
+    expect("the tip on the glass presses", left_down, left_up, 1, 0);
+    pen_at(tip, 1, 1, 520, 740);
+    settle(display);
+    expect("and drags", mouse_x, mouse_y, 520, 740);
+    pen_at(tip, 1, 0, 520, 740);
+    settle(display);
+    expect("and lets go", left_down, left_up, 1, 1);
+    pen_key(tip, BTN_STYLUS, 1);
+    pen_key(tip, BTN_STYLUS2, 1);
+    settle(display);
+    expect("its buttons: right and middle", right_down, middle_down, 1, 1);
+    pen_key(tip, BTN_STYLUS, 0);
+    pen_key(tip, BTN_STYLUS2, 0);
+    settle(display);
+    expect("and up again", right_up, middle_up, 1, 1);
+    pen_at(tip, 1, 1, 520, 740);
+    pen_at(tip, 0, 0, 520, 740);
+    settle(display);
+    expect("lifted out of range at once: a click still", left_down, left_up, 2,
+           2);
+    pen_at(tip, 1, 1, 520, 740);
+    pen_key(tip, BTN_TOOL_PEN, 0);
+    settle(display);
+    expect("gone without a word of its tip: let go", left_down, left_up, 3, 3);
+    pen_at(tip, 0, 0, 520, 740);
+    pen_at(tip, 1, 1, 520, 740);
+    const struct input_event lost[] = {{.type = EV_SYN, .code = SYN_DROPPED},
+                                       {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(tip, lost, sizeof(lost));
+    const struct input_event slides[] = {
+        {.type = EV_ABS, .code = ABS_X, .value = 100 + 2 * 530},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(tip, slides, sizeof(slides));
+    settle(display);
+    expect("events that got lost let it go, until the next press", left_down,
+           left_up, 4, 4);
+    expect("and the mouse goes on with it", mouse_x, mouse_y, 530, 740);
+    pen_at(tip, 0, 0, 530, 740);
+    settle(display);
+
+    /* The hand that holds it. */
+    finger_at(touch, 0, 700, 900, true);
+    settle(display);
+    expect("a finger, with the pen away", touch_downs, touch_cancels, 1, 0);
+    pen_at(tip, 1, 0, 520, 740);
+    settle(display);
+    expect("is taken back when the pen comes", touch_downs, touch_cancels, 1,
+           1);
+    finger_at(touch, 1, 720, 950, true);
+    finger_at(touch, 1, -1, 0, true);
+    settle(display);
+    expect("and none is heard while it is there", touch_downs, touch_cancels, 1,
+           1);
+    pen_at(tip, 1, 0, 521, 740);
+    finger_at(touch, 1, 720, 950, true);
+    settle(display);
+    pen_at(tip, 0, 0, 521, 740);
+    settle(display);
+    touch_x = -1;
+    /* It moves: the kernel says no more of a finger that it told of before. */
+    const struct input_event rests[] = {
+        {.type = EV_ABS, .code = ABS_MT_SLOT, .value = 1},
+        {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = 725},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(touch, rests, sizeof(rests));
+    settle(display);
+    expect("nor the one that still rests there after it", touch_downs, touch_x,
+           1, -1);
+    finger_at(touch, 1, -1, 0, false);
+    finger_at(touch, 0, -1, 0, true);
+    tap_at(touch, 700, 900);
+    settle(display);
+    expect("the next one is", touch_downs, touch_cancels, 2, 1);
+    pen_at(tip, 1, 0, 520, 740);
+    usleep(1200000);
+    finger_at(touch, 0, 700, 900, true);
+    settle(display);
+    expect("a pen that says nothing more does not keep the touchscreen",
+           touch_downs, touch_cancels, 3, 1);
+    pen_at(tip, 1, 0, 522, 740);
+    settle(display);
+    expect("until it does", touch_downs, touch_cancels, 3, 2);
+    finger_at(touch, 0, -1, 0, true);
+    const struct input_event flips[] = {
+        {.type = EV_KEY, .code = BTN_TOOL_PEN, .value = 0},
+        {.type = EV_KEY, .code = BTN_TOOL_RUBBER, .value = 1},
+        {.type = EV_KEY, .code = BTN_TOUCH, .value = 1},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(tip, flips, sizeof(flips));
+    tap_at(touch, 700, 900);
+    settle(display);
+    expect("the eraser is a tip too", left_down, left_up, 5, 4);
+    expect("and the hand is still not heard", touch_downs, touch_cancels, 3, 2);
+    pen_key(tip, BTN_TOOL_RUBBER, 0);
+    pen_at(tip, 0, 0, 522, 740);
+    settle(display);
+
+    /* Zygone's own menu and keyboard. */
+    const uint8_t *panel = panel_open(argv[2], width, height);
+    const double u = menu_u(width, height);
+    double bx, by, cx, cy;
+    menu_button_at(width, height, 0, MENU_RIGHT, MENU_PLACE, &bx, &by);
+    menu_card_at(width, height, bx, by, &cx, &cy);
+    const int beside_x = (int)(bx - 6 * u), card_x = (int)(cx + 6 * u),
+              card_y = (int)(cy + 100 * u);
+    finger_at(touch, 0, (int)bx, (int)by, true);
+    pen_at(tip, 1, 0, 520, 740);
+    settle(display);
+    usleep((MENU_HOLD_MS + 200) * 1000);
+    settle(display);
+    expect("a finger held on the handle is taken back too: no grip",
+           panel_at(panel, width, beside_x, (int)by), 0, 0xff102030u, 0);
+    finger_at(touch, 0, -1, 0, true);
+    pen_at(tip, 1, 1, (int)bx, (int)by);
+    pen_at(tip, 1, 0, (int)bx, (int)by);
+    settle(display);
+    expect("the tip on the handle opens the card",
+           (panel_at(panel, width, card_x, card_y) & 0xf0f0f0) == 0, 0, 1, 0);
+    pen_at(tip, 1, 0, (int)(cx + 150 * u), card_y);
+    pen_key(tip, BTN_STYLUS2, 1);
+    pen_at(tip, 1, 1, 80, 80);
+    pen_at(tip, 0, 0, 80, 80);
+    pen_key(tip, BTN_STYLUS2, 0);
+    settle(display);
+    expect("and beside it closes it, going out of range at once",
+           panel_at(panel, width, card_x, card_y), 0, 0xff102030u, 0);
+    expect("the window heard no click of these", left_down, left_up, 5, 5);
+    expect("nor of the side button on the card", middle_down, middle_up, 1, 1);
+
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keyboard_listener,
+                             NULL);
+    open_keyboard(display, touch, width, height, 0, glass_w);
+    for (int i = 0; i < 30 && told_height == height; i++)
+      settle(display);
+    const struct osk_grid g = osk_grid(width / u, false);
+    double kx, kw;
+    osk_slot(&g, OSK_TEN, 0, &kx, &kw);
+    const int q_x = (int)((kx + kw / 2) * u),
+              q_y = height - (int)lround(g.height * u) +
+                    (int)((g.top[1] + g.tall[1] / 2) * u);
+    keys_count = 0;
+    pen_at(tip, 1, 1, q_x, q_y);
+    settle(display);
+    expect("the tip on a key", keys_count, keys_got[0], 1, KEY_Q * 2 + 1);
+    pen_at(tip, 1, 1, q_x, q_y - 600);
+    pen_at(tip, 1, 0, q_x, q_y - 600);
+    settle(display);
+    expect("which it stays on until it lifts", keys_count, keys_got[1], 2,
+           KEY_Q * 2);
+    expect("and the window heard no click of that", left_down, left_up, 5, 5);
+    pen_key(tip, BTN_STYLUS2, 1);
+    pen_at(tip, 1, 0, q_x, q_y);
+    pen_key(tip, BTN_STYLUS2, 0);
+    pen_key(tip, BTN_STYLUS2, 1);
+    settle(display);
+    expect("a side button is the window's above the keyboard, not on it",
+           middle_down, middle_up, 2, 2);
+    pen_key(tip, BTN_STYLUS2, 0);
+    pen_at(tip, 0, 0, q_x, q_y);
+    osk_slot(&g, OSK_BOTTOM, 2, &kx, &kw);
+    finger_at(touch, 0, (int)((kx + kw / 2) * u),
+              height - (int)lround(g.height * u) +
+                  (int)((g.top[4] + g.tall[4] / 2) * u),
+              true);
+    settle(display);
+    const int short_height = told_height;
+    pen_at(tip, 1, 0, 520, 740);
+    for (int i = 0; i < 3; i++)
+      settle(display);
+    expect("a palm on Hide does not hide it when the pen comes", told_height,
+           short_height < height, short_height, 1);
+    finger_at(touch, 0, -1, 0, true);
+    pen_at(tip, 1, 1, 520, 740); /* down as we end: the server cleans up */
+    settle(display);
     return failed;
   }
 
