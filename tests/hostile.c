@@ -12,6 +12,7 @@
 #include <linux/udmabuf.h>
 #include <pointer-constraints-unstable-v1-client-protocol.h>
 #include <pointer-gestures-unstable-v1-client-protocol.h>
+#include <presentation-time-client-protocol.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,18 +39,20 @@ static struct wp_single_pixel_buffer_manager_v1 *pixels;
 static struct zwp_pointer_constraints_v1 *constraints;
 static struct zwp_pointer_gestures_v1 *gestures;
 static struct wl_data_device_manager *manager;
+static struct wp_presentation *presentation;
+static struct wl_output *output;
 
 static void global(void *data, struct wl_registry *registry, uint32_t name,
                    const char *interface, uint32_t version) {
   (void)data;
   (void)version;
   if (!strcmp(interface, wl_compositor_interface.name))
-    compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 5);
   else if (!strcmp(interface, wl_subcompositor_interface.name))
     subcompositor =
         wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
   else if (!strcmp(interface, wl_shm_interface.name))
-    shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    shm = wl_registry_bind(registry, name, &wl_shm_interface, 2);
   else if (!strcmp(interface, wl_seat_interface.name))
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 7);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
@@ -74,6 +77,11 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   else if (!strcmp(interface, wl_data_device_manager_interface.name))
     manager =
         wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+  else if (!strcmp(interface, wp_presentation_interface.name))
+    presentation =
+        wl_registry_bind(registry, name, &wp_presentation_interface, 1);
+  else if (!strcmp(interface, wl_output_interface.name))
+    output = wl_registry_bind(registry, name, &wl_output_interface, 4);
 }
 
 static void global_remove(void *data, struct wl_registry *registry,
@@ -1277,6 +1285,7 @@ static void stale(struct wl_display *display) {
       fail("a selection was not offered");
       return;
     }
+    wl_data_offer_accept(old[i], 0, i ? "text/plain" : NULL);
     wl_data_offer_receive(old[i], "text/plain", fds[1]);
     if (pasted(display, fds) != 0)
       fail("a stale offer's pipe was kept open, or written to");
@@ -1385,6 +1394,261 @@ static void reads_late(struct wl_display *display) {
   usleep(100000);
   if (wl_display_roundtrip(display) < 0)
     fail("a client that read late was ended");
+}
+
+/* Everything a window can ask for, with numbers at the edges, before it is
+ * configured, while it is shown and after its surface is gone. */
+static void asked(struct xdg_toplevel *top, struct xdg_toplevel *parent) {
+  static char title[4000];
+  memset(title, 'x', sizeof(title) - 1);
+  xdg_toplevel_set_parent(top, parent);
+  xdg_toplevel_set_title(top, title);
+  xdg_toplevel_set_app_id(top, "");
+  xdg_toplevel_show_window_menu(top, seat, 7, -2147483647, 2147483647);
+  xdg_toplevel_move(top, seat, 4294967295u);
+  xdg_toplevel_resize(top, seat, 0, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT);
+  xdg_toplevel_set_max_size(top, 2147483647, 1);
+  xdg_toplevel_set_min_size(top, 2147483647, 2147483647);
+  xdg_toplevel_set_maximized(top);
+  xdg_toplevel_unset_maximized(top);
+  xdg_toplevel_set_fullscreen(top, output);
+  xdg_toplevel_unset_fullscreen(top);
+  xdg_toplevel_set_minimized(top);
+}
+static void window_asks(struct wl_display *display) {
+  struct wl_surface *surface = wl_compositor_create_surface(compositor);
+  struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(base, surface);
+  struct xdg_toplevel *top = xdg_surface_get_toplevel(xdg);
+  xdg_surface_add_listener(xdg, &surface_listener, NULL);
+  asked(top, top);
+  wl_surface_commit(surface);
+  wl_display_roundtrip(display);
+  const int fd = memfd_create("asks", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  for (int i = 0; i < 50; i++)
+    asked(top, i % 2 ? top : NULL);
+  if (wl_display_roundtrip(display) < 0)
+    fail("what a window may ask for ended the client");
+  wl_surface_destroy(surface);
+  asked(top, NULL);
+  xdg_toplevel_destroy(top);
+  xdg_surface_destroy(xdg);
+  wl_output_release(output);
+  xdg_wm_base_pong(base, 12345);
+  if (wl_display_roundtrip(display) < 0)
+    fail("asking for a window whose surface is gone ended the client");
+}
+
+/* A popup moved again and again by a positioner with every number set, while
+ * it is shown, after its parent and after its own surface are gone. */
+static void repositioned(struct wl_display *display) {
+  struct wl_surface *surface, *small = wl_compositor_create_surface(compositor);
+  struct xdg_surface *xdg = window(display, &surface);
+  const int fd = memfd_create("moved", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  struct xdg_positioner *p = xdg_wm_base_create_positioner(base);
+  xdg_positioner_set_size(p, 1 << 20, 1);
+  xdg_positioner_set_anchor_rect(p, 2147483647, -2147483647, 2147483647, 1);
+  xdg_positioner_set_constraint_adjustment(p, 4294967295u);
+  xdg_positioner_set_reactive(p);
+  xdg_positioner_set_parent_size(p, -2147483647, 2147483647);
+  xdg_positioner_set_parent_configure(p, 4294967295u);
+  struct xdg_surface *xp = xdg_wm_base_get_xdg_surface(base, small);
+  xdg_surface_add_listener(xp, &surface_listener, NULL);
+  struct xdg_popup *popup = xdg_surface_get_popup(xp, xdg, p);
+  xdg_popup_grab(popup, seat, 0);
+  xdg_popup_reposition(popup, p, 0);
+  wl_surface_commit(small);
+  wl_display_roundtrip(display);
+  wl_surface_attach(small, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(small);
+  for (int i = 0; i < 50; i++) {
+    xdg_positioner_set_offset(p, i % 2 ? 2147483647 : -2147483647, i);
+    xdg_popup_reposition(popup, p, (uint32_t)i);
+    if (i == 20)
+      wl_surface_destroy(surface);
+    if (i == 40)
+      wl_surface_destroy(small);
+    if (i % 10 == 0 && wl_display_roundtrip(display) < 0) {
+      fail("moving a popup ended the client");
+      return;
+    }
+  }
+  xdg_positioner_destroy(p);
+  xdg_popup_reposition(popup, xdg_wm_base_create_positioner(base), 0);
+  if (wl_display_roundtrip(display) < 0)
+    fail("moving a popup whose surface is gone ended the client");
+}
+
+/* Subsurfaces put above and below each other and their parent, at places at
+ * the edges of an int, synced and not, and used after either is gone. */
+static void restacked(struct wl_display *display) {
+  struct wl_surface *parent, *s[8];
+  struct wl_subsurface *sub[8];
+  window(display, &parent);
+  const int fd = memfd_create("restacked", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  for (int i = 0; i < 8; i++) {
+    s[i] = wl_compositor_create_surface(compositor);
+    sub[i] = wl_subcompositor_get_subsurface(subcompositor, s[i], parent);
+    wl_surface_attach(s[i], buffer(fd, 64, 64), 0, 0);
+    wl_surface_commit(s[i]);
+  }
+  wl_subcompositor_destroy(subcompositor);
+  wl_surface_attach(parent, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(parent);
+  for (int i = 0; i < 400; i++) {
+    const int a = i * 7 % 8, b = i * 5 % 8;
+    struct wl_surface *other = a == b ? parent : s[b];
+    if (i & 1)
+      wl_subsurface_place_above(sub[a], other);
+    else
+      wl_subsurface_place_below(sub[a], other);
+    wl_subsurface_set_position(sub[a], i & 2 ? 2147483647 : -2147483647, i);
+    if (i & 4)
+      wl_subsurface_set_desync(sub[b]);
+    else
+      wl_subsurface_set_sync(sub[b]);
+    wl_surface_commit(s[a]);
+    wl_surface_commit(parent);
+    if (i % 50 == 0 && wl_display_roundtrip(display) < 0) {
+      fail("restacking subsurfaces ended the client");
+      return;
+    }
+  }
+  wl_surface_destroy(s[0]);
+  wl_subsurface_set_desync(sub[0]);
+  wl_subsurface_place_above(sub[0], parent);
+  wl_subsurface_destroy(sub[1]);
+  wl_surface_destroy(parent);
+  for (int i = 0; i < 8; i++) {
+    if (i == 1)
+      continue;
+    wl_subsurface_place_below(sub[i], s[2]);
+    wl_subsurface_set_desync(sub[i]);
+  }
+  if (wl_display_roundtrip(display) < 0) {
+    fail("subsurfaces without their parent ended the client");
+    return;
+  }
+  wl_subsurface_place_above(sub[2], s[1]); /* asked of no parent: nothing */
+  wl_surface_commit(s[2]);
+  if (wl_display_roundtrip(display) < 0)
+    fail("a subsurface without a parent ended the client");
+}
+
+/* Callbacks and feedback for pictures that never come, for ones replaced and
+ * for surfaces that go. */
+static void answers(struct wl_display *display) {
+  struct wl_surface *surface, *other = wl_compositor_create_surface(compositor);
+  window(display, &surface);
+  const int fd = memfd_create("answers", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct wl_region *region = wl_compositor_create_region(compositor);
+  for (int i = 0; i < 500; i++)
+    wl_region_subtract(region, i, -2147483647, 2147483647, 2147483647);
+  for (int i = 0; i < 500; i++) {
+    wl_surface_frame(surface);
+    wl_surface_frame(other);
+    wl_surface_offset(surface, -2147483647, 2147483647);
+    wp_presentation_feedback(presentation, surface);
+    wp_presentation_feedback(presentation, other);
+    wl_surface_set_buffer_transform(surface, i % 8);
+    wl_surface_set_opaque_region(surface, i & 1 ? region : NULL);
+    if (i % 3 == 0) {
+      wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+      wl_surface_commit(surface);
+    }
+    if (i % 100 == 0 && wl_display_roundtrip(display) < 0) {
+      fail("callbacks and feedback ended the client");
+      return;
+    }
+  }
+  wp_presentation_destroy(presentation);
+  wl_surface_destroy(other);
+  wl_surface_destroy(surface);
+  if (wl_display_roundtrip(display) < 0)
+    fail("feedback for a surface that is gone ended the client");
+}
+
+/* A pool that grows and is gone before its buffers are shown. */
+static void grown(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("grown", 0);
+  if (fd < 0 || ftruncate(fd, 4096) < 0)
+    return;
+  struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, 4096);
+  wl_surface_attach(
+      surface,
+      wl_shm_pool_create_buffer(pool, 0, 32, 32, 128, WL_SHM_FORMAT_XRGB8888),
+      0, 0);
+  wl_surface_commit(surface);
+  wl_shm_pool_resize(pool, 1 << 24); /* larger than the file */
+  wl_surface_attach(surface,
+                    wl_shm_pool_create_buffer(pool, 1 << 20, 1024, 1024, 4096,
+                                              WL_SHM_FORMAT_XRGB8888),
+                    0, 0);
+  wl_surface_damage(surface, 0, 0, 1024, 1024);
+  wl_surface_commit(surface);
+  wl_shm_pool_destroy(pool);
+  for (int i = 0; i < 5 && wl_display_roundtrip(display) >= 0; i++)
+    usleep(10000);
+}
+
+/* The managers go first, and what they made is used after them. */
+static void managers(struct wl_display *display) {
+  struct wl_surface *surface;
+  struct wp_viewport *view = viewed(display, &surface);
+  struct wl_touch *touch = wl_seat_get_touch(seat);
+  struct wl_keyboard *keys = wl_seat_get_keyboard(seat);
+  struct zwp_linux_dmabuf_feedback_v1 *all =
+      zwp_linux_dmabuf_v1_get_default_feedback(dmabuf);
+  struct zwp_linux_dmabuf_feedback_v1 *its =
+      zwp_linux_dmabuf_v1_get_surface_feedback(dmabuf, surface);
+  struct zwp_linux_buffer_params_v1 *params =
+      zwp_linux_dmabuf_v1_create_params(dmabuf);
+  struct zwp_confined_pointer_v1 *confined =
+      zwp_pointer_constraints_v1_confine_pointer(
+          constraints, surface, wl_seat_get_pointer(seat), NULL,
+          ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+  zwp_linux_dmabuf_v1_destroy(dmabuf);
+  wp_viewporter_destroy(viewporter);
+  wp_fractional_scale_manager_v1_destroy(fractional);
+  zwp_pointer_constraints_v1_destroy(constraints);
+  wl_seat_release(seat);
+  wl_shm_release(shm);
+  wp_viewport_set_destination(view, 10, 10);
+  wl_surface_commit(surface);
+  wl_surface_destroy(surface);
+  if (wl_display_roundtrip(display) < 0) {
+    fail("objects without their manager ended the client");
+    return;
+  }
+  zwp_linux_dmabuf_feedback_v1_destroy(its);
+  zwp_linux_dmabuf_feedback_v1_destroy(all);
+  zwp_linux_buffer_params_v1_destroy(params);
+  zwp_confined_pointer_v1_destroy(confined);
+  wl_touch_release(touch);
+  wl_keyboard_release(keys);
+  if (wl_display_roundtrip(display) < 0)
+    fail("destroying objects without their manager ended the client");
+}
+
+static void base_first(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  xdg_wm_base_destroy(base); /* an error, or nothing: the server lives */
+  wl_surface_commit(surface);
+  wl_display_roundtrip(display);
 }
 
 /* Another client, whose globals replace this one's. */
@@ -1698,6 +1962,13 @@ int main(int argc, char **argv) {
       left_behind,
       uneven_offset,
       uneven_stride,
+      window_asks,
+      repositioned,
+      restacked,
+      answers,
+      grown,
+      managers,
+      base_first,
   };
   if (argc != 2)
     return 2;
@@ -1713,7 +1984,7 @@ int main(int argc, char **argv) {
     wl_registry_add_listener(wl_display_get_registry(display), &listener, NULL);
     if (wl_display_roundtrip(display) < 0 || !compositor || !subcompositor ||
         !shm || !base || !dmabuf || !viewporter || !fractional || !pixels ||
-        !constraints || !manager || !gestures)
+        !constraints || !manager || !gestures || !presentation || !output)
       return 1;
     attacks[i](display);
     wl_display_disconnect(display);
