@@ -493,6 +493,16 @@ struct pressed input_pressed(struct input *input, int index) {
   struct input_event events[16];
   const int clone = input->clones[index];
   const ssize_t size = read(input->keys[index], events, sizeof(events));
+  if (size == 0 || (size < 0 && errno != EAGAIN && errno != EINTR)) {
+    /* Unplugged: a headset and a USB keyboard have volume keys too. poll()
+     * would tell of it without an end, and passes over -1. Gone, the copy has
+     * the kernel lift what it held, and nobody holds Volume Down on it. */
+    if (clone >= 0)
+      close(clone);
+    close(input->keys[index]);
+    input->keys[index] = input->clones[index] = -1;
+    pressed.volume_down_released = true;
+  }
   for (size_t i = 0; size > 0 && i < (size_t)size / sizeof(events[0]); i++) {
     const bool volume =
         events[i].type == EV_KEY &&

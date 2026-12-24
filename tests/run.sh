@@ -32,6 +32,7 @@ check "the GPU's clock is held up and given back as it was" "$BIN/floor"
 check "a larger picture keeps nothing old at the edges of what is drawn" "$BIN/render"
 check "one guest owns the screen: its namespace, not another's, and Zygone's own anywhere" "$BIN/owner"
 check "the daemon, in a folder of its own, with screen processes and guests that misbehave" "$BIN/daemon" "$T/daemon"
+check "the phone's buttons, and a headset's that is pulled out" "$BIN/keys"
 check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
 check "Clawd's show, whole, on panels of every shape" "$BIN/show"
 check "Android's crash recovery: a mitigation in the last hour stops a takeover, read as Android writes it" \
