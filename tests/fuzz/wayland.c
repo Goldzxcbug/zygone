@@ -807,7 +807,7 @@ static void touch(int fd, const uint8_t *a, int most_x, int most_y) {
   }
   events[n][0] = EV_SYN, events[n][1] = a[8] == 0xff ? SYN_DROPPED : 0;
   events[n++][2] = 0;
-  world_events(fd, (const int(*)[3])events, n);
+  world_events(fd, (const void *)events, n);
 }
 
 static void step(const uint8_t *s, const uint8_t *shape) {
