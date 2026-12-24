@@ -297,6 +297,9 @@ $(OUT)/host/ahead: $(call our,host,tests/ahead.c) $(call ext,host,$(CLIENT_LIB))
 $(OUT)/host/clipboard: $(call our,host,tests/clipboard.c) $(call ext,host,$(CLIENT_LIB))
 	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
 
+$(OUT)/host/render: $(call our,host,$(SERVER_SRCS) tests/render.c) $(call ext,host,$(SERVER_LIB))
+	$(CC_host) $(CFLAGS) $^ $(OUT)/host/libffi.a -pthread -lm -o $@
+
 $(OUT)/host/floor: $(call our,host,src/android/floor.c tests/floor.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
@@ -313,7 +316,7 @@ $(OUT)/host/daemon: $(call our,host,src/session/owner.c tests/daemon.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard floor glyphs show owner daemon)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled ahead clipboard render floor glyphs show owner daemon)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))

@@ -198,9 +198,16 @@ void render(struct server *server, uint32_t *pixels, int stride,
   int count;
   const struct placed *placed = scene(server, &count, NULL);
   const int black = black_below(placed, count);
-  const int seen = first_seen(placed, count, black, damage),
+  /* A larger picture is drawn up to two of its pixels past the damage
+   * (picture_rect()), and what covers just the damage may end before them. */
+  const int past = server->panel->density == 100 ? 0 : 2;
+  const struct rect drawn = rect_intersect(
+      (struct rect){damage.x1 - past, damage.y1 - past, damage.x2 + past,
+                    damage.y2 + past},
+      (struct rect){0, 0, server->panel->width, server->panel->height});
+  const int seen = first_seen(placed, count, black, drawn),
             covers = seen > 0 ? seen - 1 : 0,
-            first = lowest(placed, covers, count, damage);
+            first = lowest(placed, covers, count, drawn);
   bool blends = false;
   for (int i = first; i < count; i++)
     blends |= !placed[i].surface->current.buffer->opaque && i > black;
