@@ -163,7 +163,7 @@ no window yet`, or `zygone is not running`. The [app](INSTALL.md#the-app) runs t
 
 ## stop
 
-Ends the daemon and waits up to 60 seconds for it. During a takeover that stops the container it started and
+Ends the daemon and waits up to 200 seconds for it. During a takeover that stops the container it started and
 brings Android back. The socket and the pipes go; the folder stays, so a container's bind mount still finds
 it. Prints `stopped`, or `not running`.
 

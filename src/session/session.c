@@ -73,6 +73,9 @@
 /* How long a guest that restarts may be gone during a takeover: what a
  * container gets to start. */
 #define RESTART_SECONDS 40
+/* What `zygone stop` waits for: a container that has to stop first takes up to
+ * a minute, and then auto-rotate up to RESTORE_SECONDS below. */
+#define STOP_SECONDS 200
 /* How long Android's auto-rotate waits to be given back for 'settings' to
  * answer: after a takeover Android's UI is back in 25 to 50 s, at boot later.
  */
@@ -1267,15 +1270,15 @@ int session_stop(void) {
     perror("stop");
     return 1;
   }
-  /* A container that has to stop first takes up to 40. */
-  for (int i = 0; i < 600; i++) {
+  for (int i = 0; i < STOP_SECONDS * 10; i++) {
     if (!running_pid()) {
       printf("stopped\n");
       return 0;
     }
     usleep(100000);
   }
-  fprintf(stderr, "pid %d did not stop within 60 seconds\n", (int)pid);
+  fprintf(stderr, "pid %d did not stop within %d seconds\n", (int)pid,
+          STOP_SECONDS);
   return 1;
 }
 
