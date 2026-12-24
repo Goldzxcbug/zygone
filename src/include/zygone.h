@@ -104,7 +104,8 @@ void rotation_release_wait(int seconds);
 bool takeover_allowed(void); /* false, and says why, when it is not safe */
 /* Stops Android's UI, empties the phone's network of Android's rules, and
  * returns the backlight level it had. The way back, ours or the watcher's,
- * first stops container, if not NULL. */
+ * first stops container, if not NULL. -1, and nothing is stopped, when the
+ * watcher could not be started. */
 int take_over(const char *container);
 void give_back(void);
 void takeover_tick(void); /* call every couple of seconds in between */

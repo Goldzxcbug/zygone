@@ -235,16 +235,16 @@ static void bring_back(void) {
 }
 
 /* A process of its own that outlives us. It reads a pipe whose other end only
- * we have. */
-static void start_watcher(void) {
-  int fds[2];
-  state.watcher_pipe = -1;
+ * we have. False when there is none: then nothing may be stopped. */
+static bool start_watcher(void) {
+  int fds[2], status;
   if (pipe2(fds, O_CLOEXEC) < 0)
-    return;
+    return false;
   const pid_t pid = fork();
   if (pid == 0) {
-    if (fork() > 0)
-      _exit(0);
+    const pid_t own = fork();
+    if (own != 0)
+      _exit(own < 0);
     setsid();
     signal(SIGTERM, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
@@ -262,9 +262,12 @@ static void start_watcher(void) {
     _exit(0);
   }
   close(fds[0]);
-  if (pid > 0)
-    waitpid(pid, NULL, 0);
+  if (pid < 0 || waitpid(pid, &status, 0) != pid || status != 0) {
+    close(fds[1]);
+    return false;
+  }
   state.watcher_pipe = fds[1];
+  return true;
 }
 
 /* See StandIn.java. Started before Android's UI stops, because Java takes a
@@ -328,7 +331,13 @@ int take_over(const char *container) {
   state.container = container;
   each_link(remember_link);
 
-  start_watcher(); /* first: it must not hold the pipe of the other one */
+  /* First: it must not hold the pipe of the other one. */
+  if (!start_watcher()) {
+    fprintf(stderr, "Android's UI stays on: no process could be started to "
+                    "bring it back\n");
+    memset(&state, 0, sizeof(state));
+    return -1;
+  }
   start_stand_in();
   write_to("/sys/power/wake_lock",
            WAKELOCK); /* system_server was what kept the phone awake */
@@ -364,11 +373,9 @@ void give_back(void) {
   if (state.stand_in > 0)
     end_child(state.stand_in);
   bring_back();
-  if (state.watcher_pipe >= 0) {
-    if (write(state.watcher_pipe, "D", 1) != 1)
-      perror("watcher");
-    close(state.watcher_pipe);
-  }
+  if (write(state.watcher_pipe, "D", 1) != 1)
+    perror("watcher");
+  close(state.watcher_pipe);
   memset(&state, 0, sizeof(state));
   printf("Android's UI is starting\n");
 }

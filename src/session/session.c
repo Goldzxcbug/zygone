@@ -730,7 +730,10 @@ static enum end visit(struct daemon *d, int first) {
       } else if (asked && !*name) {
         if (takeover_allowed()) {
           answer("taking over, for the desktop that is shown");
-          backlight = take_over(NULL);
+          const int level = take_over(NULL);
+          if (level < 0) /* nothing was stopped */
+            continue;
+          backlight = level;
           ours = true;
           /* SurfaceFlinger turned the panel off and on, without its light,
            * and Android may have switched the touchscreen off on its way */
@@ -956,6 +959,12 @@ static void takeover_begin(struct daemon *d, const char *name) {
   snprintf(d->container, sizeof(d->container), "%s", name);
   /* take_over() keeps the name until give_back(): d->container lives on. */
   d->booted.backlight = take_over(*d->container ? d->container : NULL);
+  if (d->booted.backlight < 0) { /* nothing was stopped */
+    d->container[0] = '\0';
+    if (*name)
+      container_start(name); /* but this one may have been, above */
+    return;
+  }
   d->taken = true;
   d->init = -1;
   show_splash(d, false);
