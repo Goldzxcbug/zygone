@@ -657,6 +657,40 @@ static void cached_out(struct wl_display *display) {
   refused(display, "a cached buffer smaller than the source");
 }
 
+/* A buffer left waiting in a subsurface that is destroyed. When the surface is
+ * a subsurface again, its viewport is checked against the buffer that came
+ * after, so the old one must not come back under it. */
+static void cached_back(struct wl_display *display) {
+  struct wl_surface *parent, *child = wl_compositor_create_surface(compositor);
+  window(display, &parent);
+  const int fd = memfd_create("back", 0);
+  if (fd < 0 || ftruncate(fd, 1080 * 2340 * 4) < 0)
+    return;
+  wl_surface_attach(parent, buffer(fd, 1080, 2340), 0, 0);
+  struct wl_subsurface *sub =
+      wl_subcompositor_get_subsurface(subcompositor, child, parent);
+  wl_surface_attach(child,
+                    wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+                        pixels, 0, 0, 0, 0xffffffff),
+                    0, 0);
+  wl_surface_commit(child);
+  wl_subsurface_destroy(sub);
+  wl_surface_attach(child, buffer(fd, 1080, 2340), 0, 0);
+  wp_viewport_set_source(wp_viewporter_get_viewport(viewporter, child), 0, 0,
+                         wl_fixed_from_int(1080), wl_fixed_from_int(2340));
+  wl_surface_commit(child);
+  wl_subcompositor_get_subsurface(subcompositor, child, parent);
+  wl_surface_commit(child);
+  wl_surface_commit(parent);
+  for (int i = 0; i < 5; i++) {
+    if (wl_display_roundtrip(display) < 0) {
+      fail("a surface that is a subsurface again ended the client");
+      return;
+    }
+    usleep(10000);
+  }
+}
+
 static void two_views(struct wl_display *display) {
   struct wl_surface *surface;
   viewed(display, &surface);
@@ -1191,6 +1225,7 @@ int main(int argc, char **argv) {
       odd_order,     vanishing,      deep,
       twice,         far_layers,     cut_pixel,
       pulled_layer,  two_scales,     shrink_gone,
+      cached_back,
   };
   if (argc != 2)
     return 2;

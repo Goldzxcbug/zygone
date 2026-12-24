@@ -623,12 +623,16 @@ static const struct wl_subsurface_interface subsurface_impl = {
 
 static void sub_free(struct wl_resource *resource) {
   struct subsurface *sub = wl_resource_get_user_data(resource);
-  if (sub->surface) {
-    sub->surface->sub = NULL;
-    server_damage_all(sub->surface->server);
-  }
   wl_list_remove(&sub->link);
   wl_list_remove(&sub->parent_destroyed.link);
+  if (sub->surface) {
+    sub->surface->sub = NULL;
+    /* It waits for no parent now. Left there, a later subsurface would show
+     * it with a viewport that was checked against another buffer. */
+    if (sub->has_cached)
+      apply(sub->surface, &sub->surface->cached);
+    server_damage_all(sub->surface->server);
+  }
   free(sub);
 }
 
