@@ -141,13 +141,18 @@ static void no_clones(struct input *input) {
     input->clones[i] = -1;
 }
 
+/* The kernel numbers the first 32 from 0, and goes on at 256. */
+static void path_of(int i, char path[32]) {
+  snprintf(path, 32, "/dev/input/event%d", i < 32 ? i : i - 32 + 256);
+}
+
 bool input_open(struct input *input, bool grab) {
   *input = (struct input){.touch = -1, .watch = -1};
   no_clones(input);
   bool volume_down = false;
   for (int i = 0; i < 64; i++) {
     char path[32];
-    snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    path_of(i, path);
     const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
       continue;
@@ -221,14 +226,14 @@ static void lift_keys(int device) {
 
 /* A key remapper holds the keyboard it reads, and gives us one of its own. Once
  * for each: this is tried again whenever something is plugged in. */
-static void refused(struct input *input, int number, int fd) {
+static void refused(struct input *input, int number, const char *path, int fd) {
   const char *why = strerror(errno);
   char name[80] = "?";
   if (input->refused >> number & 1)
     return;
   input->refused |= 1ull << number;
   ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
-  printf("event%d, \"%s\", is not the guest's: %s\n", number, name, why);
+  printf("%s, \"%s\", is not the guest's: %s\n", path, name, why);
 }
 
 bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
@@ -247,7 +252,7 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
   for (int i = 0; i < 64 && input->device_count < MAX_DEVICES; i++) {
     char path[32];
     bool known = false;
-    snprintf(path, sizeof(path), "/dev/input/event%d", i);
+    path_of(i, path);
     for (int d = 0; d < input->device_count; d++)
       known |= !strcmp(input->devices[d].path, path);
     const int device =
@@ -267,7 +272,7 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
       lift_keys(device);
     if (!wanted || ioctl(device, EVIOCGRAB, 1) < 0) {
       if (wanted)
-        refused(input, i, device);
+        refused(input, i, path, device);
       close(device);
       continue;
     }

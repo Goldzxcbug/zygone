@@ -136,7 +136,7 @@ struct input {
     int fd;
   } devices[MAX_DEVICES];  /* keyboards, mice, touchpads and pens, grabbed */
   int device_count, watch; /* watch is readable when one comes or goes */
-  uint64_t refused;        /* a bit for each eventN, said in the log already */
+  uint64_t refused;        /* a bit for each device, said in the log already */
 };
 bool input_open(struct input *input, bool grab);
 /* Android switches a touchscreen or pen off when its screen goes off: Samsung's
