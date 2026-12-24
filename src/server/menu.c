@@ -738,8 +738,9 @@ static void ask(struct server *server, int kind, int value) {
 static void act(void *data) {
   struct server *server = data;
   const struct panel *panel = server->panel;
-  const int tab = server->menu.tab, action = server->menu.action;
+  const int tab = server->menu.action_tab, action = server->menu.action;
   const int speed = mouse_percent(server);
+  server->menu.actions--;
   if (action == LEAVE) {
     if (server->events.leave)
       server->events.leave(server->events.data);
@@ -915,8 +916,16 @@ void menu_finger(struct server *server, bool down, double x, double y) {
                        server->pad.on != (target == TOUCHPAD));
   if (!choice || target != lifted)
     menu_draw(server); /* no longer pressed */
-  if (target > HANDLE && target == lifted) {
-    server->menu.action = target;
-    wl_event_loop_add_idle(server->loop, act, server);
-  }
+  if (target <= HANDLE || target != lifted)
+    return;
+  /* Taps read at once, after a picture that took long: act() does the first
+   * one's work, and another one than that is dropped. Zoom's plus and a tap on
+   * the Rotate tab turned the picture. */
+  if (server->menu.actions && (server->menu.action != target ||
+                               server->menu.action_tab != server->menu.tab))
+    return;
+  server->menu.action = target;
+  server->menu.action_tab = server->menu.tab;
+  server->menu.actions +=
+      wl_event_loop_add_idle(server->loop, act, server) != NULL;
 }

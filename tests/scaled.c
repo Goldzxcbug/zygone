@@ -1871,8 +1871,24 @@ int main(int argc, char **argv) {
            (panel_at(panel, width, (int)(cx + 6 * u), (int)(cy + 100 * u)) &
             0xf0f0f0) == 0,
            0, 1, 0);
-    tap_at(argv[3], (int)(cx + (MENU_STAGE_X + MENU_KEY_RIGHT) * u),
-           (int)(cy + (MENU_STAGE_Y + MENU_KEY_Y) * u));
+    /* Read at once with a tap on the Rotate tab, as after a slow frame: it is
+     * Zoom's plus still. */
+    struct input_event both[12];
+    for (int i = 0; i < 2; i++) {
+      const double x = i ? menu_tab_x(MENU_ROTATE) + MENU_TAB_W / 2.0
+                         : MENU_STAGE_X + MENU_KEY_RIGHT,
+                   y = i ? MENU_TAB_Y + MENU_TAB_H / 2.0
+                         : MENU_STAGE_Y + MENU_KEY_Y;
+      const struct input_event one[] = {
+          {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = i},
+          {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = cx + x * u},
+          {.type = EV_ABS, .code = ABS_MT_POSITION_Y, .value = cy + y * u},
+          {.type = EV_SYN, .code = SYN_REPORT},
+          {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      memcpy(both + 6 * i, one, sizeof(one));
+    }
+    send_events(argv[3], both, sizeof(both));
     for (int i = 0; i < 30 && told_width == width; i++)
       settle(display);
     const int zoomed_w = width * 100 / 125, zoomed_h = height * 100 / 125;

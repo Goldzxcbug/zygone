@@ -210,8 +210,9 @@ struct server {
     /* More as last drawn whole, less the list's window onto list: a scroll
      * step only lays them out again. */
     struct canvas card, list;
-    int action;     /* what act() does */
-    int brightness; /* the panel's, in percent: 0 for not known */
+    int action, action_tab; /* what act() does, and on which tab */
+    int actions;            /* how many of it wait */
+    int brightness;         /* the panel's, in percent: 0 for not known */
     struct wl_event_source *idle_timer, *hold_timer;
   } menu;
   struct keyboard keyboard;
