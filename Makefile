@@ -165,7 +165,8 @@ $(GEN)/up:
 
 # libffi's own build system, once per platform. Its configure comes from autotools.
 
-$(OUT)/libffi-src/configure:
+# configure.ac holds libffi's version, so a newer submodule is copied and built again
+$(OUT)/libffi-src/configure: external/libffi/configure.ac
 	mkdir -p $(OUT)
 	rm -rf $(OUT)/libffi-src
 	cp -r external/libffi $(OUT)/libffi-src
@@ -189,13 +190,13 @@ INC_$(1) := -I$(GEN) -I$(GEN)/up -I$(WAYLAND)/src -I$(OUT)/$(1)/ffi/include -Isr
 # Not ours, so no -Werror
 $(OUT)/$(1)/ext/%.o: %.c $(GENERATED) $(OUT)/$(1)/libffi.a
 	@mkdir -p $$(dir $$@)
-	$(CC_$(1)) $(CFLAGS) $(FLAGS_$(1)) -DZG_WAYLAND_VERSION='"$(WAYLAND_VERSION)"' $$(INC_$(1)) -c $$< -o $$@
+	$(CC_$(1)) $(CFLAGS) $(FLAGS_$(1)) -MMD -MP -DZG_WAYLAND_VERSION='"$(WAYLAND_VERSION)"' $$(INC_$(1)) -c $$< -o $$@
 
 $(OUT)/$(1)/our/%.o: %.c $(GENERATED) $(OUT)/$(1)/libffi.a
 	@mkdir -p $$(dir $$@)
 	$(CC_$(1)) $(CFLAGS) $(WARN) $(FLAGS_$(1)) -MMD -MP -D_GNU_SOURCE -DZG_GIT_REV='"$(GIT_REV)"' $$(INC_$(1)) -c $$< -o $$@
 
--include $(shell find $(OUT)/$(1)/our -name '*.d' 2>/dev/null)
+-include $(shell find $(OUT)/$(1)/our $(OUT)/$(1)/ext -name '*.d' 2>/dev/null)
 endef
 $(foreach p,$(PLATFORMS),$(eval $(call platform,$(p))))
 
