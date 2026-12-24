@@ -36,7 +36,7 @@ int borrow_device(pid_t pid, const char *device);
 bool write_file(const char *path, const void *data, size_t size, mode_t mode);
 void close_from(int first);
 /* Out of the groups Android kills an app by, so zygone does not go with the app
- * or terminal it was started from. Before anything is forked. */
+ * or terminal it was started from. Before anything is forked that stays. */
 void leave_app_groups(void);
 
 void end_child(pid_t pid); /* asks, and after 2 seconds no longer does */
@@ -51,7 +51,7 @@ void exec_java(int fds, const char *const argv[]);
 bool payload_unpack(void);
 extern const char *const PAYLOAD_JAR, *const PAYLOAD_LIB;
 
-/* What a guest finds in its root, as the daemon has it open. */
+/* What a guest finds in Zygone's folder, as the daemon has it open. */
 struct guest_fds {
   int listen, speaker, control;
 };
@@ -61,8 +61,8 @@ bool container_known(const char *name); /* it is installed; says if it is not */
 /* Its init as the phone sees it, -1 if it does not run, or 0 if Droidspaces
  * does not answer. */
 pid_t container_pid(const char *name);
-/* Starts it with Zygone's folder bound in, or restarts it. With a limit:
- * Android is gone by then, and must not wait for ever. */
+/* Starts it with Zygone's folder bound in. One that runs has to be stopped
+ * before. With a limit: Android is gone by then, and must not wait for ever. */
 bool container_start(const char *name);
 void container_stop(const char *name);
 

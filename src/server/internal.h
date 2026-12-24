@@ -10,7 +10,7 @@
 #include <wayland-server-protocol.h>
 
 #define MAX_FINGERS 16
-#define KEYS 256     /* above are buttons */
+#define KEYS 256     /* above are buttons, and keys no keymap has */
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
 #define FENCE_MS 1000 /* a GPU that takes longer hangs */
@@ -398,10 +398,9 @@ bool surface_takes_input(const struct surface *surface, double x, double y);
 /* Everything visible, bottom first. After the windows comes the cursor. The
  * array is valid until the next call. */
 const struct placed *scene(struct server *server, int *count, int *windows);
-/* Whether only opaque black is under placed[i], or nothing: then its alpha
- * changes nothing on the panel, whose background is black too. */
 /* How many at the bottom are opaque black single pixels: placed[i] is over
- * black when i <= that. */
+ * black when i <= that, and then its alpha changes nothing on the panel, whose
+ * background is black too. */
 int black_below(const struct placed *placed, int count);
 /* Nothing under the topmost surface that covers area, and is opaque or over
  * black, can be seen: that one plus one, or 0 when none covers it. */

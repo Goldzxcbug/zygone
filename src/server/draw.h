@@ -6,8 +6,9 @@
 #include <stdint.h>
 
 /* Shapes for Zygone's menu, drawn over what is there, with their edges smoothed
- * by 4 x 4 samples. Pixels are premultiplied RGBA in memory order, the layer's.
- * Everything is in pixels; angles in radians, clockwise, as y grows down. */
+ * by how far each pixel is from them. Pixels are premultiplied RGBA in memory
+ * order, the layer's. Everything is in pixels; angles in radians, clockwise,
+ * as y grows down. */
 struct canvas {
   uint32_t *pixels;
   int width, height;

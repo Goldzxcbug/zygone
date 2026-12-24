@@ -249,8 +249,6 @@ static void send_devices(int screen_fd, struct input *input) {
   }
 }
 
-/* The screen process names the pid, and it reads what a guest sends. So only
- * for a process of the guest: with this file its GPU memory can be read. */
 /* Without a takeover: Android's UI shows again and has the touchscreen and the
  * keys, while the guest stays connected, and still, as nothing is shown. */
 static void pin(int screen_fd, bool on) {

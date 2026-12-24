@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* A keyboard. It is not there until one is plugged in.
+/* A keyboard. It is always there: the phone's volume keys and Zygone's own
+ * keyboard come through it, as does one that is plugged in.
  *
  * shortcut: the layout is always US. A desktop can set its own on top of it.
  * Needs an option once that is not enough. */

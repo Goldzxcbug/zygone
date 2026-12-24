@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 #define MAX_MIME 256 /* bytes of one mime type, with its end */
-#define MAX_MIMES 64 /* of one source. Xwayland passes on what X apps offer */
+#define MAX_MIMES 64 /* of one source */
 /* Of one client that hear of a selection, the newest. One is enough. A client
  * that leaves hands the keyboard from each of its windows to the next, and
  * thousands of windows times thousands of devices are millions of offers. */
@@ -160,8 +160,8 @@ static void source_offer(struct wl_client *client, struct wl_resource *resource,
   (void)client;
   struct data_source *source = wl_resource_get_user_data(resource);
   const size_t length = strlen(mime) + 1;
-  /* No error in the protocol fits, and ending Xwayland for one target of an X
-   * app too many would end the desktop. Those are not offered. */
+  /* No error in the protocol fits, and ending a client for one type too many
+   * would lose its windows. Those are not offered. */
   if (source->count >= MAX_MIMES || length > MAX_MIME)
     return;
   char *copy = wl_array_add(&source->mimes, length);
@@ -217,7 +217,8 @@ static bool take(struct wl_resource *device, struct data_source *source) {
 }
 
 /* The origin, the icon and the serial do not matter for a drag that never
- * starts. A drag without a source stays in its client, which carries it. */
+ * starts. A drag without a source would stay in its client, which would hear
+ * enter and motion of it: it hears nothing here. */
 static void device_start_drag(struct wl_client *client,
                               struct wl_resource *device,
                               struct wl_resource *source_resource,
@@ -238,7 +239,7 @@ static void device_start_drag(struct wl_client *client,
 }
 
 /* shortcut: any serial is taken, so a client without the keyboard can set the
- * selection too, as wl-copy does. Check it if a guest abuses that. */
+ * selection too. Check it if a guest abuses that. */
 static void device_set_selection(struct wl_client *client,
                                  struct wl_resource *device,
                                  struct wl_resource *source_resource,

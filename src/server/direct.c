@@ -1,7 +1,8 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* Shows a GPU's picture without copying it: the panel gets the client's own
- * memory. That works for a desktop, whose one window hides all else. */
+ * memory. That works for what covers the panel: a desktop's window, and the
+ * surfaces a newer KWin puts under and over it. */
 #include "internal.h"
 
 #include <poll.h>

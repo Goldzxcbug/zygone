@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* The guest's control pipe: one line, one setting, as `zygone` takes them on
- * the phone. Anybody in the guest may write anything into it, so what is not
- * exactly a setting is dropped whole. */
+/* The guest's control pipe: one line, one setting, as `zygone` takes most of
+ * them on the phone. Anybody in the guest may write anything into it, so what
+ * is not exactly a setting is dropped whole. */
 #include "../include/control.h"
 #include "internal.h"
 

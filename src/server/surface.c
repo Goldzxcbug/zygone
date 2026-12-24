@@ -347,8 +347,8 @@ static struct rect damaged(struct surface *surface, int width, int height) {
       lies(b, s->buffer->width, s->buffer->height))
     surface->damage_lies = true;
   const bool viewed = surface_viewed(surface);
-  /* KWin 6.4.0 says this one of a zoomed picture, and it is not known in which
-   * of its units. */
+  /* KWin 6.4.0 says this one of a zoomed picture, in the units of all its
+   * displays together, and only it knows where this one is among them. */
   if (surface->damage_lies || (viewed && !rect_empty(s->damage)))
     return whole;
   /* The viewport's part of the buffer, over all of the surface */

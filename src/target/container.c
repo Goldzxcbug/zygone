@@ -54,8 +54,8 @@ bool container_known(const char *name) {
   return true;
 }
 
-/* Droidspaces keeps the bind in the container's settings, and skips one it
- * has already, so a later start without Zygone has it too. */
+/* Droidspaces keeps the bind in the container's settings, once however often it
+ * is asked, so a later start without Zygone has it too. */
 bool container_start(const char *name) {
   if (RUN(NULL, 0, "timeout", "-k", "5", "40", DROIDSPACES, "-n", name, "-B",
           HOST_DIR ":" GUEST_DIR, "start") == 0)

@@ -3,7 +3,7 @@
 /* Which guest owns the screen. Every Droidspaces container has a PID namespace
  * of its own, since its init is its PID 1; the phone and its chroots share the
  * init's. So a client's namespace says whose it is, and the first client's is
- * the owner until its last client is gone. */
+ * the owner until the visit ends. */
 #include "zygone.h"
 
 #include <errno.h>

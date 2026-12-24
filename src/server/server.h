@@ -23,8 +23,8 @@ struct server_events {
    * Often, every frame. May be NULL. */
   void (*active)(void *data, bool touch);
   /* The guest asked for a setting through its control pipe, or the menu did.
-   * kind is CONTROL_MOUSE, CONTROL_TOUCHPAD, CONTROL_TURN or CONTROL_ZOOM, and
-   * value is in its range already. May be NULL. */
+   * kind is CONTROL_MOUSE, _TOUCHPAD, _TURN, _ZOOM, _BUTTON, _CUTOUT or
+   * _BRIGHTNESS, and value is in its range already. May be NULL. */
   void (*setting)(void *data, int kind, int value);
   /* "Back to Android" in the menu. May be NULL. */
   void (*leave)(void *data);
@@ -55,7 +55,7 @@ void server_hide(struct server *server);
 /* A tap of the phone's Volume Up or Down for the window with the keyboard: its
  * desktop sets its own volume, and shows it. */
 void server_volume(struct server *server, bool up);
-/* The panel's brightness in percent, 10 to 100, as the menu shows it. */
+/* The panel's brightness in percent, 1 to 100, as the menu shows it. */
 void server_brightness(struct server *server, int percent);
 /* The panel's size or turn changed: windows and outputs are told. */
 void server_resized(struct server *server);

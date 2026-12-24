@@ -14,8 +14,9 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#define MAX_CONTEXT_ID 512 /* kgsl has about 430 for the whole phone */
-#define MAX_CONTEXTS 16    /* of one program */
+/* kgsl has about 810 for the whole phone, and gives out the lowest free one. */
+#define MAX_CONTEXT_ID 512
+#define MAX_CONTEXTS 16 /* of one program */
 
 /* linux/msm_kgsl.h */
 struct kgsl_cmdstream_readtimestamp_ctxtid {

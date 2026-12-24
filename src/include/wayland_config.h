@@ -1,7 +1,8 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
 /* What wayland's meson.build would find out on every system we build for: Linux with glibc or
- * musl, and Android 10 and newer. */
+ * musl, and Android 10 and newer. Not gettid(), which musl has from 1.2.2 on and only
+ * WAYLAND_DEBUG=thread_id asks for. */
 #define PACKAGE "wayland"
 #define PACKAGE_VERSION ZG_WAYLAND_VERSION
 #define HAVE_SYS_PRCTL_H 1

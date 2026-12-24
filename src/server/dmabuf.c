@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
  * SPDX-License-Identifier: GPL-3.0-or-later */
-/* Pictures that the guest drew with its GPU. The GPU drivers of phones do not
- * import them, so the CPU reads them like any other memory. That needs rows of
- * plain pixels, and linear is all that a guest is offered. */
+/* Pictures that the guest drew with its GPU. Not every phone's gralloc or GPU
+ * driver takes them (layer.c tries), and then the CPU reads them like any other
+ * memory. That needs rows of plain pixels, and linear is all that a guest is
+ * offered. */
 #include "internal.h"
 
 #include <errno.h>
@@ -58,8 +59,10 @@ void dmabuf_unref(struct dmabuf *dmabuf) {
 }
 
 /* Waits for the writers that the kernel knows of, and drops what the CPU's
- * cache still has of an older picture. Nothing has to be ended, because we only
- * read. */
+ * cache still has of an older picture.
+ * shortcut: the kernel wants DMA_BUF_SYNC_END after a read too, which passes
+ * over the cache once more. Without it an old kernel's ION keeps the buffer
+ * mapped for itself until it is freed. Add it if a phone runs out of that. */
 void dmabuf_sync(const struct dmabuf *dmabuf) {
   const struct dma_buf_sync sync = {DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
   while (ioctl(dmabuf->fd, DMA_BUF_IOCTL_SYNC, &sync) < 0 &&

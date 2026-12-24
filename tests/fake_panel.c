@@ -74,8 +74,8 @@ static int image_height(const struct panel *panel) {
 static unsigned long frames, menus; /* menus: pictures of the menu card */
 static struct server *server;
 
-/* Drawn into one of three pictures, as on a phone, and only what lock() asks
- * for. A picture is in use until the next one is posted. */
+/* Drawn into one of RING_SIZE pictures, as on a phone, and only what lock()
+ * asks for. A picture is in use until the next one is posted. */
 static struct ring ring;
 static uint32_t *pictures[RING_SIZE];
 static int drawn = -1, posted = -1;

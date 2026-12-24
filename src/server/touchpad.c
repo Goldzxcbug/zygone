@@ -7,7 +7,9 @@
  * distances are from src/evdev-mt-touchpad-tap.c and
  * src/evdev-mt-touchpad-gestures.c there, less palms and thumbs at rest. But a
  * clickpad's button goes by the number of fingers, which is libinput's other
- * way: no corner of it has to be found blind. Their notice:
+ * way: no corner of it has to be found blind. A page follows the fingers, which
+ * is its other way too. The drag that goes on at an edge and the tap of four
+ * are ours. Their notice:
  *
  * Copyright (c) 2013-2015 Red Hat, Inc.
  *
@@ -413,7 +415,8 @@ static void motion_step(struct pad *pad, double dx, double dy) {
 }
 
 /* A finger that moves the mouse and a thumb that presses are further apart than
- * two fingers of a click: libinput's 40 mm, and 20 from top to bottom. */
+ * two fingers of a click: libinput's 40 mm, and the 20 from top to bottom below
+ * which it asks nothing more. */
 static bool side_by_side(struct pad *pad) {
   pick_two(pad);
   const struct pad_finger *a = pad->first, *b = pad->second;

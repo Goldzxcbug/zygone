@@ -6,13 +6,14 @@
 #include <stdint.h>
 
 /* Between zygone, which is root, and its screen process, which is not. A
- * SOCK_SEQPACKET pair: either side ending ends the other.
+ * SOCK_SEQPACKET pair: zygone ending ends the screen, and the screen ending
+ * ends the visit.
  *
  * The screen sends one SCREEN_PICTURE when a guest has something to show.
  * zygone answers with CONTROL_SHOW once the panel is ours, and sends the others
- * after that. CONTROL_GPU can come any time, as the answer to SCREEN_GPU, and
- * so can the settings, MOUSE to ZOOM: a command or the guest may change them.
- */
+ * after that. But CONTROL_CLIENT comes first of all, CONTROL_GPU any time, as
+ * the answer to SCREEN_GPU, and so do the settings: a command, the menu or the
+ * guest may change them. */
 enum screen_type {
   SCREEN_PICTURE,
   SCREEN_GPU,     /* this guest program draws with the GPU */
