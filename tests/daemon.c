@@ -224,6 +224,13 @@ static bool rests(void) {
   return now_ms() - since >= REST_SECONDS * 1000LL;
 }
 
+/* The lock file has the last daemon's pid, which is another program's by now,
+ * and this one has not written its own yet. */
+static bool stale_pid(void) {
+  return write_file(LOCK, "4242\n", 5, 0600) && take_lock() >= 0 &&
+         running_pid() == 0;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -285,6 +292,7 @@ static const struct {
     {"a refused guest does not fill the phone with the log", log_flood},
     {"a setting from the menu brings back no other", one_setting},
     {"nobody has the panel right after Volume Down", rests},
+    {"a daemon that starts has no pid yet, not the last one's", stale_pid},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

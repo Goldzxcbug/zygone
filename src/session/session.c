@@ -846,12 +846,17 @@ static int take_lock(void) {
   }
   chmod(ZG_DIR, 0755);
   const int fd = open(LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-  if (fd < 0)
+  if (fd < 0) {
     perror(LOCK);
-  else if (flock(fd, LOCK_EX | LOCK_NB) == 0)
+  } else if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+    /* The last one's pid, which may be anybody's by now: until ours is in it,
+     * running_pid() must not give that one our signals. */
+    if (ftruncate(fd, 0) < 0)
+      perror(LOCK);
     return fd;
-  else
+  } else {
     fprintf(stderr, "zygone is already running, see 'zygone status'\n");
+  }
   if (fd >= 0)
     close(fd);
   return -1;
