@@ -329,6 +329,11 @@ static void handle(struct touch_device *device, const struct input_event *event,
         finger_up(device->server, finger, device->slot);
         finger_forget(finger);
       }
+      if (finger->menu)
+        menu_cancel(device->server);
+      if (finger->keys) /* or its key would stay down for ever */
+        osk_lift(device->server, device->slot);
+      finger->menu = finger->keys = false;
     }
     finger->id = event->value;
     break;

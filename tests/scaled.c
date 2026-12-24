@@ -1617,6 +1617,23 @@ int main(int argc, char **argv) {
       tap(argv[3], 4); /* back to plain touch */
       settle(display);
 
+      /* A finger lifts and another lands in its slot, all in one packet: the
+       * first one's key goes up, or it would repeat for ever. */
+      const int qx = (int)((x + w / 2) * u), step = (int)(g.step * u),
+                qy = height - tall + (int)((g.top[1] + g.tall[1] / 2) * u);
+      keys_count = 0;
+      finger_at(argv[3], 0, qx, qy, true);
+      const struct input_event next[] = {
+          {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1},
+          {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 77},
+          {.type = EV_ABS, .code = ABS_MT_POSITION_X, .value = qx + step},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      send_events(argv[3], next, sizeof(next));
+      finger_at(argv[3], 0, -1, 0, true);
+      settle(display);
+      expect("q, and w in its slot at once: q is let go", keys_count,
+             keys_got[1], 4, KEY_Q * 2);
+
       /* The strip's left arrow is on every layer: held while ?123 is tapped,
        * it stays lit. The place looked at is beside its glyph. */
       double page_x, page_w;
