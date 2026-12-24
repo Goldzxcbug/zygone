@@ -3,6 +3,7 @@
 #include "internal.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <xdg-shell-server-protocol.h>
 
 /* Every window gets the whole panel. A desktop is one window, and a lone app
@@ -436,10 +437,9 @@ static void xdg_geometry(struct wl_client *client, struct wl_resource *resource,
     return;
   }
   /* As far away as anything real, so that sums with it fit in an int. */
-  xdg->geometry = (struct rect){to_panel(x, 1), to_panel(y, 1),
-                                to_panel(x, 1) + to_panel(width, 1),
-                                to_panel(y, 1) + to_panel(height, 1)};
-  server_damage_all(xdg->server);
+  xdg->next_geometry = (struct rect){to_panel(x, 1), to_panel(y, 1),
+                                     to_panel(x, 1) + to_panel(width, 1),
+                                     to_panel(y, 1) + to_panel(height, 1)};
 }
 
 static void xdg_ack(struct wl_client *client, struct wl_resource *resource,
@@ -458,6 +458,10 @@ static const struct xdg_surface_interface xdg_surface_impl = {
 };
 
 void xdg_surface_committed(struct xdg_surface *xdg) {
+  if (memcmp(&xdg->geometry, &xdg->next_geometry, sizeof(xdg->geometry))) {
+    xdg->geometry = xdg->next_geometry;
+    server_damage_all(xdg->server);
+  }
   if (!xdg->role)
     return;
   if (!xdg->configured) {

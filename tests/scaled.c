@@ -1274,10 +1274,27 @@ int main(int argc, char **argv) {
     expect("a window that comes too small is told the size again", told_width,
            told_height, width, height);
     expect("once", told_times - before, 0, 1, 0);
-    wl_surface_attach(surface, buffer(width, height, 0, false), 0, 0);
+    wl_surface_attach(surface, buffer(width, height, 0xff204060, false), 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
     wl_surface_commit(surface);
     settle(display);
     expect("and not again when it has that size", told_times - before, 0, 1, 0);
+    /* 250 lines higher, once it is committed. */
+    xdg_surface_set_window_geometry(xdg, 0, 300, width, height - 400);
+    settle(display);
+    usleep(100000);
+    settle(display);
+    const uint8_t *seen = panel_open(argv[2], width, height);
+    expect("a geometry with no commit after it moves nothing",
+           panel_at(seen, width, width / 2, height - 1) == 0xff204060u, 0, 1,
+           0);
+    wl_surface_commit(surface);
+    settle(display);
+    usleep(100000);
+    settle(display);
+    expect("and with one it moves the window",
+           panel_at(seen, width, width / 2, height - 1) == 0xff204060u, 0, 0,
+           0);
     return failed;
   }
 

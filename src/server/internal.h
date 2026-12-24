@@ -336,10 +336,11 @@ struct xdg_surface {
   int height; /* levels of popups on it, at most. It only grows. */
   struct wl_listener parent_destroyed;
   struct wl_list link;
-  struct rect
-      geometry; /* the visible part of the surface, empty when not set */
-  int x, y;     /* popup: place relative to the parent's geometry */
-  int scale;    /* windows only: what its size was last told in */
+  /* The visible part of the surface, empty when not set; from the next commit
+   * on, next_geometry. */
+  struct rect geometry, next_geometry;
+  int x, y;  /* popup: place relative to the parent's geometry */
+  int scale; /* windows only: what its size was last told in */
 };
 
 /* One surface with its place on the panel. A client counts in its own units,
