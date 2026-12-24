@@ -95,7 +95,11 @@ void end_child(pid_t pid) {
   if (wait_child(pid, 20))
     return;
   kill(pid, SIGKILL);
-  waitpid(pid, NULL, 0);
+  /* The kernel may hold it past that, as when it closes a file of a guest's
+   * FUSE that does not answer. Android's UI does not wait for that: stopping
+   * the container lets it go. */
+  if (!wait_child(pid, 20))
+    fprintf(stderr, "process %d does not end, and is left behind\n", (int)pid);
 }
 
 #define AID_SYSTEM 1000

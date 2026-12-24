@@ -10,6 +10,19 @@
 #define ZG_DIR "."
 #define HOST_DIR "./guest"
 
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+/* A child that the kernel does not let go, SIGKILL or not. */
+static pid_t held;
+static pid_t reap(pid_t pid, int *status, int options) {
+  if (held <= 0 || pid != held)
+    return waitpid(pid, status, options);
+  return options & WNOHANG ? 0 : pause();
+}
+#define waitpid reap
+
 /* app_process is one of the things only a phone has: see exec_java() below. */
 #define exec_java exec_real_java
 #include "../src/core/proc.c"
@@ -103,6 +116,16 @@ static void deaf(void) {
 }
 static bool deaf_screen(void) { return visited(deaf) == END_GUEST; }
 
+static bool unkillable(void) {
+  held = fork();
+  if (held == 0) {
+    pause();
+    _exit(0);
+  }
+  end_child(held);
+  return true;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -158,6 +181,7 @@ static const struct {
 } tests[] = {
     {"a screen process that reads nothing does not hold the daemon",
      deaf_screen},
+    {"a child that the kernel holds does not hold the daemon", unkillable},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };
