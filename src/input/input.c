@@ -26,6 +26,7 @@ static bool has_bit(const unsigned long *bits, unsigned int bit) {
 struct abilities {
   unsigned long abs[ABS_CNT / BITS + 1], key[KEY_CNT / BITS + 1];
   unsigned long rel[REL_CNT / BITS + 1], prop[INPUT_PROP_CNT / BITS + 1];
+  unsigned long sw[SW_CNT / BITS + 1];
 };
 
 static struct abilities abilities(int fd) {
@@ -34,6 +35,7 @@ static struct abilities abilities(int fd) {
   ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(a.key)), a.key);
   ioctl(fd, EVIOCGBIT(EV_REL, sizeof(a.rel)), a.rel);
   ioctl(fd, EVIOCGPROP(sizeof(a.prop)), a.prop);
+  ioctl(fd, EVIOCGBIT(EV_SW, sizeof(a.sw)), a.sw);
   return a;
 }
 
@@ -248,7 +250,9 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
 }
 
 /* A device as Android knows it: the same name and ids, so the same key layout,
- * with its keys but the volume keys. -1 if there is no uinput. */
+ * with its keys but the volume keys, and its switches: MediaTek's headphone
+ * jack has them beside a headset's volume keys, and a cover's may be with the
+ * phone's own. -1 if there is no uinput. */
 static int clone_of(int fd, const struct abilities *a) {
   const int u = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
   if (u < 0)
@@ -261,10 +265,23 @@ static int clone_of(int fd, const struct abilities *a) {
   for (unsigned int k = 0; ok && k < KEY_CNT; k++)
     if (has_bit(a->key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN)
       ok = ioctl(u, UI_SET_KEYBIT, k) == 0;
+  for (unsigned int s = 0; ok && s < SW_CNT; s++)
+    if (has_bit(a->sw, s))
+      ok = ioctl(u, UI_SET_EVBIT, EV_SW) == 0 && ioctl(u, UI_SET_SWBIT, s) == 0;
   if (!ok || ioctl(u, UI_DEV_SETUP, &setup) < 0 ||
       ioctl(u, UI_DEV_CREATE) < 0) {
     close(u);
     return -1;
+  }
+  /* As they are now, or the kernel would drop a switch's next change. Android
+   * has heard them from the device itself, and the same again is no news. */
+  struct abilities now = {0};
+  ioctl(fd, EVIOCGSW(sizeof(now.sw)), now.sw);
+  for (uint16_t s = 0; s < SW_CNT; s++) {
+    const struct input_event on[] = {{.type = EV_SW, .code = s, .value = 1},
+                                     {.type = EV_SYN, .code = SYN_REPORT}};
+    if (has_bit(now.sw, s) && write(u, on, sizeof(on)) < 0)
+      perror("a switch's state was not copied");
   }
   return u;
 }
@@ -293,6 +310,8 @@ bool input_take_keys(struct input *input) {
     bool others = false;
     for (unsigned int k = 0; k < KEY_CNT && !others; k++)
       others = has_bit(a.key, k) && k != KEY_VOLUMEUP && k != KEY_VOLUMEDOWN;
+    for (unsigned int s = 0; s < SW_CNT; s++)
+      others |= has_bit(a.sw, s);
     if (others && (input->clones[i] = clone_of(input->keys[i], &a)) < 0) {
       input_give_keys(input);
       return false;
