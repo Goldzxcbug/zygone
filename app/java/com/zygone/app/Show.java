@@ -26,6 +26,8 @@ public final class Show extends Activity {
     private static final int SECONDS = 70;
     private static final int TOAST_MS = 3500; // Toast.LENGTH_LONG
 
+    private static int starts; // main thread only
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -55,6 +57,7 @@ public final class Show extends Activity {
     }
 
     private void start() {
+        int mine = ++starts;
         new Thread(() -> {
             int why = show();
             runOnUiThread(() -> {
@@ -62,9 +65,12 @@ public final class Show extends Activity {
                     Toast.makeText(this, why, Toast.LENGTH_LONG).show();
                 finish();
                 // KernelSU decides when a process starts: this one would never see that it was allowed since.
-                // Not before the toast is over, which Android 10 draws from here.
+                // Not before the toast is over, which Android 10 draws from here, nor under a newer tap's question.
                 if (why == R.string.no_root)
-                    new Handler(getMainLooper()).postDelayed(() -> System.exit(0), TOAST_MS);
+                    new Handler(getMainLooper()).postDelayed(() -> {
+                        if (starts == mine)
+                            System.exit(0);
+                    }, TOAST_MS);
             });
         }).start();
     }
