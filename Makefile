@@ -33,8 +33,9 @@ PLATFORMS := host static64 static32 android64 android32
 CC_host := cc
 CC_static64 := $(MUSL_CC)
 CC_static32 := $(MUSL_CC32)
-CC_android64 := $(NDK_BIN)/aarch64-linux-android30-clang
-CC_android32 := $(NDK_BIN)/armv7a-linux-androideabi30-clang
+# API 29 is Android 10. A call that came later then fails to build here, and not to load there.
+CC_android64 := $(NDK_BIN)/aarch64-linux-android29-clang
+CC_android32 := $(NDK_BIN)/armv7a-linux-androideabi29-clang
 TRIPLET_static64 := aarch64-linux-musl
 TRIPLET_static32 := arm-linux-musleabihf
 TRIPLET_android64 := aarch64-linux-android

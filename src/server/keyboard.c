@@ -8,8 +8,10 @@
 
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <linux/memfd.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 /* us.xkb is what `setxkbmap -model pc105 -layout us -print | xkbcomp -xkb -`
@@ -163,7 +165,9 @@ void keyboard_release_all(struct server *server) {
  * seal came with Linux 5.1. -1 if it cannot be. */
 static int keymap_file(bool seal) {
   const size_t size = (size_t)(zygone_keymap_end - zygone_keymap);
-  const int fd = memfd_create("keymap", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  /* A syscall, because the libc of Android 10 has no memfd_create(). */
+  const int fd = (int)syscall(__NR_memfd_create, "keymap",
+                              MFD_CLOEXEC | MFD_ALLOW_SEALING);
   if (fd >= 0 && write(fd, zygone_keymap, size) == (ssize_t)size &&
       (!seal || fcntl(fd, F_ADD_SEALS,
                       F_SEAL_FUTURE_WRITE | F_SEAL_SHRINK | F_SEAL_GROW |

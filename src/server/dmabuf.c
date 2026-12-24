@@ -10,9 +10,11 @@
 #include <linux-dmabuf-server-protocol.h>
 #include <linux/dma-buf.h>
 #include <linux/magic.h>
+#include <linux/memfd.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 
@@ -316,7 +318,9 @@ void dmabuf_init(struct server *server) {
   server->format_table = -1;
   if (!server->panel->gpu)
     return;
-  const int fd = memfd_create("formats", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  /* A syscall, because the libc of Android 10 has no memfd_create(). */
+  const int fd = (int)syscall(__NR_memfd_create, "formats",
+                              MFD_CLOEXEC | MFD_ALLOW_SEALING);
   /* Every client gets this file, so none of them may change it. */
   if (fd < 0 || write(fd, table, sizeof(table)) != sizeof(table) ||
       fcntl(fd, F_ADD_SEALS,
