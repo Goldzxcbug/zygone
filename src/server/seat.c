@@ -32,7 +32,6 @@ struct touch_device {
   struct wl_event_source *source;
   int fd, max_x, max_y, slot;
   bool pressure; /* it has the axis: a slot without pressure is no finger */
-  bool dropped;  /* the kernel lost events, ignore the rest of this packet */
   struct finger fingers[MAX_FINGERS];
   struct pad *pad;       /* the server's, or a real touchpad's own */
   struct touchpad shape; /* a real touchpad's, no width for the touchscreen */
@@ -295,30 +294,31 @@ static void ask_device(struct touch_device *device) {
   }
 }
 
+/* The kernel lost events. What still waits is thrown away first: it is older
+ * than the answer, which names the slot of the last packet, and a finger of
+ * the next one would go into that. */
+static void start_anew(struct touch_device *device) {
+  struct input_event old[64];
+  lift_all(device);
+  while (read(device->fd, old, sizeof(old)) > 0) {
+  }
+  ask_device(device);
+}
+
 /* send is false while the panel is off. What the touchscreen says then is
  * still followed, or the first touch after it would be put into the wrong
  * slot. */
 static void handle(struct touch_device *device, const struct input_event *event,
                    bool send) {
-  if (event->type == EV_SYN && event->code == SYN_DROPPED) {
-    device->dropped = true;
-    lift_all(device);
-    return;
-  }
   if (event->type == EV_SYN && event->code == SYN_REPORT) {
-    if (device->dropped)
-      ask_device(device);
-    else if (send)
+    if (send)
       end_packet(device);
     else /* a finger that rests on the dark panel is no touch when it wakes */
       for (int i = 0; i < MAX_FINGERS; i++)
         device->fingers[i].changed = device->fingers[i].touching = false,
         device->fingers[i].id = -1;
-    device->dropped = false;
     return;
   }
-  if (device->dropped)
-    return;
   if (device->shape.width && event->type == EV_KEY && event->code >= BTN_LEFT &&
       event->code <= BTN_MIDDLE)
     device->pad->keys[event->code - BTN_LEFT] = event->value && send;
@@ -365,6 +365,18 @@ static void handle(struct touch_device *device, const struct input_event *event,
   finger->changed = true;
 }
 
+static void handle_all(struct touch_device *device,
+                       const struct input_event *events, size_t count,
+                       bool send) {
+  for (size_t i = 0; i < count; i++) {
+    if (events[i].type == EV_SYN && events[i].code == SYN_DROPPED) {
+      start_anew(device);
+      return;
+    }
+    handle(device, &events[i], send);
+  }
+}
+
 /* While a pen is in use the hand that holds it rests on the glass, so fingers
  * are not listened to, as libinput does it. One that never says that it left
  * must not take the touchscreen away for good. */
@@ -386,9 +398,8 @@ static int touch_ready(int fd, uint32_t mask, void *data) {
     device->source = NULL;
     return 0;
   }
-  for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    handle(device, &events[i],
-           device->server->shown && !pen_in_use(device->server));
+  handle_all(device, events, (size_t)size / sizeof(events[0]),
+             device->server->shown && !pen_in_use(device->server));
   return 0;
 }
 
@@ -612,10 +623,11 @@ static int device_ready(int fd, uint32_t mask, void *data) {
     device_free(device);
     return 0;
   }
-  for (size_t i = 0; i < (size_t)size / sizeof(events[0]); i++)
-    if (device->touch)
-      handle(device->touch, &events[i], device->server->shown);
-    else if (device->pen)
+  const size_t count = (size_t)size / sizeof(events[0]);
+  if (device->touch)
+    handle_all(device->touch, events, count, device->server->shown);
+  for (size_t i = 0; i < count && !device->touch; i++)
+    if (device->pen)
       pen_event(device->server, fd, device->pen, &events[i]);
     else if (device->server->shown)
       device_event(device, &events[i]);

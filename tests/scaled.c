@@ -2547,10 +2547,20 @@ int main(int argc, char **argv) {
     tap(touch, 1);
     finger_at(touch, 0, 400, 600, true);
     finger_at(touch, 0, 500, 600, true);
-    send_events(touch, lost, sizeof(lost));
+    const struct input_event behind[] = {
+        lost[0],
+        lost[1],
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1},
+        {.type = EV_SYN, .code = SYN_REPORT},
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = 90},
+        {.type = EV_SYN, .code = SYN_REPORT},
+        {.type = EV_ABS, .code = ABS_MT_TRACKING_ID, .value = -1},
+        {.type = EV_SYN, .code = SYN_REPORT}};
+    send_events(touch, behind, sizeof(behind));
     settle(display);
-    expect("a drag whose finger is taken away lets go", left_down, left_up, 7,
-           7);
+    expect("a drag whose finger is taken away lets go, and what was behind it "
+           "in the queue is no tap",
+           left_down, left_up, 7, 7);
     finger_at(touch, 0, -1, 0, true);
     usleep(400000);
 
