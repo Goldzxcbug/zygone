@@ -192,6 +192,32 @@ bool input_open(struct input *input, bool grab) {
   return true;
 }
 
+/* Our own descriptor to write to: the screen process has a copy of the other,
+ * and must not be able to touch Android. */
+static int to_write(int device) {
+  char path[32];
+  snprintf(path, sizeof(path), "/proc/self/fd/%d", device);
+  return open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+}
+
+/* Before a grab. The Enter of `zygone show` may still be down, and Android,
+ * which never hears it lifted then, would go on typing it. */
+static void lift_keys(int device) {
+  struct abilities down = {0};
+  const int fd = to_write(device);
+  struct input_event up[2] = {{.type = EV_KEY},
+                              {.type = EV_SYN, .code = SYN_REPORT}};
+  if (fd < 0)
+    return;
+  if (ioctl(fd, EVIOCGKEY(sizeof(down.key)), down.key) >= 0)
+    for (uint16_t k = 0; k < KEY_CNT; k++) {
+      up[0].code = k;
+      if (has_bit(down.key, k) && write(fd, up, sizeof(up)) < 0)
+        perror("Android was not told that a key is lifted");
+    }
+  close(fd);
+}
+
 /* A key remapper holds the keyboard it reads, and gives us one of its own. Once
  * for each: this is tried again whenever something is plugged in. */
 static void refused(struct input *input, int number, int fd) {
@@ -236,6 +262,8 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
     *pad = *keyboard || *mouse ? (struct touchpad){0} : touchpad_of(device, &a);
     *pen = *keyboard || *mouse ? (struct pen){0} : pen_of(device, &a);
     const bool wanted = *keyboard || *mouse || pad->width || pen->width;
+    if (*keyboard || *mouse) /* input_close() tells Android of the others */
+      lift_keys(device);
     if (!wanted || ioctl(device, EVIOCGRAB, 1) < 0) {
       if (wanted)
         refused(input, i, device);
@@ -318,6 +346,7 @@ bool input_take_keys(struct input *input) {
       input_give_keys(input);
       return false;
     }
+    lift_keys(input->keys[i]);
     if (ioctl(input->keys[i], EVIOCGRAB, 1) < 0) {
       input_give_keys(input);
       return false;
@@ -375,14 +404,6 @@ static int fingers(int fd, struct slots *ids, int count) {
   for (int i = 0; i < count; i++)
     down += ids->values[i] >= 0;
   return down;
-}
-
-/* Our own descriptor to write to: the screen process has a copy of the other,
- * and must not be able to touch Android. */
-static int to_write(int device) {
-  char path[32];
-  snprintf(path, sizeof(path), "/proc/self/fd/%d", device);
-  return open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 }
 
 /* The kernel only tells what changes, so Android keeps its own copy of every
