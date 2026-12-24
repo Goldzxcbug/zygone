@@ -9,6 +9,8 @@
 
 /* Regions */
 
+#define MAX_RECTS 256 /* in one of them */
+
 struct region_op {
   bool add;
   struct rect rect;
@@ -37,9 +39,23 @@ static struct rect rect_from_size(int x, int y, int width, int height) {
                        y2 > INT32_MAX ? INT32_MAX : (int)y2};
 }
 
+/* shortcut: one rectangle around all that was added, and what was cut out of it
+ * is in again. Raise MAX_RECTS if a real window has more. */
+static void region_simplify(struct region *region) {
+  struct rect all = {0};
+  const struct region_op *op;
+  wl_array_for_each(op, &region->ops) if (op->add) all =
+      rect_union(all, op->rect);
+  *(struct region_op *)region->ops.data = (struct region_op){true, all};
+  region->ops.size = sizeof(struct region_op);
+}
+
 static void region_op(struct wl_resource *resource, bool add, int x, int y,
                       int width, int height) {
   struct region *region = wl_resource_get_user_data(resource);
+  /* Each surface it is set on gets a copy, for 12 bytes from the client. */
+  if (region->ops.size >= MAX_RECTS * sizeof(struct region_op))
+    region_simplify(region);
   struct region_op *op = wl_array_add(&region->ops, sizeof(*op));
   if (op)
     *op = (struct region_op){add, rect_from_size(x, y, width, height)};

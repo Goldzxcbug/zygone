@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 #include <viewporter-client-protocol.h>
@@ -748,6 +749,45 @@ static void see_through(struct wl_display *display) {
   layered(display, 4000, 1080, 2340, "4000 see-through layers held the server");
 }
 
+/* What the server has in memory, in MB. */
+static long server_mb(struct wl_display *display) {
+  struct ucred server;
+  socklen_t size = sizeof(server);
+  char path[64];
+  long all, resident = 0;
+  if (getsockopt(wl_display_get_fd(display), SOL_SOCKET, SO_PEERCRED, &server,
+                 &size) < 0)
+    return 0;
+  snprintf(path, sizeof(path), "/proc/%d/statm", (int)server.pid);
+  FILE *file = fopen(path, "re");
+  if (file && fscanf(file, "%ld %ld", &all, &resident) != 2)
+    resident = 0;
+  if (file)
+    fclose(file);
+  return resident * (sysconf(_SC_PAGESIZE) / 1024) / 1024;
+}
+
+/* A region of 50,000 rectangles, set on 200 surfaces. */
+static void shredded(struct wl_display *display) {
+  const long before = server_mb(display);
+  struct wl_region *region = wl_compositor_create_region(compositor);
+  for (int i = 0; i < 50000; i++) {
+    i % 3 ? wl_region_add(region, i, i, 1, 1)
+          : wl_region_subtract(region, i, i, 1, 1);
+    if (i % 100 == 0)
+      wl_display_roundtrip(display);
+  }
+  for (int i = 0; i < 200; i++) {
+    struct wl_surface *surface = wl_compositor_create_surface(compositor);
+    wl_surface_set_input_region(surface, region);
+    wl_surface_commit(surface);
+  }
+  if (wl_display_roundtrip(display) < 0)
+    fail("a region of many rectangles ended the client");
+  if (server_mb(display) - before > 100)
+    fail("a region of many rectangles filled the server's memory");
+}
+
 static void two_views(struct wl_display *display) {
   struct wl_surface *surface;
   viewed(display, &surface);
@@ -1298,7 +1338,7 @@ int main(int argc, char **argv) {
       twice,         far_layers,     cut_pixel,
       pulled_layer,  two_scales,     shrink_gone,
       cached_back,   crowd,          many,
-      see_through,
+      see_through,   shredded,
   };
   if (argc != 2)
     return 2;
