@@ -104,7 +104,7 @@ Uninstall the app like any other. Remove the module and reboot. Its uninstall sc
 
 ```
 /data/local/zygone/bin/zygone stop
-rm -r /data/local/zygone      # the program, its log, and the mouse and touchpad settings
+rm -r /data/local/zygone      # the program, its log, and the settings it kept
 ```
 
 Zygone puts nothing into a container. Delete the bind mount in Droidspaces (with the folder gone, it is

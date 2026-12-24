@@ -16,7 +16,7 @@ A thin bar sits on the screen's right edge. Tap it, or swipe in from it, for a c
 | Rotate | Turns the picture a quarter either way |
 | Zoom | Shows it 25 percent smaller or larger, from 50 to 300 |
 | Touch | Touchscreen or touchpad |
-| Speed | The [mouse's speed](#the-mouses-speed), a quarter slower or faster |
+| Speed | The [mouse's speed](#the-mouses-speed), a fifth slower or a quarter faster |
 | More | Android, Keyboard, Use the camera area, Brightness |
 
 - **Android** goes back to Android, as Volume Down held for 5 seconds does. Zygone's
@@ -50,7 +50,7 @@ Keys go through the US layout. It starts hidden on each visit.
 Menu, Touch, Touchpad. Or tap with four fingers: that toggles for this visit only. An on-screen keyboard
 wants plain touch.
 
-The gestures are those of a Linux laptop, with libinput's defaults:
+The gestures are those of a Linux laptop, with libinput's defaults, but a page follows the fingers that scroll it:
 
 | Fingers | What they do |
 |---|---|

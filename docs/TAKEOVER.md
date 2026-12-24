@@ -26,6 +26,10 @@ desktop's connection ends, it comes back saying "Waiting for" the container: if 
 again within 40 seconds Android comes back, and if it is, its desktop gets the 90 seconds again. After the last
 window closes, a desktop has 10 seconds to show a new one.
 
+Without `-n` Zygone knows no container, so it neither waits for one that restarts nor stops one: Android comes
+back when the desktop ends. A desktop that was already shown when the takeover began has 2 seconds, not 10, for
+a new window.
+
 A guest reboot, from its desktop or its shell, falls under the same 40 seconds: the rebooted container gets
 the same folder, and its desktop connects to the socket that was there all along. Logging out of the desktop
 ends the visit.
@@ -37,9 +41,9 @@ ends the visit.
 - Android in [Zygone's menu](INPUT.md#zygones-menu).
 - `/data/local/zygone/bin/zygone stop`, or the desktop ends.
 
-The container stops, what it left in the network is emptied, and `netd` and Android start again. The daemon
-stays and shows the next desktop that connects. Android asks for the PIN, pattern or password again, as after
-a restart.
+The container named with `-n` stops, what it left in the network is emptied, and `netd` and Android start again.
+The daemon stays and shows the next desktop that connects. Android asks for the PIN, pattern or password again,
+as after a restart.
 
 If `zygone` dies, a watcher process that outlives it does every step of coming back. If the screen process
 dies, `zygone` brings Android back itself.

@@ -121,16 +121,15 @@ the desktop's own scale, a whole one. Which ones listen: [`scale`](USAGE.md#scal
 [Zygone's menu](INPUT.md#zygones-menu).
 
 **A program goes fullscreen, and the desktop goes black.** KWin 6.3 and 6.4 hand Zygone a fullscreen client's
-buffer as it is, even in a format Zygone does not offer, such as vkmark's XBGR16161616F or a compressed (UBWC)
-Adreno buffer. linux-dmabuf v4 says such a buffer ends the connection, so Zygone ends KWin's. KWin 6.5 fixed
-it. Debian 13 has KWin 6.3.6.
+buffer as it is, even in a format Zygone does not offer, such as vkmark's XBGR16161616F. linux-dmabuf v4
+says such a buffer ends the connection, so Zygone ends KWin's. KWin 6.5 fixed it. Debian 13 has KWin 6.3.6.
 
 **Plasma's wallpaper stays cut after a turn and a change of scale.** KWin's own screenshot showed the same
 cut, so it is the guest's, not Zygone's.
 
 **Auto-rotate is off after Zygone ended badly.** Zygone holds Android's rotation while a desktop is shown,
-and gives it back after. If the daemon was killed meanwhile, it gives it back when the next desktop is shown,
-or switch auto-rotate on in Android's quick settings.
+and gives it back after. If the daemon was killed meanwhile, the next one gives it back when it starts, or switch
+auto-rotate on in Android's quick settings.
 
 ## The GPU
 

@@ -171,8 +171,8 @@ Two minutes, with a desktop shown and Android's UI on. Each step found a bug on 
 3. Open Zygone's menu from the screen's edge and tap a tab or two.
 4. Back to Android in the menu's More, then `/data/local/zygone/bin/zygone show`. The desktop comes back as it
    was.
-5. Send `/data/local/zygone/log`. Its line that begins with "the guest's memory" or "this phone" says whether
-   a GPU desktop is shown without a copy on this phone.
+5. Send `/data/local/zygone/log` and what `logcat -d -s zygone` prints. In the second, the line that begins with
+   "the guest's memory" or "this phone" says whether a GPU desktop is shown without a copy on this phone.
 
 If Android's UI restarts or the panel goes black, also send what `logcat -b crash -d` prints and the newest
 file in `/data/tombstones`.

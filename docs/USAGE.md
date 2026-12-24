@@ -56,9 +56,9 @@ Settings are kept, and a running zygone changes at once.
   same way.
 - **One guest's desktop is shown at a time.** The first program that connects decides whose the screen is, by
   its PID namespace (the phone and its chroots share one). A program from anywhere else is refused, with a
-  line in the log, until the last program of the first is gone. Sound has no such rule.
-- **A visit** begins with the first picture of a program that connected, shown at once over Android's UI. It
-  ends when no window has been there for 2 seconds (10 during a takeover), or on
+  line in the log, until that visit ends. Sound has no such rule.
+- **A visit** begins when the first program connects. Its first picture is shown at once over Android's UI. It
+  ends when no window has been there for 2 seconds (10 for a desktop that connected during a takeover), or on
   `/data/local/zygone/bin/zygone stop`.
 - **Without a takeover**, Back to Android or Volume Down held for 5 seconds only hides the desktop. It stays
   connected until [`/data/local/zygone/bin/zygone show`](#show) or the [app](INSTALL.md#the-app). While it is
@@ -107,6 +107,7 @@ desktop that is shown` and returns 0, or a `refused:` line and returns 1:
 - `refused: a takeover runs already`.
 - `refused: another guest's desktop is shown, end it first`: `-n` names another container than the one shown.
 - `refused: there is no container 'NAME'`: write the name as Droidspaces shows it.
+- `refused: the screen's size could not be read`: Android's UI has to be up.
 - `refused: it is not safe now, see /data/local/zygone/log`: see
   [Troubleshooting](TROUBLESHOOTING.md#messages-from-zygone).
 
@@ -200,8 +201,10 @@ In `/data/local/zygone`:
 | `boot.log`, `boot.err` | What the module's boot script did at the last boot, and what its `daemon` command said to it. |
 | `lock` | Held while the daemon runs. It holds the process id. |
 | `request`, `answer` | What a `takeover` command asked the daemon, and its answer. |
-| `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the guest's `control` pipe. |
 | `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
+| `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the menu or the guest's `control` pipe. |
+| `cutout`, `button` | "Use the camera area", and where the menu's bar was put. |
+| `rotation` | Android's own auto-rotate setting, while Zygone holds it. |
 | `zygone.jar`, `libzygone.so` | The screen process, unpacked at each start of the daemon and removed at its end. |
 
 In `/data/local/zygone/guest`, seen in the container as `/run/zygone`:

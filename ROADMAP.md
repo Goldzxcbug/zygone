@@ -42,13 +42,13 @@ it on the panel**.
 - [x] What stock clients needed so far: a pointer, whole scales, `wp_presentation`, the size told a second
       time, and no more than three of their buffers out
 - [x] `wp_viewporter`. Xwayland asks for it before it accepts `-fullscreen`, and a nested KWin 6.5 before it
-      starts. Tested on this machine, not on a phone yet.
-- [x] `wp_single_pixel_buffer_manager_v1`, which a nested KWin 6.5 also asks for. Not on a phone yet.
+      starts. On phones with KWin 6.8.4.
+- [x] `wp_single_pixel_buffer_manager_v1`, which a nested KWin 6.5 also asks for. On phones with KWin 6.8.4.
 - [x] `zwp_pointer_constraints_v1`, the last one a nested KWin 6.5 asks for. Locks and confinements are made
-      and never turned on. Not on a phone yet.
-- [x] A clipboard, `wl_data_device_manager`, which foot needs to start. Copy and paste, no drag and drop. Tested on
-      this machine with test clients, not with foot or on a phone yet.
-- [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 with `--takeover`,
+      and never turned on. On phones with KWin 6.8.4.
+- [x] A clipboard, `wl_data_device_manager`, which foot needs to start. Copy and paste, no drag and drop. Foot starts
+      with it on the A01. A paste was tested on this machine, with test clients only.
+- [ ] Gate: from distribution packages only, XFCE and Plasma on the A16, XFCE on the A01 in a takeover,
       one desktop on the S10, and one from a plain chroot
 
 ## 3. Daily use
@@ -95,13 +95,12 @@ it on the panel**.
 ## 5. Version 1.0
 
 - [x] README, usage and troubleshooting pages
-- [x] Releases from CI: a `v*` tag builds, tests and publishes the release, v1.1.4 the latest
+- [x] Releases from CI: a `v*` tag builds, tests and publishes the release
 - [ ] Gate: someone follows the README on a phone with nothing prepared
 
 ## After 1.0
 
-Droidspaces ships the binary and shows a button. What KWin 6.5 and newer ask of a host before they start.
-The screen turning by itself, from the phone's sensors.
+Droidspaces ships the binary and shows a button. The screen turning by itself, from the phone's sensors.
 
 - **Back to the guest in one tap.** Without a takeover, Back to Android hides the guest and `zygone show` brings it
   back (done, 19 December). From Android itself a small app does it, with its icon and a Quick Settings tile (done,

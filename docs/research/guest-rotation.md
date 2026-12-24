@@ -56,7 +56,7 @@ Nobody watches the guest and turns it back. The X servers refuse up front; the W
 ## What Zygone does
 
 - A surface whose damage once reached past its edge without covering all of it is drawn whole from
-  then on (`apply()` in `src/server/surface.c`, test "damage that reaches outside the window").
+  then on (`damaged()` in `src/server/surface.c`, test "damage that reaches outside the window").
   Damage of "everything" sent as `INT32_MAX` does not count.
 - Turning is Zygone's: `zygone rotate` on the phone, `rotate 90` in `/run/zygone/control` in the guest.
 - Not done: reaching into the guest to turn KWin back. That would put a desktop's setting into Zygone.

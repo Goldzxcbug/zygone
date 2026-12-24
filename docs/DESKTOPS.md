@@ -54,7 +54,7 @@ Each folder holds a desktop's units and a README with what to install and how to
 | [Plasma Mobile](desktops/plasma-mobile/README.md) | `zygone-plasma-mobile.service` and `.path` |
 | [XFCE](desktops/xfce/README.md), through Xwayland | `zygone-x.service`, `zygone-xfce.service` and `.path` |
 
-Enable one only: two enabled desktops start together.
+Enable one only: they stop each other, and of two that are enabled systemd starts one.
 
 ## The units
 
@@ -75,6 +75,7 @@ As root in the container, here from Plasma to XFCE:
 ```
 systemctl disable --now zygone-plasma.path
 systemctl daemon-reload && systemctl enable --now zygone-xfce.path
+systemctl start zygone-xfce      # which stops Plasma
 ```
 
 ---

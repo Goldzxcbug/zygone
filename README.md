@@ -86,8 +86,9 @@ design, and [AGENTS.md](AGENTS.md) for the build, the tests and the rules.
 
 - [Wayland](https://gitlab.freedesktop.org/wayland/wayland), whose libwayland the server is built on, under
   the MIT license.
-- [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf
-  and presentation-time protocols, under the MIT license.
+- [wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols), the xdg-shell, linux-dmabuf,
+  presentation-time, viewporter, fractional-scale, single-pixel-buffer, pointer-constraints and pointer-gestures
+  protocols, under the MIT license.
 - [libffi](https://github.com/libffi/libffi), which libwayland needs, under the MIT license.
 - [libinput](https://gitlab.freedesktop.org/libinput/libinput), whose touchpad gestures are the ones of touchpad mode:
   their states, times and distances were ported from it, under the MIT license.

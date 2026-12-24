@@ -51,8 +51,8 @@ Sources, all **read** unless marked:
   GTK 3.24, `gdk/wayland/gdkwindow-wayland.c` 777 to 820.
 - Qt 6.8, `qwaylandwindow.cpp` 110 to 114 and 1474 to 1480. foot 1.25.0, `wayland.c` 1785, 1980 to 1987, 2340 to 2361.
 
-**KWin from 6.4 on is stuck today.** It ignores its own scale because it waits for the host's, and Zygone sends none.
-So "Zoom 100 and 200 % in KDE" cannot work there, and Zoom was the only way, a blurred one.
+**KWin from 6.4 on was stuck before this.** It ignores its own scale because it waits for the host's, and Zygone
+sent none. So "Zoom 100 and 200 % in KDE" cannot work there, and Zoom was the only way, a blurred one.
 
 ## What the others do
 
@@ -113,8 +113,9 @@ on, until the zoom changes or a desktop comes that did not ask for the scale. Th
 
 - A desktop that listens draws the glass's pixels, as at Zoom 100. At 200 that is four times today's.
 - The CPU copy grows the same. What `damage_buffer` names is turned through the viewport, so a blinking cursor
-  copies its own place and not the whole glass. KWin 6.4.0 says `damage` instead (`wayland_output.cpp` 291), and it
-  is not known in which units: then all of it is copied. 6.8.4 says `damage_buffer`.
+  copies its own place and not the whole glass. KWin 6.4.0 says `damage` instead (`wayland_output.cpp` 291), in
+  the logical units of all its displays together (`prePaintPass()` in `compositor.cpp`). Those are the surface's own
+  only for a display at 0,0, so then all of it is copied. 6.8.4 says `damage_buffer`.
 - `show()` in `layer.c` limited copies to four panels, which at 300 is less than half of the glass. It now
   counts the glass where that is larger.
 

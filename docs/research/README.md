@@ -33,6 +33,8 @@ Android 15 system on an Android 13 vendor) and Galaxy S10 (Exynos 9820, framebuf
 - [how-it-works.md](how-it-works.md): the Android display stack, and which part is the standard.
 - [a16-tests.md](a16-tests.md): what was run on the A16, what was seen, and how the black screen was solved.
 - [prior-art.md](prior-art.md): who does something close, and what to take from each.
+- [guest-rotation.md](guest-rotation.md): what a nested KWin does when it turns or scales its own display.
+- [menu.md](menu.md) and [osk.md](osk.md): the build specs of Zygone's menu and its keyboard.
 - [scaling.md](scaling.md): why Zoom is blurred, what each desktop listens to, and what makes it sharp.
 - [references.md](references.md): sources and the fact-check table.
 

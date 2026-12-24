@@ -7,8 +7,8 @@
 
 Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr. Board "B. Monitor menu: live" can be played on the
 phone: drag and tap the button, switch tabs, press the keys. Board "B. Monitor menu: every tab" shows each state.
-Canvas source: `gen.py` and `canvas/project/` next to this file. The canvas draws 1 CSS px = 1u, so its numbers are
-the ones below.
+Canvas source: `gen.py` and `canvas/project/`, which are not in this repository. The canvas draws 1 CSS px = 1u, so
+its numbers are the ones below.
 
 How it works: like a monitor's OSD. The floating button is the monitor's menu key. Tap it and a card opens next to
 it, with a row of four labelled tabs (Rotate, Zoom, Pointer, Android) and one large stage that adjusts the chosen
@@ -77,8 +77,8 @@ States:
 | held or dragging | button-held | button-held-edge | ink |
 | card open | button-open | button-open | #000000 |
 
-For idle, either redraw with every alpha scaled or set the layer's alpha (`ASurfaceTransaction_setAlpha`, API 29)
-and keep one buffer.
+For idle, either redraw with every alpha scaled or set the layer's alpha
+(`ASurfaceTransaction_setBufferAlpha`, API 29) and keep one buffer.
 
 Touch:
 
@@ -253,8 +253,8 @@ Everything else (circles, pills) the 4 x 4 sampling in `capsule()` already does.
 Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr, section "B2" below the old variants. Board
 "B2. Edge handle: live" can be played on the phone: tap the bar, swipe in from it, or hold it and drag. "B2. Five
 tabs" shows every tab, "B2. Edge handle: measurements" has the numbers at 4 px per u, and the portrait and
-landscape boards show each state. Canvas source: `gen.py` and `canvas/project/` next to this file (the B2 section of
-`gen.py`). 1 CSS px = 1u on the canvas, so its numbers are the ones below.
+landscape boards show each state. Canvas source: the B2 section of the same `gen.py`. 1 CSS px = 1u on the canvas,
+so its numbers are the ones below.
 
 This changes two things in the built menu (`src/server/menu.c`, `menu.h`, spec `docs/research/menu.md`) and keeps
 everything else: the card's size, colours, keys, the Rotate, Zoom and Android stages, act-on-lift, tap outside to
@@ -518,10 +518,9 @@ frames that exist. In `menu.c` and `menu.h`:
 
 > [!NOTE]
 > Written on 19 December 2026 by the same design agent, from Ravindu's own sketch, and built as written, except:
-> scrolling (section 6) waits for a fourth row, as the spec allows, so `draw_picture()` is not in `draw.c`; and
-> before the screen process has read the brightness, its value reads "-" with both keys off. Part 2's Android tab
-> is gone: its button is the list's Return. Its first two attempts, a second tab row and a taller More card, are in
-> the canvas's history.
+> before the screen process has read the brightness, its value reads "-" with both keys off. Scrolling (section 6)
+> came the day after, with the keyboard's row (`osk.md`). Part 2's Android tab is gone: its button is the list's
+> Return. Its first two attempts, a second tab row and a taller More card, are in the canvas's history.
 
 Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr. Section "B5" is at the top:
 
@@ -531,7 +530,7 @@ Design canvas: https://claude.ai/artifact/Hi9B9me7wB7itWHzCnQPdr. Section "B5" i
 - "Rows and hit zones" is drawn at 2x, with the touch areas dashed.
 - "Landscape" shows turn 90/270.
 
-Canvas source: the B5 section of `gen.py` next to this file. 1 CSS px = 1u.
+Canvas source: the B5 section of the same `gen.py`. 1 CSS px = 1u.
 
 This is the pick, from Ravindu's sketch. It replaces SPEC-3 and SPEC-4. Built on what is in the tree:
 `src/server/menu.c`, `menu.h`, `draw.c`. Everything not named here stays as built: the edge handle, the colours, the
