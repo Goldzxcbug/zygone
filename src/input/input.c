@@ -174,8 +174,13 @@ bool input_open(struct input *input, bool grab) {
       close(fd);
     }
   }
-  /* Never take the touchscreen when there would be no key to get it back with.
-   */
+  /* Never take anything when there would be no key to get it back with. A phone
+   * whose touchscreen is broken has its mouse still. */
+  if (grab && volume_down) {
+    input->watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    inotify_add_watch(input->watch, "/dev/input",
+                      IN_CREATE | IN_ATTRIB | IN_DELETE);
+  }
   if (input->touch < 0 || !volume_down ||
       (grab && ioctl(input->touch, EVIOCGRAB, 1) < 0)) {
     if (input->touch >= 0)
@@ -184,11 +189,6 @@ bool input_open(struct input *input, bool grab) {
     return false;
   }
   input->grabbed = grab;
-  if (grab) {
-    input->watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-    inotify_add_watch(input->watch, "/dev/input",
-                      IN_CREATE | IN_ATTRIB | IN_DELETE);
-  }
   return true;
 }
 
