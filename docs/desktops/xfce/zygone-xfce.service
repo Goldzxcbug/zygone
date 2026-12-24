@@ -8,8 +8,13 @@ ConditionPathExists=/run/zygone/wayland-0
 
 [Service]
 Environment=HOME=/root XDG_RUNTIME_DIR=/run/user/0 DISPLAY=:1
+ExecStartPre=/bin/touch /run/zygone-started
 ExecStartPre=-/usr/bin/pulseaudio --daemonize=yes --exit-idle-time=-1
 ExecStart=/usr/bin/startxfce4
+# A path unit is blind until its service has ended, and after a quick `zygone stop; zygone daemon` the new socket is
+# there before that. So a socket that is newer than this desktop starts it again. After a log out it is the older one.
+# The start has to replace the stop that BindsTo= asks for when Xwayland ends.
+ExecStopPost=-/bin/sh -c '[ /run/zygone/wayland-0 -nt /run/zygone-started ] && systemctl --no-block start zygone-xfce.service'
 TimeoutStopSec=3
 
 [Install]
