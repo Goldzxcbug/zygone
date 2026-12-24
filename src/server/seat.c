@@ -790,6 +790,8 @@ void seat_finish(struct server *server) {
   if (server->touch_device && server->touch_device->source)
     wl_event_source_remove(server->touch_device->source);
   free(server->touch_device);
+  if (server->keyboard.keymap >= 0)
+    close(server->keyboard.keymap);
 }
 
 /* wl_seat */

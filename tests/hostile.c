@@ -19,6 +19,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <viewporter-client-protocol.h>
@@ -1331,6 +1332,47 @@ static void vanishing(struct wl_display *display) {
   wl_display_disconnect(paster);
 }
 
+static int keymaps[2], keymap_count;
+static void keymap(void *data, struct wl_keyboard *keyboard, uint32_t format,
+                   int fd, uint32_t size) {
+  (void)data, (void)keyboard, (void)format, (void)size;
+  if (keymap_count < 2)
+    keymaps[keymap_count++] = fd;
+}
+static void repeat(void *data, struct wl_keyboard *keyboard, int32_t rate,
+                   int32_t delay) {
+  (void)data, (void)keyboard, (void)rate, (void)delay;
+}
+/* With no window it never gets the keyboard, and hears no more than these. */
+static const struct wl_keyboard_listener keymap_listener = {
+    .keymap = keymap, .repeat_info = repeat};
+
+/* All clients share the keymap's file, so none may write into it. A file for
+ * each filled the memory when a client asked for thousands and read none. */
+static void typed_over(struct wl_display *display) {
+  for (int i = 0; i < 2; i++)
+    wl_keyboard_add_listener(wl_seat_get_keyboard(seat), &keymap_listener,
+                             NULL);
+  struct stat a, b;
+  if (wl_display_roundtrip(display) < 0 || keymap_count != 2 ||
+      fstat(keymaps[0], &a) < 0 || fstat(keymaps[1], &b) < 0) {
+    fail("two wl_keyboards, and not two keymaps");
+    return;
+  }
+  char path[32];
+  snprintf(path, sizeof(path), "/proc/self/fd/%d", keymaps[0]);
+  const int again = open(path, O_RDWR | O_CLOEXEC);
+  if (a.st_ino != b.st_ino)
+    fail("a keymap in a file of its own for each wl_keyboard");
+  else if (pwrite(keymaps[0], "x", 1, 0) >= 0 ||
+           pwrite(again, "x", 1, 0) >= 0 || ftruncate(keymaps[0], 0) == 0 ||
+           mmap(NULL, 4096, PROT_WRITE, MAP_SHARED, keymaps[0], 0) !=
+               MAP_FAILED)
+    fail("a client can write into the keymap of all others");
+  if (mmap(NULL, 4096, PROT_READ, MAP_SHARED, keymaps[0], 0) == MAP_FAILED)
+    fail("a client of before wl_seat 7 cannot map its keymap");
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
       far,           narrow,         roles,
@@ -1353,6 +1395,7 @@ int main(int argc, char **argv) {
       pulled_layer,  two_scales,     shrink_gone,
       cached_back,   crowd,          many,
       see_through,   shredded,       reads_late,
+      typed_over,
   };
   if (argc != 2)
     return 2;

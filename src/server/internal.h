@@ -121,6 +121,7 @@ struct pad {
 struct keyboard {
   struct wl_list resources; /* wl_keyboard */
   uint32_t down[KEYS / 32], locked;
+  int keymap; /* a file nobody can write into, for all clients, or -1 */
   struct surface *focus;
   struct wl_listener focus_gone;
 };

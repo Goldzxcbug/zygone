@@ -6,6 +6,7 @@
  * Needs an option once that is not enough. */
 #include "internal.h"
 
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -150,6 +151,21 @@ void keyboard_release_all(struct server *server) {
 
 /* wl_keyboard */
 
+/* The keymap in a new file, sealed when it is for more than one client. That
+ * seal came with Linux 5.1. -1 if it cannot be. */
+static int keymap_file(bool seal) {
+  const size_t size = (size_t)(zygone_keymap_end - zygone_keymap);
+  const int fd = memfd_create("keymap", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  if (fd >= 0 && write(fd, zygone_keymap, size) == (ssize_t)size &&
+      (!seal || fcntl(fd, F_ADD_SEALS,
+                      F_SEAL_FUTURE_WRITE | F_SEAL_SHRINK | F_SEAL_GROW |
+                          F_SEAL_SEAL) == 0))
+    return fd;
+  if (fd >= 0)
+    close(fd);
+  return -1;
+}
+
 static void release(struct wl_client *client, struct wl_resource *resource) {
   (void)client;
   wl_resource_destroy(resource);
@@ -166,12 +182,11 @@ void keyboard_get(struct wl_client *client, struct wl_resource *seat,
   struct server *server = wl_resource_get_user_data(seat);
   struct wl_resource *k = wl_resource_create(client, &wl_keyboard_interface,
                                              wl_resource_get_version(seat), id);
-  /* One of its own for each: a client could write into it. */
-  const size_t size = (size_t)(zygone_keymap_end - zygone_keymap);
-  const int fd = k ? memfd_create("keymap", MFD_CLOEXEC) : -1;
-  if (fd < 0 || write(fd, zygone_keymap, size) != (ssize_t)size) {
-    if (fd >= 0)
-      close(fd);
+  /* One of its own for each only where a client could write into it: a client
+   * that asks and never reads filled the memory with them, 53 KB each. */
+  const int shared = server->keyboard.keymap;
+  const int fd = !k ? -1 : shared >= 0 ? shared : keymap_file(false);
+  if (fd < 0) {
     if (k)
       wl_resource_destroy(k);
     wl_resource_post_no_memory(seat);
@@ -180,8 +195,9 @@ void keyboard_get(struct wl_client *client, struct wl_resource *seat,
   wl_resource_set_implementation(k, &keyboard_impl, server, keyboard_gone);
   wl_list_insert(&server->keyboard.resources, wl_resource_get_link(k));
   wl_keyboard_send_keymap(k, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fd,
-                          (uint32_t)size);
-  close(fd);
+                          (uint32_t)(zygone_keymap_end - zygone_keymap));
+  if (fd != shared)
+    close(fd);
   if (wl_resource_get_version(k) >= WL_KEYBOARD_REPEAT_INFO_SINCE_VERSION)
     wl_keyboard_send_repeat_info(k, 25, 500);
   if (server->keyboard.focus &&
@@ -193,4 +209,5 @@ void keyboard_init(struct server *server) {
   wl_list_init(&server->keyboard.resources);
   server->keyboard.focus_gone.notify = focus_gone;
   server->keyboard.locked = NUM_LOCK;
+  server->keyboard.keymap = keymap_file(true);
 }
