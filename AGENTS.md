@@ -62,7 +62,7 @@ open app. The program goes where the module puts it, by a rename, so a running d
 
 ```
 adb push output/zygone /data/local/tmp/
-adb shell "su -c 'mkdir -p /data/local/zygone/bin && mv /data/local/tmp/zygone /data/local/zygone/bin/'"
+adb shell "su -c 'mkdir -p /data/local/zygone/bin && mv /data/local/tmp/zygone /data/local/zygone/bin/ && chown root:root /data/local/zygone/bin/zygone'"
 adb shell "su -c '/data/local/zygone/bin/zygone check'"
 adb shell "su -c '/data/local/zygone/bin/zygone stop; /data/local/zygone/bin/zygone daemon'"
 adb shell "su -c '/data/local/zygone/bin/zygone clawd 10'"

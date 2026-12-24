@@ -48,6 +48,7 @@ adb shell
 su
 mkdir -p /data/local/zygone/bin
 mv /data/local/tmp/zygone /data/local/zygone/bin/zygone
+chown root:root /data/local/zygone/bin/zygone   # the file is still adb's, and root runs it
 chmod 755 /data/local/zygone/bin/zygone
 /data/local/zygone/bin/zygone daemon
 ```
