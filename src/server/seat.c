@@ -580,12 +580,21 @@ static void device_move(struct device *device) {
   device->dx = device->dy = 0;
 }
 
+/* A device is gone, or missed something. Which keys were its own is not kept,
+ * so all are let go, and Zygone's keyboard has to know: it showed a Ctrl as
+ * locked that was up for the client. */
+static void let_go(struct server *server) {
+  osk_release(server);
+  osk_draw(server);
+  keyboard_release_all(server);
+  pointer_release_all(server);
+}
+
 static void device_event(struct device *device,
                          const struct input_event *event) {
   struct server *server = device->server;
   if (event->type == EV_SYN && event->code == SYN_DROPPED) {
-    keyboard_release_all(server);
-    pointer_release_all(server);
+    let_go(server);
   } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
     device_move(device);
     if (device->down || device->right)
@@ -618,8 +627,7 @@ static int device_ready(int fd, uint32_t mask, void *data) {
   if (size <= 0) {
     if (size < 0 && (errno == EAGAIN || errno == EINTR))
       return 0;
-    keyboard_release_all(device->server); /* unplugged */
-    pointer_release_all(device->server);
+    let_go(device->server); /* unplugged */
     device_free(device);
     return 0;
   }

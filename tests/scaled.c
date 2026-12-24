@@ -1664,6 +1664,22 @@ int main(int argc, char **argv) {
       finger_at(argv[3], 0, (int)((page_x + page_w / 2) * u), page_y, true);
       finger_at(argv[3], 0, -1, 0, true); /* ABC: letters again */
       settle(display);
+
+      /* Ctrl locked, and a keyboard that missed something, or is gone, lets go
+       * of all keys: Ctrl is off here too, so the next tap holds it again. */
+      osk_slot(&g, OSK_TEN, 2, &x, &w);
+      const int ctrl_x = (int)((x + w / 2) * u);
+      const struct input_event dropped = {.type = EV_SYN, .code = SYN_DROPPED};
+      keys_count = 0;
+      for (int i = 0; i < 5; i++) {
+        if (i == 2)
+          send_events(argv[4], &dropped, sizeof(dropped));
+        settle(display);
+        tap_at(argv[3], ctrl_x, arrow_y);
+        settle(display);
+      }
+      expect("Ctrl locked, let go of, and tapped: held again", keys_count,
+             keys_got[2], 4, KEY_LEFTCTRL * 2 + 1);
       keys_count = 0;
     }
 
