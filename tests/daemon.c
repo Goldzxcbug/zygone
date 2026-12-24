@@ -231,6 +231,13 @@ static bool stale_pid(void) {
          running_pid() == 0;
 }
 
+/* The command says that it failed: the daemon must not find it later. */
+static bool late_answer(void) {
+  signal(SIGUSR2, SIG_IGN); /* this test is the daemon that does not answer */
+  return write_file(REQUEST, "takeover\n", 9, 0600) &&
+         ask(getpid(), "taking over", 0) == 1 && access(REQUEST, F_OK) < 0;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -293,6 +300,7 @@ static const struct {
     {"a setting from the menu brings back no other", one_setting},
     {"nobody has the panel right after Volume Down", rests},
     {"a daemon that starts has no pid yet, not the last one's", stale_pid},
+    {"a takeover that nobody answered does not happen later", late_answer},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

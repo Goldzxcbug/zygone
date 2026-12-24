@@ -1190,6 +1190,7 @@ static int ask(pid_t pid, const char *yes, int seconds) {
     }
     usleep(100000);
   }
+  unlink(REQUEST); /* told that it failed, nobody expects a takeover later */
   fprintf(stderr, "the daemon did not answer in %d seconds, see " LOG "\n",
           seconds);
   return 1;
