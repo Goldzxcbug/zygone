@@ -90,6 +90,8 @@ static void set_focus(struct server *server, const struct placed *placed) {
       const uint32_t serial = wl_display_next_serial(server->display);
       FOR_EACH_POINTER(p, pointer)
       wl_pointer_send_leave(p, serial, pointer->focus->resource);
+      if (!surface || wl_resource_get_client(surface->resource) != before)
+        pointer_frame(server); /* its last: the next is another client's */
       wl_list_remove(&pointer->focus_gone.link);
     }
     if (!surface || wl_resource_get_client(surface->resource) != before)
@@ -150,16 +152,23 @@ void pointer_button(struct server *server, uint32_t button, bool down) {
                               : WL_POINTER_BUTTON_STATE_RELEASED);
 }
 
-void pointer_wheel(struct server *server, enum wl_pointer_axis axis,
-                   int steps) {
+void pointer_wheel(struct server *server, int down, int right) {
+  const int steps[] = {[WL_POINTER_AXIS_VERTICAL_SCROLL] = down,
+                       [WL_POINTER_AXIS_HORIZONTAL_SCROLL] = right};
   struct wl_resource *p;
   FOR_EACH_POINTER(p, &server->pointer) {
-    if (wl_resource_get_version(p) >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION) {
+    const bool knows =
+        wl_resource_get_version(p) >= WL_POINTER_AXIS_DISCRETE_SINCE_VERSION;
+    if (knows) /* one in a frame, says the protocol */
       wl_pointer_send_axis_source(p, WL_POINTER_AXIS_SOURCE_WHEEL);
-      wl_pointer_send_axis_discrete(p, axis, steps);
+    for (uint32_t axis = 0; axis < 2; axis++) {
+      if (!steps[axis])
+        continue;
+      if (knows)
+        wl_pointer_send_axis_discrete(p, axis, steps[axis]);
+      wl_pointer_send_axis(p, (uint32_t)now_ms(), axis,
+                           wl_fixed_from_int(steps[axis] * 15));
     }
-    wl_pointer_send_axis(p, (uint32_t)now_ms(), axis,
-                         wl_fixed_from_int(steps * 15));
   }
 }
 

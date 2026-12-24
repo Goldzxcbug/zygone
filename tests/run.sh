@@ -69,7 +69,7 @@ import struct, time
 with open("'"$T/device"'", "wb", buffering=0) as f:
     while True:
         for d in 3, -3:
-            f.write(struct.pack("llHHi", 0, 0, 2, 0, d) + struct.pack("llHHi", 0, 0, 0, 0, 0)); time.sleep(0.002)
+            f.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in ((2, 0, d), (2, 8, d), (2, 6, d), (0, 0, 0)))); time.sleep(0.002)
 ' 2>/dev/null & MOUSE=$!
 check "hostile clients" timeout 60 "$BIN/hostile" "$T/socket"
 check "Clawd still runs after them" timeout 10 "$BIN/clawd" "$T/socket" 1

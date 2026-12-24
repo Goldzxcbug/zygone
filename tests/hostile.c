@@ -1517,6 +1517,94 @@ static void covered(struct wl_display *display) {
   wl_display_disconnect(other);
 }
 
+static int entered, unframed, sources, most_sources;
+static void mouse_in(void *data, struct wl_pointer *pointer, uint32_t serial,
+                     struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y) {
+  (void)data, (void)pointer, (void)serial, (void)surface, (void)x, (void)y;
+  entered = 1;
+}
+static void mouse_out(void *data, struct wl_pointer *pointer, uint32_t serial,
+                      struct wl_surface *surface) {
+  (void)data, (void)pointer, (void)serial, (void)surface;
+  entered = 0;
+  unframed = 1;
+}
+static void mouse_moved(void *data, struct wl_pointer *pointer, uint32_t time,
+                        wl_fixed_t x, wl_fixed_t y) {
+  (void)data, (void)pointer, (void)time, (void)x, (void)y;
+}
+static void mouse_button(void *data, struct wl_pointer *pointer,
+                         uint32_t serial, uint32_t time, uint32_t button,
+                         uint32_t state) {
+  (void)data, (void)pointer, (void)serial, (void)time, (void)button,
+      (void)state;
+}
+static void mouse_axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                       uint32_t axis, wl_fixed_t value) {
+  (void)data, (void)pointer, (void)time, (void)axis, (void)value;
+}
+static void mouse_frame(void *data, struct wl_pointer *pointer) {
+  (void)data, (void)pointer;
+  most_sources = sources > most_sources ? sources : most_sources;
+  sources = unframed = 0;
+}
+static void mouse_source(void *data, struct wl_pointer *pointer,
+                         uint32_t source) {
+  (void)data, (void)pointer, (void)source;
+  sources++;
+}
+static void mouse_stop(void *data, struct wl_pointer *pointer, uint32_t time,
+                       uint32_t axis) {
+  (void)data, (void)pointer, (void)time, (void)axis;
+}
+static void mouse_steps(void *data, struct wl_pointer *pointer, uint32_t axis,
+                        int32_t steps) {
+  (void)data, (void)pointer, (void)axis, (void)steps;
+}
+static const struct wl_pointer_listener mouse_listener = {
+    .enter = mouse_in,
+    .leave = mouse_out,
+    .motion = mouse_moved,
+    .button = mouse_button,
+    .axis = mouse_axis,
+    .frame = mouse_frame,
+    .axis_source = mouse_source,
+    .axis_stop = mouse_stop,
+    .axis_discrete = mouse_steps};
+
+/* No attack: what a client hears when the mouse goes to another's window.
+ * Somebody has to move it, and turn and tilt its wheel at once. */
+static void left_behind(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("left", 0);
+  if (fd < 0 || ftruncate(fd, 1080 * 2340 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 1080, 2340), 0, 0);
+  wl_surface_commit(surface);
+  wl_pointer_add_listener(wl_seat_get_pointer(seat), &mouse_listener, NULL);
+  for (int i = 0; i < 50 && !entered; i++) {
+    usleep(10000);
+    wl_display_roundtrip(display);
+  }
+  struct wl_display *next = entered ? another() : NULL;
+  if (!next)
+    return; /* nobody moves it in this run */
+  window(next, &surface);
+  wl_surface_attach(surface, buffer(fd, 1080, 2340), 0, 0);
+  wl_surface_commit(surface);
+  for (int i = 0; i < 50 && entered; i++) {
+    wl_display_roundtrip(next);
+    usleep(10000);
+    wl_display_roundtrip(display);
+  }
+  if (entered || unframed)
+    fail("the mouse went to another client, and no frame ended its leave");
+  if (most_sources != 1)
+    fail("a wheel turned and tilted at once: one axis_source in a frame");
+  wl_display_disconnect(next);
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
       far,
@@ -1584,6 +1672,7 @@ int main(int argc, char **argv) {
       shown_again,
       unsynced_below,
       covered,
+      left_behind,
   };
   if (argc != 2)
     return 2;

@@ -545,9 +545,9 @@ struct device {
   struct server *server;
   struct wl_event_source *source;
   struct wl_list link;
-  int fd, dx, dy;
-  struct touch_device *touch; /* a touchpad's fingers, else NULL */
-  struct pen_device *pen;     /* a pen's state, else NULL */
+  int fd, dx, dy, down, right; /* moved and scrolled, in this packet */
+  struct touch_device *touch;  /* a touchpad's fingers, else NULL */
+  struct pen_device *pen;      /* a pen's state, else NULL */
 };
 
 static void device_free(struct device *device) {
@@ -580,15 +580,18 @@ static void device_event(struct device *device,
     pointer_release_all(server);
   } else if (event->type == EV_SYN && event->code == SYN_REPORT) {
     device_move(device);
+    if (device->down || device->right)
+      pointer_wheel(server, device->down, device->right);
+    device->down = device->right = 0;
     pointer_frame(server);
   } else if (event->type == EV_REL && event->code == REL_X) {
     device->dx += event->value;
   } else if (event->type == EV_REL && event->code == REL_Y) {
     device->dy += event->value;
   } else if (event->type == EV_REL && event->code == REL_WHEEL) {
-    pointer_wheel(server, WL_POINTER_AXIS_VERTICAL_SCROLL, -event->value);
+    device->down -= event->value;
   } else if (event->type == EV_REL && event->code == REL_HWHEEL) {
-    pointer_wheel(server, WL_POINTER_AXIS_HORIZONTAL_SCROLL, event->value);
+    device->right += event->value;
   } else if (event->type == EV_KEY && event->code >= BTN_MOUSE &&
              event->code < BTN_JOYSTICK) {
     device_move(device);
@@ -861,9 +864,9 @@ static void seat_bind(struct wl_client *client, void *data, uint32_t version,
   struct server *server = data;
   wl_resource_set_implementation(resource, &seat_impl, server, seat_gone);
   wl_list_insert(&server->seats, wl_resource_get_link(resource));
-  wl_seat_send_capabilities(resource, server->capabilities);
-  if (version >= WL_SEAT_NAME_SINCE_VERSION)
+  if (version >= WL_SEAT_NAME_SINCE_VERSION) /* first, says the protocol */
     wl_seat_send_name(resource, "seat0");
+  wl_seat_send_capabilities(resource, server->capabilities);
 }
 
 void seat_init(struct server *server) {

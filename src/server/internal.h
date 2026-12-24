@@ -490,7 +490,8 @@ void pointer_get(struct wl_client *client, struct wl_resource *seat,
                  uint32_t id);
 void pointer_motion(struct server *server, double dx, double dy);
 void pointer_button(struct server *server, uint32_t button, bool down);
-void pointer_wheel(struct server *server, enum wl_pointer_axis axis, int steps);
+/* Steps of a wheel in one packet, not both 0. */
+void pointer_wheel(struct server *server, int down, int right);
 /* By fingers. 0, 0 when they lift. */
 void pointer_scroll(struct server *server, double x, double y);
 void pointer_frame(struct server *server);
