@@ -1,0 +1,166 @@
+/* Copyright (C) 2026 ravindu644 <droidcasts@protonmail.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+/* The daemon without a phone: the real session.c in a folder of its own, with
+ * a screen process that each test plays itself. usage: daemon FOLDER */
+#include "guest_files.h"
+#include "zygone.h"
+
+#undef ZG_DIR
+#undef HOST_DIR
+#define ZG_DIR "."
+#define HOST_DIR "./guest"
+
+/* app_process is one of the things only a phone has: see exec_java() below. */
+#define exec_java exec_real_java
+#include "../src/core/proc.c"
+#undef exec_java
+#include "../src/session/session.c"
+
+#include <sys/mman.h>
+
+/* What only a phone has. */
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+const char *const PAYLOAD_JAR = "", *const PAYLOAD_LIB = "";
+bool payload_unpack(void) { return true; }
+bool check_ready(bool screen) { return true; }
+void cli_error(const char *format, ...) {}
+int clawd_run(const char *path, int seconds, const char *status) { return 0; }
+bool screen_read(struct screen_info *screen) {
+  *screen = (struct screen_info){1080, 2340, 90, 70, 150, 0, 0};
+  return true;
+}
+int android_turn(void) { return 0; }
+void rotation_hold(int turn) {}
+bool rotation_release(void) { return true; }
+void rotation_release_wait(int seconds) {}
+bool takeover_allowed(void) { return true; }
+int take_over(const char *container) { return 128; }
+void give_back(void) {}
+void takeover_tick(void) {}
+void floor_hold(const char *root) {}
+void floor_release(const char *root) {}
+bool container_known(const char *name) { return true; }
+pid_t container_pid(const char *name) { return -1; }
+bool container_start(const char *name) { return true; }
+void container_stop(const char *name) {}
+bool input_open(struct input *input, bool grab) { return false; }
+void input_wake_touch(const struct input *input) {}
+void input_close(struct input *input) {}
+bool input_take_keys(struct input *input) { return true; }
+bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
+                      struct touchpad *pad, struct pen *pen) {
+  return false;
+}
+struct pressed input_pressed(struct input *input, int index) {
+  return (struct pressed){0};
+}
+
+/* The screen process: 4 is its end of the pair, as in start_screen(). */
+static void (*play_screen)(void);
+static int *said; /* what it has to tell, in shared memory */
+void exec_java(int fds, const char *const argv[]) {
+  close_from(fds);
+  play_screen();
+  _exit(0);
+}
+
+static bool hears(struct control_message *message) {
+  return recv(4, message, sizeof(*message), 0) == (ssize_t)sizeof(*message);
+}
+
+static bool says(struct screen_message message) {
+  return send(4, &message, sizeof(message), MSG_NOSIGNAL) > 0;
+}
+
+static int connected(void) {
+  const struct sockaddr_un address = {.sun_family = AF_UNIX,
+                                      .sun_path = HOST_SOCKET};
+  const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (connect(fd, (const struct sockaddr *)&address, sizeof(address)) < 0)
+    perror("connect");
+  return fd;
+}
+
+/* A visit whose first client is this test, until the daemon ends it. */
+static enum end visited(void (*screen)(void)) {
+  struct daemon d = {.splash = -1, .init = -1, .signal_fd = -1};
+  play_screen = screen;
+  if (!make_files(&d.guest))
+    return END_FAILED;
+  const int client = connected(), first = let_in(&d);
+  const enum end end = first < 0 ? END_FAILED : visit(&d, first);
+  close(client);
+  return end;
+}
+
+/* It asks for settings, reads no answer, and does not end by itself. */
+static void deaf(void) {
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  while (says((struct screen_message){
+      .type = SCREEN_SETTING, .setting = CONTROL_ZOOM, .value = 125})) {
+  }
+  pause();
+}
+static bool deaf_screen(void) { return visited(deaf) == END_GUEST; }
+
+/* It takes two seconds to start, and then counts the clients it is handed. */
+#define CROWD 400
+static void late(void) {
+  struct control_message message;
+  sleep(2);
+  while (*said <= CROWD && hears(&message))
+    *said += message.type == CONTROL_CLIENT;
+}
+static bool crowd(void) {
+  struct daemon d = {.splash = -1, .init = -1, .signal_fd = -1};
+  play_screen = late;
+  if (!make_files(&d.guest))
+    return false;
+  const pid_t guest = fork();
+  if (guest == 0) {
+    for (int i = 0; i <= CROWD; i++)
+      connected();
+    pause();
+  }
+  visit(&d, let_in(&d));
+  kill(guest, SIGKILL);
+  printf("%d clients came through\n", *said);
+  return *said == CROWD + 1;
+}
+
+static const struct {
+  const char *name;
+  bool (*passes)(void);
+} tests[] = {
+    {"a screen process that reads nothing does not hold the daemon",
+     deaf_screen},
+    {"400 clients at its start wait for it, and none is lost", crowd},
+};
+
+int main(int argc, char **argv) {
+  int failed = 0;
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  if (argc != 2 || (mkdir(argv[1], 0755) < 0 && errno != EEXIST) ||
+      chdir(argv[1]) < 0)
+    return 2;
+  said = mmap(NULL, sizeof(*said), PROT_READ | PROT_WRITE,
+              MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+    int status = 0;
+    *said = 0;
+    const pid_t pid = fork();
+    if (pid == 0) {
+      setpgid(0, 0); /* so that what it started goes with it */
+      alarm(60);     /* one that waits for good fails */
+      _exit(!tests[i].passes());
+    }
+    waitpid(pid, &status, 0);
+    kill(-pid, SIGKILL);
+    if (status != 0) {
+      printf("FAILED: %s%s\n", tests[i].name,
+             WIFSIGNALED(status) ? ": it hung" : "");
+      failed = 1;
+    }
+  }
+  return failed;
+}

@@ -356,6 +356,8 @@ void server_destroy(struct server *server) {
     wl_event_source_remove(server->watched);
   if (server->settings)
     wl_event_source_remove(server->settings);
+  if (server->settings_timer)
+    wl_event_source_remove(server->settings_timer);
   menu_destroy(server);
   osk_forget(server);
   touchpad_destroy(&server->pad);

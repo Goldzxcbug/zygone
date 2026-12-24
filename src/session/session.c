@@ -17,9 +17,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -53,6 +55,11 @@
 /* The GPU's floor goes when the screen has said nothing for this long: two of
  * its messages missed. */
 #define FLOOR_MS (ACTIVE_MS * 5 / 2)
+
+/* With this much unread by the screen process, new clients wait outside: a
+ * guest that connects by the hundred must leave room for what else it is told.
+ */
+#define CROWD_BYTES 65536
 
 /* How long a container has from its start to its first window. */
 #define BOOT_SECONDS 90
@@ -149,6 +156,13 @@ static long long now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
+
+/* What the screen process has not read yet, in bytes as the kernel counts them:
+ * it takes some 200 KB, 270 messages, and then a send waits. */
+static int unread(int screen_fd) {
+  int bytes = 0;
+  return ioctl(screen_fd, TIOCOUTQ, &bytes) == 0 ? bytes : 0;
 }
 
 static void volume(int screen_fd, int louder) {
@@ -522,6 +536,10 @@ static enum end visit(struct daemon *d, int first) {
     close(first);
     return END_FAILED;
   }
+  /* A screen process that hangs reads nothing. We wait a second for room, not
+   * for good, or nobody would hear Volume Down: see send_fd(). */
+  const struct timeval second = {.tv_sec = 1};
+  setsockopt(pair[0], SOL_SOCKET, SO_SNDTIMEO, &second, sizeof(second));
   const pid_t pid = start_screen(&screen, &d->guest, pair[1],
                                  booted ? EMPTY_BOOTED_MS : EMPTY_MS);
   close(pair[1]);
@@ -543,15 +561,16 @@ static enum end visit(struct daemon *d, int first) {
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
+    const bool crowd = unread(pair[0]) > CROWD_BYTES;
     struct pollfd fds[4 + MAX_KEYS] = {
         {.fd = pair[0], .events = POLLIN},
         {.fd = signal_fd, .events = POLLIN},
         {.fd = input.watch, .events = POLLIN},
-        {.fd = d->guest.listen, .events = POLLIN}};
+        {.fd = crowd ? -1 : d->guest.listen, .events = POLLIN}};
     for (int i = 0; i < input.key_count; i++)
       fds[4 + i] = (struct pollfd){.fd = input.keys[i], .events = POLLIN};
     const long long now = now_ms();
-    long long wait = 2000;
+    long long wait = crowd ? 100 : 2000;
     if (held_since && held_since + HOLD_MS - now < wait)
       wait = held_since + HOLD_MS - now;
     if (floor_until && floor_until - now < wait)

@@ -301,8 +301,11 @@ $(OUT)/host/show: $(call our,host,src/clawd/show.c tests/show.c)
 $(OUT)/host/owner: $(call our,host,src/session/owner.c tests/owner.c)
 	$(CC_host) $(CFLAGS) $^ -o $@
 
+$(OUT)/host/daemon: $(call our,host,src/session/owner.c tests/daemon.c)
+	$(CC_host) $(CFLAGS) $^ -o $@
+
 .PHONY: host
-host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs show owner)
+host: $(addprefix $(OUT)/host/,fake-panel clawd hostile scaled clipboard floor glyphs show owner daemon)
 
 # For a phone, never released: a client whose picture is in a dma-heap's memory
 $(OUT)/phone/heap-client: $(call our,static64,tests/heap_client.c) $(call ext,static64,$(CLIENT_LIB))

@@ -170,6 +170,9 @@ struct server {
   char setting[16];                 /* its line so far, "touchpad off" fits */
   size_t setting_used;
   bool setting_bad; /* too long, or a byte no setting has: wait for the next */
+  struct wl_event_source *settings_timer; /* until those that came are asked */
+  uint32_t settings_due; /* which came, a bit for each enum control_type */
+  int setting_last[32];  /* and their last values */
   struct wl_listener client_created;
 
   struct wl_list seats;       /* wl_seat resources */

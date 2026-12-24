@@ -139,7 +139,13 @@ bool send_fd(int socket, const void *data, size_t size, int fd) {
     header->cmsg_len = CMSG_LEN(sizeof(int));
     memcpy(CMSG_DATA(header), &fd, sizeof(fd));
   }
-  return sendmsg(socket, &message, MSG_NOSIGNAL) == (ssize_t)size;
+  if (sendmsg(socket, &message, MSG_NOSIGNAL) == (ssize_t)size)
+    return true;
+  /* The other end is gone, or has read nothing for so long that there is no
+   * room. A message lost there, "hide" or a key, would leave the two in
+   * different states, so both ends see the socket closed. */
+  shutdown(socket, SHUT_RDWR);
+  return false;
 }
 
 int receive_fd(int socket) {

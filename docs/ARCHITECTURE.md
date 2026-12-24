@@ -63,6 +63,8 @@ speaks to it in whatever version it has. Zygone stands where an app would, so it
 | Clawd's start screen | root | the daemon's own child at a takeover's start, for up to 90 seconds. A client of the socket like any other |
 
 `zygone` and the screen process share a socket pair (`src/include/control.h`). When one ends, the other does.
+Neither ever waits for the other for good, or nobody would hear Volume Down: the screen process never waits for
+room, and `zygone` waits a second, after which it takes the screen process for hung and ends the visit.
 
 None of them may go with the app that started `zygone`, a terminal on the phone or Droidspaces' app. So
 `zygone daemon` first calls `leave_app_groups()` (`src/core/proc.c`), before it forks anything. `takeover`
@@ -200,7 +202,8 @@ connect, so a desktop that restarts itself does not take the panel right back.
 Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate` and `scale` write their number into a
 file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
 `/run/zygone/control`, which is `/data/local/zygone/guest/control` on the phone, is read by the server
-(`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`. `zygone` checks the range again and writes the same file. Either way it then sends
+(`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`, only the last of each
+kind in 50 ms, so that a flood cannot keep `zygone` writing. `zygone` checks the range again and writes the same file. Either way it then sends
 the kept settings to the screen process, which applies them at once.
 
 ## The server

@@ -14,6 +14,11 @@
  * round the loop, between its own and everybody else's requests. */
 #define CHUNK 1024
 
+/* A setting is asked for this much later, only the last of each kind that came
+ * meanwhile. Each makes zygone write a file and answer, and a flood would have
+ * it do that thousands of times a second. */
+#define GATHER_MS 50
+
 /* Digits only, at most four: no sign, no space, nothing to overflow. */
 static bool number(const char *text, int least, int most, int *value) {
   int n = 0;
@@ -47,8 +52,23 @@ static void apply(struct server *server, const char *line) {
     kind = CONTROL_CUTOUT;
     value = !strcmp(line, "cutout on");
   }
-  if (kind >= 0 && server->events.setting)
-    server->events.setting(server->events.data, kind, value);
+  if (kind < 0)
+    return;
+  if (!server->settings_due)
+    wl_event_source_timer_update(server->settings_timer, GATHER_MS);
+  server->settings_due |= 1u << kind;
+  server->setting_last[kind] = value;
+}
+
+static int gathered(void *data) {
+  struct server *server = data;
+  const uint32_t due = server->settings_due;
+  server->settings_due = 0;
+  for (int kind = 0; due >> kind; kind++)
+    if (due >> kind & 1 && server->events.setting)
+      server->events.setting(server->events.data, kind,
+                             server->setting_last[kind]);
+  return 0;
 }
 
 static int readable(int fd, uint32_t mask, void *data) {
@@ -83,6 +103,9 @@ static int readable(int fd, uint32_t mask, void *data) {
 }
 
 void server_settings(struct server *server, int fd) {
-  server->settings = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
-                                          readable, server);
+  server->settings_timer =
+      wl_event_loop_add_timer(server->loop, gathered, server);
+  if (server->settings_timer)
+    server->settings = wl_event_loop_add_fd(server->loop, fd, WL_EVENT_READABLE,
+                                            readable, server);
 }

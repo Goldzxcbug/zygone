@@ -30,6 +30,7 @@ frames() { # LEAST MOST: how many the panel got in all
 
 check "the GPU's clock is held up and given back as it was" "$BIN/floor"
 check "one guest owns the screen: its namespace, not another's, and Zygone's own anywhere" "$BIN/owner"
+check "the daemon, in a folder of its own, with screen processes and guests that misbehave" "$BIN/daemon" "$T/daemon"
 check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
 check "Clawd's show, whole, on panels of every shape" "$BIN/show"
 check "Android's crash recovery: a mitigation in the last hour stops a takeover, read as Android writes it" \
@@ -206,6 +207,12 @@ CONTROL=$T/control server
 (sleep 0.5; echo "rotate 90" >"$T/control") &
 check "'rotate 90' in the control pipe turns the panel under a window" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H turning
 check "the server ends after it" ended
+CONTROL=$T/control server
+check "a flood in the control pipe: few of its 20001 settings are asked for, the last among them" sh -c '
+    yes "brightness 50" | head -n 20000 >"$1"; echo "brightness 70" >"$1"; sleep 1
+    [ $(grep -c "^brightness" "$2") -lt 100 ] && [ "$(grep "^brightness" "$2" | tail -n 1)" = "brightness 70" ]' _ "$T/control" "$T/log"
+check "Clawd still runs after it" timeout 10 "$BIN/clawd" "$T/socket" 1
+check "the server ends after him" ended
 
 if [ -w /dev/udmabuf ]; then
     server

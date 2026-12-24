@@ -13,10 +13,12 @@
 #include <android/native_window_jni.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdarg.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -69,17 +71,30 @@ static void post(struct panel *panel) {
   ANativeWindow_unlockAndPost(((struct screen *)panel)->window);
 }
 
+/* Never waits: zygone may be waiting for us to read, and with both waiting
+ * nobody would hear Volume Down or `zygone stop` again. The kernel holds some
+ * 200 KB, 270 messages. While zygone is busy ACTIVE gets a little of that, and
+ * a guest that floods us with settings a third, so that the picture and "Back
+ * to Android", which come once, always find room. */
+static bool tell(const struct screen *screen, struct screen_message message) {
+  const int most = message.type == SCREEN_ACTIVE    ? 16384
+                   : message.type == SCREEN_SETTING ? 65536
+                                                    : INT_MAX;
+  int waiting = 0;
+  if (ioctl(screen->control_fd, TIOCOUTQ, &waiting) == 0 && waiting > most)
+    return false;
+  return send(screen->control_fd, &message, sizeof(message),
+              MSG_NOSIGNAL | MSG_DONTWAIT) == (ssize_t)sizeof(message);
+}
+
 static void picture(void *data) {
   const struct screen *screen = data;
-  const struct screen_message message = {.type = SCREEN_PICTURE};
-  if (send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL) < 0)
+  if (!tell(screen, (struct screen_message){.type = SCREEN_PICTURE}))
     server_stop(screen->server);
 }
 
 static void gpu_user(void *data, int pid) {
-  const struct screen *screen = data;
-  const struct screen_message message = {.type = SCREEN_GPU, .pid = pid};
-  send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
+  tell(data, (struct screen_message){.type = SCREEN_GPU, .pid = pid});
 }
 
 /* Sets the panel's brightness in percent, or with 0 only reads it, and tells
@@ -96,27 +111,19 @@ static void brightness(struct screen *screen, int percent) {
   server_brightness(screen->server, now);
 }
 
-/* zygone keeps it, as its commands would, and sends it back like those. A guest
- * that floods the pipe loses settings here: waiting would stop us reading
- * zygone's answers while zygone waits for us to read them, and zygone stuck
- * there would not hear Volume Down. */
+/* zygone keeps it, as its commands would, and sends it back like those. */
 static void setting(void *data, int kind, int value) {
   struct screen *screen = data;
   if (kind == CONTROL_BRIGHTNESS) { /* Android keeps it, or nobody needs to */
     brightness(screen, value);
     return;
   }
-  const struct screen_message message = {
-      .type = SCREEN_SETTING, .setting = kind, .value = value};
-  send(screen->control_fd, &message, sizeof(message),
-       MSG_NOSIGNAL | MSG_DONTWAIT);
+  tell(screen, (struct screen_message){
+                   .type = SCREEN_SETTING, .setting = kind, .value = value});
 }
 
 static void leave(void *data) {
-  const struct screen *screen = data;
-  const struct screen_message message = {.type = SCREEN_LEAVE};
-  send(screen->control_fd, &message, sizeof(message),
-       MSG_NOSIGNAL | MSG_DONTWAIT);
+  tell(data, (struct screen_message){.type = SCREEN_LEAVE});
 }
 
 static long long now_ms(void) {
@@ -132,8 +139,7 @@ static void active(void *data, bool touch) {
   const long long now = now_ms();
   if (now - screen->active_at >= ACTIVE_MS) {
     screen->active_at = now;
-    const struct screen_message message = {.type = SCREEN_ACTIVE};
-    send(screen->control_fd, &message, sizeof(message), MSG_NOSIGNAL);
+    tell(screen, (struct screen_message){.type = SCREEN_ACTIVE});
   }
   if (touch && now - screen->touched_at >= ACTIVE_MS) {
     screen->touched_at = now;
@@ -158,8 +164,8 @@ static void call(struct screen *screen, jmethodID method, jint value) {
   }
 }
 
-static void control(int control_fd, void *data) {
-  struct screen *screen = data;
+/* One message of zygone's, false when none waits. */
+static bool obey(int control_fd, struct screen *screen) {
   struct control_message message;
   struct iovec iov = {&message, sizeof(message)};
   union {
@@ -170,10 +176,13 @@ static void control(int control_fd, void *data) {
                           .msg_iovlen = 1,
                           .msg_control = &ancillary,
                           .msg_controllen = sizeof(ancillary)};
-  if (recvmsg(control_fd, &header, MSG_CMSG_CLOEXEC) !=
-      (ssize_t)sizeof(message)) {
+  const ssize_t size =
+      recvmsg(control_fd, &header, MSG_CMSG_CLOEXEC | MSG_DONTWAIT);
+  if (size < 0 && (errno == EAGAIN || errno == EINTR))
+    return false;
+  if (size != (ssize_t)sizeof(message)) {
     server_stop(screen->server); /* zygone is gone */
-    return;
+    return false;
   }
   int fd = -1;
   const struct cmsghdr *extra = CMSG_FIRSTHDR(&header);
@@ -257,6 +266,14 @@ static void control(int control_fd, void *data) {
     call(screen, screen->power, message.backlight);
     server_show(screen->server);
     break;
+  }
+  return true;
+}
+
+/* All that waits. One each time round the loop, "hide" would come seconds late
+ * behind the answers to a guest that turns the picture again and again. */
+static void control(int control_fd, void *data) {
+  for (int i = 0; i < 300 && obey(control_fd, data); i++) {
   }
 }
 
