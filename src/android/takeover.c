@@ -23,7 +23,7 @@
 #define USB_LOCK "/sys/class/usb_notify/usb_control/usb_sl"
 
 static struct {
-  bool zygote, secondary; /* which ones ran. Phones have one or two. */
+  bool secondary; /* a second zygote ran: phones have one or two */
   char boot_animation[16];
   char dogs[MAX_DOGS][64]; /* watchdogs that system_server fed */
   int dog_count, watcher_pipe;
@@ -126,6 +126,14 @@ static void forget_crashes(void) {
           strcmp(value, "1") ? "" : ", and Android may roll back its updates");
 }
 
+/* Again if it fails, as without memory for another process: nobody comes after
+ * us. init does nothing about one that runs already. */
+static void start(const char *service) {
+  for (int i = 0; RUN(NULL, 0, "setprop", "ctl.start", service) != 0 && i < 10;
+       i++)
+    sleep(1);
+}
+
 static void start_ui(void) {
   forget_crashes();
   /* This start is ours and not a crash. Crashes after it still count. */
@@ -142,10 +150,9 @@ static void start_ui(void) {
    * for system_server first. init restarts it too when the UI dies by itself.
    */
   RUN(NULL, 0, "setprop", "ctl.restart", "cameraserver");
-  if (state.zygote)
-    RUN(NULL, 0, "setprop", "ctl.start", "zygote");
+  start("zygote"); /* every phone has it, whatever getprop said */
   if (state.secondary)
-    RUN(NULL, 0, "setprop", "ctl.start", "zygote_secondary");
+    start("zygote_secondary");
 }
 
 /* Calls use() for every network interface. */
@@ -326,7 +333,6 @@ int take_over(const char *container) {
   if (RUN(state.boot_animation, sizeof(state.boot_animation), "getprop",
           "debug.sf.boot_animation") != 0)
     state.boot_animation[0] = '\0';
-  state.zygote = exists("zygote");
   state.secondary = exists("zygote_secondary");
   state.container = container;
   each_link(remember_link);
