@@ -128,6 +128,30 @@ static bool crowd(void) {
   return *said == CROWD + 1;
 }
 
+/* The file of a device is found among a client's others. A FUSE that never
+ * answers needs a machine that lets a test mount one, so it is not tried. */
+static bool borrows(void) {
+  int ready[2];
+  char byte;
+  if (pipe(ready) < 0)
+    return false;
+  const pid_t client = fork();
+  if (client == 0) {
+    open("/dev/zero", O_RDONLY | O_CLOEXEC);
+    if (write(ready[1], "", 1) == 1)
+      pause();
+  }
+  struct stat st = {0};
+  const bool up = read(ready[0], &byte, 1) == 1;
+  const int zero = borrow_device(client, "/dev/zero"), error = errno,
+            full = borrow_device(client, "/dev/full");
+  kill(client, SIGKILL);
+  if (zero < 0 && (error == EPERM || error == ENOSYS))
+    return true; /* a container that forbids it, or a kernel before 5.6 */
+  return up && full < 0 && fstat(zero, &st) == 0 && S_ISCHR(st.st_mode) &&
+         st.st_rdev == makedev(1, 5);
+}
+
 static const struct {
   const char *name;
   bool (*passes)(void);
@@ -135,6 +159,7 @@ static const struct {
     {"a screen process that reads nothing does not hold the daemon",
      deaf_screen},
     {"400 clients at its start wait for it, and none is lost", crowd},
+    {"a client's file of a device is found, and no other is taken", borrows},
 };
 
 int main(int argc, char **argv) {
