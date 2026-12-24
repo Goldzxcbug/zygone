@@ -45,7 +45,8 @@ cat "$ERR"
 log "exit status $status"
 
 if [ "$status" -ne 0 ]; then
-  read -r why <"$ERR"
+  # Not a warning: those come first, and the reason after them.
+  why=$(grep -m 1 -v '^warning' "$ERR")
   # zygone colours its "[-]" for a terminal: neither belongs in a description.
   esc=$(printf '\033')
   why=$(printf '%s' "$why" | sed "s/$esc\[[0-9;]*m//g; s/^\[-\] //")

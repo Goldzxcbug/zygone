@@ -37,6 +37,7 @@ check "the menu's degree sign at every size, never a '?'" "$BIN/glyphs"
 check "Clawd's show, whole, on panels of every shape" "$BIN/show"
 check "Android's crash recovery: a mitigation in the last hour stops a takeover, read as Android writes it" \
     sh -c 'javac -source 8 -target 8 -Xlint:-options -d "$1" java/zygone/Watchdog.java tests/WatchdogTest.java && java -cp "$1" WatchdogTest "$1"' - "$T"
+check "the module's description: why the daemon did not start, not a warning before it" tests/test_module.sh "$T"
 
 server
 check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
