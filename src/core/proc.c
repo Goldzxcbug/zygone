@@ -45,6 +45,11 @@ int run(char *out, size_t size, const char *const argv[]) {
     dup2(null, STDERR_FILENO);
     dup2(out ? pipe_fds[1] : null, STDOUT_FILENO);
     close_from(3);
+    /* What we ignore stays ignored across exec, and the watcher ignores
+     * SIGTERM: `timeout` would then end nothing with it. */
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGHUP, SIG_DFL);
+    signal(SIGPIPE, SIG_DFL);
     sigset_t none;
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);

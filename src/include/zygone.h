@@ -58,7 +58,8 @@ struct guest_fds {
 
 /* target/container.c: the Droidspaces containers a takeover boots. */
 bool container_known(const char *name); /* it is installed; says if it is not */
-/* Its init as the phone sees it, or -1 if it does not run. */
+/* Its init as the phone sees it, -1 if it does not run, or 0 if Droidspaces
+ * does not answer. */
 pid_t container_pid(const char *name);
 /* Starts it with Zygone's folder bound in, or restarts it. With a limit:
  * Android is gone by then, and must not wait for ever. */

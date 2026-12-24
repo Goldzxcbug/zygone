@@ -13,12 +13,17 @@
 #define DROIDSPACES "/data/local/Droidspaces/bin/droidspaces"
 #define CONTAINERS "/data/local/Droidspaces/Containers"
 
+/* Every call has a limit, and SIGKILL (-k) for one that ignores it: Android's
+ * way back goes through here, and Droidspaces' own daemon may be what hangs. */
 pid_t container_pid(const char *name) {
   char out[64];
-  return RUN(out, sizeof(out), DROIDSPACES, "-n", name, "pid") == 0 &&
-                 atoi(out) > 0
-             ? atoi(out)
-             : -1;
+  const int status = RUN(out, sizeof(out), "timeout", "-k", "2", "10",
+                         DROIDSPACES, "-n", name, "pid");
+  if (status == 124 || status == 137) { /* timeout's own */
+    fprintf(stderr, "Droidspaces does not say whether '%s' runs\n", name);
+    return 0;
+  }
+  return status == 0 && atoi(out) > 0 ? atoi(out) : -1;
 }
 
 bool container_known(const char *name) {
@@ -52,7 +57,7 @@ bool container_known(const char *name) {
 /* Droidspaces keeps the bind in the container's settings, and skips one it
  * has already, so a later start without Zygone has it too. */
 bool container_start(const char *name) {
-  if (RUN(NULL, 0, "timeout", "40", DROIDSPACES, "-n", name, "-B",
+  if (RUN(NULL, 0, "timeout", "-k", "5", "40", DROIDSPACES, "-n", name, "-B",
           HOST_DIR ":" GUEST_DIR, "start") == 0)
     return true;
   fprintf(stderr, "the container '%s' did not start\n", name);
@@ -60,8 +65,9 @@ bool container_start(const char *name) {
 }
 
 void container_stop(const char *name) {
-  if (container_pid(name) <= 0)
+  if (container_pid(name) < 0)
     return; /* it ended by itself */
-  if (RUN(NULL, 0, "timeout", "40", DROIDSPACES, "-n", name, "stop") != 0)
+  if (RUN(NULL, 0, "timeout", "-k", "5", "40", DROIDSPACES, "-n", name,
+          "stop") != 0)
     fprintf(stderr, "the container '%s' did not stop\n", name);
 }
