@@ -790,6 +790,65 @@ static void shredded(struct wl_display *display) {
     fail("a region of many rectangles filled the server's memory");
 }
 
+static void given_back(void *data, struct wl_buffer *which) {
+  (void)which;
+  ++*(int *)data;
+}
+static const struct wl_buffer_listener back_listener = {given_back};
+
+/* A buffer that is attached again before its release comes: it is given back
+ * once, when the last of its attaches is over, and not while it is shown. */
+static void attached_again(struct wl_display *display) {
+  struct wl_surface *parent, *child = wl_compositor_create_surface(compositor);
+  window(display, &parent);
+  wl_subcompositor_get_subsurface(subcompositor, child, parent);
+  const int fd = memfd_create("again", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct wl_buffer *a = buffer(fd, 64, 64), *b = buffer(fd, 64, 64);
+  int back = 0;
+  wl_buffer_add_listener(a, &back_listener, &back);
+  wl_surface_attach(parent, buffer(fd, 64, 64), 0, 0);
+  struct wl_buffer *order[] = {a, a, b};
+  for (int i = 0; i < 3; i++) {
+    wl_surface_attach(child, order[i], 0, 0);
+    wl_surface_commit(child);
+    if (i == 0)
+      wl_surface_commit(parent);
+  }
+  wl_display_roundtrip(display);
+  if (back)
+    fail("a buffer was given back while its surface shows it");
+  wl_surface_commit(parent);
+  wl_display_roundtrip(display);
+  if (back != 1)
+    fail("a buffer attached twice was not given back once");
+}
+
+/* The same on a panel that has the memory itself, and the second attach is
+ * replaced before it is shown. */
+static void shown_again(struct wl_display *display) {
+  struct wl_surface *surface;
+  struct wl_buffer *gpu[] = {real_buffer(), real_buffer(), real_buffer()};
+  if (!gpu[0] || !gpu[1] || !gpu[2])
+    return;
+  window(display, &surface);
+  int back = 0;
+  wl_buffer_add_listener(gpu[0], &back_listener, &back);
+  struct wl_buffer *shown[] = {gpu[0], gpu[0], gpu[1], gpu[2]};
+  for (int i = 0; i < 4; i++) {
+    wl_surface_attach(surface, shown[i], 0, 0);
+    wl_surface_damage(surface, 0, 0, 32, 32);
+    wl_surface_commit(surface);
+    for (int j = 0; j < 10 && i != 1; j++) {
+      wl_display_roundtrip(display);
+      usleep(10000);
+    }
+  }
+  if (back != 1)
+    fail("a GPU's buffer attached twice was not given back once");
+}
+
 static void two_views(struct wl_display *display) {
   struct wl_surface *surface;
   viewed(display, &surface);
@@ -1395,7 +1454,7 @@ int main(int argc, char **argv) {
       pulled_layer,  two_scales,     shrink_gone,
       cached_back,   crowd,          many,
       see_through,   shredded,       reads_late,
-      typed_over,
+      typed_over,    attached_again, shown_again,
   };
   if (argc != 2)
     return 2;

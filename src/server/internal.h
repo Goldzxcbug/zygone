@@ -268,6 +268,7 @@ struct buffer {
   int holds;       /* by the panel. It goes when they end. */
   uint64_t serial; /* none other has it */
   bool gone, release;
+  bool owed; /* another attach of the same wl_buffer ended before this one */
   bool opaque;
   struct wl_resource *resource; /* NULL once the client destroyed it */
   struct wl_listener destroyed;

@@ -160,13 +160,20 @@ static void buffer_free(struct buffer *buffer, bool release) {
     buffer->release = release;
     return;
   }
-  /* A client may attach a buffer again before the panel has let go of it the
-   * first time. Then it is still in use: one hold is the wl_buffer's own, one
-   * is ours, and any more is another attach. */
-  if (release && buffer->resource &&
-      (!buffer->dmabuf || buffer->dmabuf->refs <= 2))
-    wl_buffer_send_release(buffer->resource);
   wl_list_remove(&buffer->destroyed.link);
+  release |= buffer->owed;
+  if (release && buffer->resource) {
+    /* A client may attach a buffer again before we have let go of it the first
+     * time, here or on another surface. The last of them gives it back. */
+    struct wl_listener *other =
+        wl_resource_get_destroy_listener(buffer->resource, buffer_destroyed);
+    if (other) {
+      struct buffer *last = wl_container_of(other, last, destroyed);
+      last->owed = true;
+    } else {
+      wl_buffer_send_release(buffer->resource);
+    }
+  }
   if (buffer->shm)
     wl_shm_buffer_unref(buffer->shm);
   dmabuf_unref(buffer->dmabuf);
@@ -207,9 +214,7 @@ static void state_merge(struct surface_state *to, struct surface_state *from) {
   wl_list_insert_list(to->feedbacks.prev, &from->feedbacks);
   wl_list_init(&from->feedbacks);
   if (from->attached) {
-    const bool same = to->buffer && from->buffer &&
-                      to->buffer->resource == from->buffer->resource;
-    buffer_free(to->buffer, !same);
+    buffer_free(to->buffer, true);
     to->buffer = from->buffer;
     to->attached = true;
     from->buffer = NULL;
