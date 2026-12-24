@@ -108,6 +108,10 @@ help:
 
 # Generated sources
 
+# Only pattern rules ask for them, so make would take the headers for its own leftovers, delete them at
+# the end, and build everything again the next time.
+.SECONDARY: $(GENERATED)
+
 $(GEN)/config.h: src/include/wayland_config.h | $(GEN)/up
 	cp $< $@
 $(GEN)/wayland-version.h: $(WAYLAND)/src/wayland-version.h.in $(WAYLAND)/meson.build | $(GEN)/up
