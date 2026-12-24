@@ -498,6 +498,29 @@ static void narrow(struct wl_display *display) {
   refused(display, "a stride of one byte for each pixel");
 }
 
+/* Rows that begin between two pixels. */
+static void uneven(struct wl_display *display, int offset, int stride,
+                   const char *what) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("uneven", 0);
+  if (fd < 0 || ftruncate(fd, 32768) < 0)
+    return;
+  wl_surface_attach(
+      surface,
+      wl_shm_pool_create_buffer(wl_shm_create_pool(shm, fd, 32768), offset, 64,
+                                64, stride, WL_SHM_FORMAT_XRGB8888),
+      0, 0);
+  wl_surface_commit(surface);
+  refused(display, what);
+}
+static void uneven_offset(struct wl_display *display) {
+  uneven(display, 1, 256, "rows that begin a byte late");
+}
+static void uneven_stride(struct wl_display *display) {
+  uneven(display, 0, 258, "a stride of half pixels");
+}
+
 /* A popup role, taken away and given again with another parent. The first
  * parent must not remember it. */
 static void roles(struct wl_display *display) {
@@ -1673,6 +1696,8 @@ int main(int argc, char **argv) {
       unsynced_below,
       covered,
       left_behind,
+      uneven_offset,
+      uneven_stride,
   };
   if (argc != 2)
     return 2;

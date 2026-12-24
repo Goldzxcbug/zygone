@@ -109,10 +109,15 @@ static struct buffer *buffer_create(struct server *server,
   uint32_t pixel = 0;
   const bool single = !shm && !dmabuf && single_pixel_get(resource, &pixel);
   /* libwayland only wants a stride of one byte for each pixel, and render()
-   * would read four times as far as the client's memory goes. */
-  if (shm && wl_shm_buffer_get_stride(shm) / 4 < wl_shm_buffer_get_width(shm)) {
+   * would read four times as far as the client's memory goes. It also lets rows
+   * begin anywhere, and render() reads a whole pixel at a time. */
+  if (shm &&
+      (wl_shm_buffer_get_stride(shm) / 4 < wl_shm_buffer_get_width(shm) ||
+       wl_shm_buffer_get_stride(shm) % 4 ||
+       (uintptr_t)wl_shm_buffer_get_data(shm) % 4)) {
     wl_resource_post_error(resource, WL_SHM_ERROR_INVALID_STRIDE,
-                           "stride %d for %d pixels of 4 bytes",
+                           "stride %d for %d pixels of 4 bytes, or an "
+                           "offset between two",
                            wl_shm_buffer_get_stride(shm),
                            wl_shm_buffer_get_width(shm));
     return NULL;
