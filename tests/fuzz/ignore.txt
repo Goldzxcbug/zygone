@@ -1,0 +1,18 @@
+# Known, and harmless where it runs: ARM's conversions stop at the largest number
+# and its sums wrap. A surface can lie further from a finger than wl_fixed_t
+# counts, and a device made with uinput can say that it moved by INT_MIN.
+# A selection with no mime type is NULL + 0, which the next C allows.
+[pointer-overflow]
+fun:offer_to
+fun:offer_receive
+[float-cast-overflow]
+fun:wl_fixed_from_double
+[signed-integer-overflow]
+fun:wl_fixed_from_int
+fun:pointer_wheel
+fun:device_event
+# wl_shm lets a buffer begin at any byte. An ARM core reads it all the same, as
+# long as the compiler does not use LDM, LDRD or an NEON load that says :64.
+[alignment]
+fun:copy_row
+fun:draw_surface

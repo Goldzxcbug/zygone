@@ -348,6 +348,37 @@ check: host
 check-asan:
 	$(MAKE) check OUT=$(OUT)/asan CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
+# Fuzzers, with clang's libFuzzer: tests/fuzz/README.md. FUZZ_FLAGS="-fprofile-instr-generate
+# -fcoverage-mapping" with another OUT gives what llvm-cov reads.
+
+FUZZ := $(OUT)/fuzz
+FUZZ_CC ?= clang
+FUZZ_FLAGS ?= -fsanitize=fuzzer-no-link,address,undefined,float-cast-overflow -fno-sanitize-recover=all \
+	-fsanitize-ignorelist=tests/fuzz/ignore.txt
+FUZZ_LINK ?= -fsanitize=fuzzer,address,undefined
+FUZZ_CFLAGS := -O2 -g -fno-omit-frame-pointer -D_GNU_SOURCE $(INC_host)
+FUZZERS := $(addprefix $(FUZZ)/,wayland bytes settings input daemon)
+
+$(FUZZ)/ext/%.o: %.c tests/fuzz/shim.h $(GENERATED) $(OUT)/host/libffi.a
+	@mkdir -p $(dir $@)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(FUZZ_FLAGS) -DZG_WAYLAND_VERSION='"$(WAYLAND_VERSION)"' -DFUZZ_LIBWAYLAND -Wno-macro-redefined -include tests/fuzz/shim.h -c $< -o $@
+$(FUZZ)/our/%.o: %.c tests/fuzz/shim.h src/server/internal.h $(GENERATED) $(OUT)/host/libffi.a
+	@mkdir -p $(dir $@)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) $(FUZZ_FLAGS) $(WARN) -include tests/fuzz/shim.h -c $< -o $@
+$(FUZZ)/test/%.o: tests/fuzz/%.c $(wildcard tests/fuzz/*.[ch]) src/server/internal.h $(GENERATED) $(OUT)/host/libffi.a
+	@mkdir -p $(dir $@)
+	$(FUZZ_CC) $(FUZZ_CFLAGS) -fsanitize=address $(WARN) -c $< -o $@
+
+# It takes in the sources it tries
+$(FUZZ)/test/daemon.o: FUZZ_CFLAGS += $(FUZZ_FLAGS)
+
+FUZZ_WORLD := $(addprefix $(FUZZ)/test/,shim.o world.o) $(patsubst %.c,$(FUZZ)/our/%.o,$(SERVER_SRCS)) $(patsubst %.c,$(FUZZ)/ext/%.o,$(SERVER_LIB))
+$(FUZZERS): $(FUZZ)/%: $(FUZZ)/test/%.o $(FUZZ_WORLD)
+	$(FUZZ_CC) -g $(FUZZ_FLAGS) $(FUZZ_LINK) $^ $(OUT)/host/libffi.a -lm -o $@
+
+.PHONY: fuzz
+fuzz: $(FUZZERS)
+
 bump:
 	@echo "$(NEW)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "Usage: make bump NEW=x.y.z"; exit 1; }
 	@sed -i 's/define ZG_VERSION ".*"/define ZG_VERSION "$(NEW)"/' src/include/zygone.h
