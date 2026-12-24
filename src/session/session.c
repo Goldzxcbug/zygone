@@ -320,7 +320,6 @@ struct daemon {
   pid_t let[64];     /* the clients let in this visit, for the GPU */
   unsigned long long let_start[64]; /* when each began: a pid comes again */
   int let_count;
-  int lock; /* held while the daemon runs: not for its children */
 };
 
 static void close_files(const struct guest_fds *fds) {
@@ -913,7 +912,10 @@ static void show_splash(struct daemon *d, bool again) {
   }
   d->splash = fork();
   if (d->splash == 0) {
-    close(d->lock);
+    /* All of ours. It never execs, so O_CLOEXEC closes nothing: with the
+     * watcher's pipe open here too, the watcher would not see us die, and with
+     * the socket open, this would wait for ever to be let in. */
+    close_from(3);
     sigprocmask(SIG_SETMASK, &blocked, NULL);
     _exit(clawd_run(HOST_SOCKET, BOOT_SECONDS, status));
   }
@@ -1149,7 +1151,7 @@ int session_daemon(bool foreground) {
   sigaddset(&signals, SIGUSR1); /* a setting */
   sigaddset(&signals, SIGUSR2); /* `zygone show` or `zygone takeover` */
   sigprocmask(SIG_BLOCK, &signals, &blocked);
-  struct daemon d = {.splash = -1, .init = -1, .lock = lock};
+  struct daemon d = {.splash = -1, .init = -1};
   d.signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
   char pid[16];
   const int size = snprintf(pid, sizeof(pid), "%d\n", (int)getpid());
