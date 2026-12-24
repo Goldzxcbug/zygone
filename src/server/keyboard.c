@@ -138,6 +138,14 @@ void keyboard_key(struct server *server, uint32_t key, bool down) {
   }
 }
 
+/* Taps Caps Lock, unless another keyboard has set it so already. */
+void keyboard_caps(struct server *server, bool on) {
+  if (!!(server->keyboard.locked & LOCK) == on)
+    return;
+  keyboard_key(server, KEY_CAPSLOCK, true);
+  keyboard_key(server, KEY_CAPSLOCK, false);
+}
+
 void server_volume(struct server *server, bool up) {
   const uint32_t key = up ? KEY_VOLUMEUP : KEY_VOLUMEDOWN;
   keyboard_key(server, key, true);

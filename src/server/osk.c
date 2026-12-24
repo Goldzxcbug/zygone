@@ -394,11 +394,6 @@ void osk_draw(struct server *server) {
   free(c.pixels);
 }
 
-static void tap(struct server *server, uint16_t code) {
-  keyboard_key(server, code, true);
-  keyboard_key(server, code, false);
-}
-
 /* Taps move a modifier off, once, locked, off. Once and locked hold its key
  * down for the client, as a finger on a real one would; locked Shift is Caps
  * Lock instead, which changes only the letters. */
@@ -410,10 +405,10 @@ static void cycle(struct server *server, int m) {
     keyboard_key(server, code, true);
   } else if (*state == ONCE && code == KEY_LEFTSHIFT) {
     keyboard_key(server, code, false);
-    tap(server, KEY_CAPSLOCK);
+    keyboard_caps(server, true);
   } else if (*state == LOCKED) {
     if (code == KEY_LEFTSHIFT)
-      tap(server, KEY_CAPSLOCK);
+      keyboard_caps(server, false);
     else
       keyboard_key(server, code, false);
   }

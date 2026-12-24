@@ -1601,6 +1601,25 @@ int main(int argc, char **argv) {
     xdg_popup_destroy(popup);
     xdg_surface_destroy(menu);
 
+    if (!keys_turn) { /* Caps Lock set on a keyboard plugged in stays on */
+      double x, w;
+      osk_slot(&g, OSK_SHIFT, 0, &x, &w);
+      const struct input_event caps[] = {
+          {.type = EV_KEY, .code = KEY_CAPSLOCK, .value = 1},
+          {.type = EV_KEY, .code = KEY_CAPSLOCK, .value = 0},
+          {.type = EV_SYN, .code = SYN_REPORT}};
+      send_events(argv[4], caps, sizeof(caps));
+      settle(display);
+      for (int i = 0; i < 3; i++) { /* Shift: once, locked, off */
+        tap_at(argv[3], (int)((x + w / 2) * u),
+               height - tall + (int)((g.top[3] + g.tall[3] / 2) * u));
+        settle(display);
+      }
+      expect("Caps Lock from elsewhere, and Shift locked here: off once",
+             keys_count, keys_got[4], 6, KEY_CAPSLOCK * 2 + 1);
+      keys_count = 0;
+    }
+
     if (!keys_turn) { /* a key held while the touchscreen changes its ways */
       double x, w;
       osk_slot(&g, OSK_TEN, 0, &x, &w);

@@ -551,6 +551,7 @@ void keyboard_get(struct wl_client *client, struct wl_resource *seat,
                   uint32_t id);
 void keyboard_focus(struct server *server, struct surface *surface);
 void keyboard_key(struct server *server, uint32_t key, bool down);
+void keyboard_caps(struct server *server, bool on);
 void keyboard_release_all(struct server *server);
 
 /* seat.c, output.c */
