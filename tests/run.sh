@@ -184,6 +184,11 @@ DEVICE= PAD=$T/pad CONTROL=$T/control server
 check "a real touchpad: the same gestures, its button, and the touchscreen stays one" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pad" $W $H hwpad "$T/control"
 check "the server ends after it" ended
 
+# The handle's picture and the size it is handed over with once were a row apart here: ASan sees that.
+MENU=1 ZOOM=90 server
+check "Zygone's handle at a zoom of 90" timeout 10 "$BIN/clawd" "$T/socket" 1
+check "the server ends after it" ended
+
 DEVICE= MENU=1 PEN=$T/pen server
 check "a pen: over the glass, its tip and buttons, the hand that holds it, and Zygone's menu and keys" timeout 40 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/pen" $W $H pen
 check "the server ends after it" ended

@@ -217,8 +217,10 @@ static void put_handle(struct server *server, const uint32_t *pixels,
   const double left = moving              ? x - w / 2
                       : server->menu.left ? 0
                                           : panel->width - w;
-  panel->button(panel, pixels, (int)ceil(w * k), (int)ceil(h * k),
-                (int)lround(left), (int)lround(y - h / 2), k);
+  /* The size as draw_handle() has it: h * k is a row more at a zoom of 90. */
+  panel->button(panel, pixels, (int)ceil(MENU_LAYER_W * (u * k)),
+                (int)ceil(MENU_LAYER_H * (u * k)), (int)lround(left),
+                (int)lround(y - h / 2), k);
 }
 
 /* A bar with round ends, wide by tall, its outer side at d from the layer's
