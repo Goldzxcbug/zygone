@@ -890,7 +890,7 @@ static void gestured(struct wl_display *display) {
 /* The clipboard. An attack shows a window first, so it has the keyboard and is
  * offered its own selection. */
 static const char *socket_path;
-static int offers, longest, sends, cancels;
+static int offers, longest, sends, cancels, heard;
 static struct wl_data_offer *selected;
 
 static void offered(void *data, struct wl_data_offer *offer, const char *mime) {
@@ -907,6 +907,7 @@ static void data_offer(void *data, struct wl_data_device *device,
   (void)data;
   (void)device;
   offers = longest = 0;
+  heard++;
   wl_data_offer_add_listener(offer, &offer_listener, NULL);
 }
 static void selection(void *data, struct wl_data_device *device,
@@ -1006,6 +1007,20 @@ static void mimes(struct wl_display *display) {
   wl_data_offer_receive(selected, mime, fds[1]);
   if (pasted(display, fds) != 0 || sends)
     fail("a paste of a type never offered reached the source");
+}
+
+/* Many data devices: with as many windows, one offer for each at each change of
+ * the keyboard's window ended the server when the client left. */
+static void crowd(struct wl_display *display) {
+  struct wl_data_device *device = focused(display);
+  for (int i = 0; i < 200; i++)
+    wl_data_device_add_listener(
+        wl_data_device_manager_get_data_device(manager, seat), &device_listener,
+        NULL);
+  heard = 0;
+  wl_data_device_set_selection(device, data_source("text/plain"), 0);
+  if (wl_display_roundtrip(display) < 0 || !selected || heard > 20)
+    fail("a selection was offered to all of a client's devices, or to none");
 }
 
 static void reused(struct wl_display *display) {
@@ -1225,7 +1240,7 @@ int main(int argc, char **argv) {
       odd_order,     vanishing,      deep,
       twice,         far_layers,     cut_pixel,
       pulled_layer,  two_scales,     shrink_gone,
-      cached_back,
+      cached_back,   crowd,
   };
   if (argc != 2)
     return 2;

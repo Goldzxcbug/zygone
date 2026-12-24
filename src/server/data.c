@@ -15,6 +15,10 @@
 
 #define MAX_MIME 256 /* bytes of one mime type, with its end */
 #define MAX_MIMES 64 /* of one source. Xwayland passes on what X apps offer */
+/* Of one client that hear of a selection, the newest. One is enough. A client
+ * that leaves hands the keyboard from each of its windows to the next, and
+ * thousands of windows times thousands of devices are millions of offers. */
+#define MAX_DEVICES 16
 #define ALL_ACTIONS                                                            \
   (WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY |                                    \
    WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE |                                    \
@@ -129,8 +133,9 @@ void data_send_selection(struct server *server) {
   const struct wl_client *client =
       wl_resource_get_client(server->keyboard.focus->resource);
   struct wl_resource *device;
+  int heard = 0;
   wl_resource_for_each(device, &server->data_devices) {
-    if (wl_resource_get_client(device) == client)
+    if (wl_resource_get_client(device) == client && heard++ < MAX_DEVICES)
       offer_to(server->selection, device);
   }
 }
