@@ -795,8 +795,9 @@ static void subcompositor_bind(struct wl_client *client, void *data,
 }
 
 void compositor_init(struct server *server) {
-  /* 5: from 6 on, surfaces expect to be told a preferred scale. */
-  wl_global_create(server->display, &wl_compositor_interface, 5, server,
+  /* 6 brings a preferred scale. A surface that is told none has 1, and more is
+   * for wp_fractional_scale_v1 to say (docs/research/scaling.md). */
+  wl_global_create(server->display, &wl_compositor_interface, 6, server,
                    compositor_bind);
   wl_global_create(server->display, &wl_subcompositor_interface, 1, server,
                    subcompositor_bind);

@@ -124,7 +124,7 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
     wl_seat_add_listener(seat, &seat_listener, NULL);
   } else if (!strcmp(interface, xdg_wm_base_interface.name))
-    base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+    base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 6);
   else if (!strcmp(interface, wl_output_interface.name))
     wl_output_add_listener(
         wl_registry_bind(registry, name, &wl_output_interface, 4),
@@ -177,8 +177,16 @@ static void closed(void *data, struct xdg_toplevel *toplevel) {
   (void)data;
   (void)toplevel;
 }
+static bool told_can; /* only fullscreen, and before the first size */
+static void can(void *data, struct xdg_toplevel *toplevel,
+                struct wl_array *what) {
+  (void)data;
+  (void)toplevel;
+  told_can = !told_times && what->size == sizeof(uint32_t) &&
+             *(uint32_t *)what->data == XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN;
+}
 static const struct xdg_toplevel_listener toplevel_listener = {
-    .configure = size, .close = closed};
+    .configure = size, .close = closed, .wm_capabilities = can};
 
 static int popup_bottom;
 static void placed(void *data, struct xdg_popup *popup, int x, int y, int width,
@@ -834,6 +842,7 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+  expect("what a window can be, before its size", told_can, 0, 1, 0);
 
   if (gone) {
     /* A desktop that leaves with its last picture just sent: the server finds

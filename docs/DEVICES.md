@@ -19,6 +19,7 @@ person, "pixels" means a checked screenshot. The guest settings behind these run
 | Plasma 6.3.6 | on Mali through PanVK and Zink, used by hand; 90 Hz in a takeover | | on Mali through PanVK and Zink, used by hand | stock KWin, OpenGL on `FD610`, 77 to 85 fps at 90 Hz | |
 | Plasma Mobile 6.3.6, takeover: touch, on-screen keyboard, Wi-Fi by NetworkManager, YouTube in Firefox | | | | used by hand | |
 | Phosh 0.46 (phoc on wlroots 0.18.2), drawn by the GPU | | | | used by hand | |
+| Hyprland 0.57.2 on Arch Linux, Android's UI on | | | on Mali through PanVK and Zink, the wheel too: pixels. It asks for no touch, so fingers need [touchpad mode](INPUT.md#the-touchscreen-as-a-touchpad) | | |
 | Sound during a takeover, from PulseAudio | heard | | heard | heard | |
 | A container that boots after Android is gone: XFCE, NetworkManager joins Wi-Fi, Docker starts | pixels, used by hand | | pixels, used by hand | | |
 | OpenGL in XFCE through VirGL | pixels, `virgl (Mali-G57 MC2)` | | | | |

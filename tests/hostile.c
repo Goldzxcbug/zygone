@@ -47,16 +47,16 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
   (void)data;
   (void)version;
   if (!strcmp(interface, wl_compositor_interface.name))
-    compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 5);
+    compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 6);
   else if (!strcmp(interface, wl_subcompositor_interface.name))
     subcompositor =
         wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
   else if (!strcmp(interface, wl_shm_interface.name))
     shm = wl_registry_bind(registry, name, &wl_shm_interface, 2);
   else if (!strcmp(interface, wl_seat_interface.name))
-    seat = wl_registry_bind(registry, name, &wl_seat_interface, 7);
+    seat = wl_registry_bind(registry, name, &wl_seat_interface, 9);
   else if (!strcmp(interface, xdg_wm_base_interface.name))
-    base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+    base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 6);
   else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name))
     dmabuf =
         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 4);
@@ -1845,9 +1845,13 @@ static void mouse_stop(void *data, struct wl_pointer *pointer, uint32_t time,
   (void)data, (void)pointer, (void)time, (void)axis;
 }
 static void mouse_steps(void *data, struct wl_pointer *pointer, uint32_t axis,
-                        int32_t steps) {
-  (void)data, (void)pointer, (void)axis, (void)steps;
+                        int32_t value120) {
+  (void)data, (void)pointer, (void)axis;
+  if (abs(value120) != 3 * 120)
+    fail("three steps of a wheel are 360");
 }
+/* No axis_discrete: from version 8 on it must not come, and libwayland ends a
+ * client that has no function for what it is sent. */
 static const struct wl_pointer_listener mouse_listener = {
     .enter = mouse_in,
     .leave = mouse_out,
@@ -1857,7 +1861,7 @@ static const struct wl_pointer_listener mouse_listener = {
     .frame = mouse_frame,
     .axis_source = mouse_source,
     .axis_stop = mouse_stop,
-    .axis_discrete = mouse_steps};
+    .axis_value120 = mouse_steps};
 
 /* No attack: what a client hears when the mouse goes to another's window.
  * Somebody has to move it, and turn and tilt its wheel at once. */

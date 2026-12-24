@@ -164,7 +164,9 @@ void pointer_wheel(struct server *server, int down, int right) {
     for (uint32_t axis = 0; axis < 2; axis++) {
       if (!steps[axis])
         continue;
-      if (knows)
+      if (wl_resource_get_version(p) >= WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
+        wl_pointer_send_axis_value120(p, axis, steps[axis] * 120);
+      else if (knows)
         wl_pointer_send_axis_discrete(p, axis, steps[axis]);
       wl_pointer_send_axis(p, (uint32_t)now_ms(), axis,
                            wl_fixed_from_int(steps[axis] * 15));

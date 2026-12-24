@@ -361,8 +361,19 @@ static struct wl_resource *give_role(struct wl_client *client,
 
 static void xdg_get_toplevel(struct wl_client *client,
                              struct wl_resource *resource, uint32_t id) {
-  if (give_role(client, resource, id, &xdg_toplevel_interface, &toplevel_impl))
-    ((struct xdg_surface *)wl_resource_get_user_data(resource))->active = true;
+  struct wl_resource *toplevel =
+      give_role(client, resource, id, &xdg_toplevel_interface, &toplevel_impl);
+  if (!toplevel)
+    return;
+  ((struct xdg_surface *)wl_resource_get_user_data(resource))->active = true;
+  if (wl_resource_get_version(toplevel) <
+      XDG_TOPLEVEL_WM_CAPABILITIES_SINCE_VERSION)
+    return;
+  /* Due before the first configure. Every window here is fullscreen, and that
+   * is all it can be. */
+  uint32_t fullscreen = XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN;
+  struct wl_array can = {.size = sizeof(fullscreen), .data = &fullscreen};
+  xdg_toplevel_send_wm_capabilities(toplevel, &can);
 }
 
 static void parent_gone(struct wl_listener *listener, void *data) {
@@ -658,6 +669,6 @@ static void base_bind(struct wl_client *client, void *data, uint32_t version,
 }
 
 void shell_init(struct server *server) {
-  wl_global_create(server->display, &xdg_wm_base_interface, 3, server,
+  wl_global_create(server->display, &xdg_wm_base_interface, 6, server,
                    base_bind);
 }

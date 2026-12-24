@@ -211,8 +211,8 @@ process applies them at once.
 
 ## The server
 
-`src/server/`, about 10,000 lines on libwayland. It offers `wl_compositor` 5, `wl_subcompositor`, `wl_shm` 2,
-`xdg_wm_base` 3, `wl_seat` 7 with touch (and a pointer once a mouse is plugged in, a pen is used or the touchscreen is
+`src/server/`, about 10,000 lines on libwayland. It offers `wl_compositor` 6, `wl_subcompositor`, `wl_shm` 2,
+`xdg_wm_base` 6, `wl_seat` 9 with touch (and a pointer once a mouse is plugged in, a pen is used or the touchscreen is
 a touchpad,
 `touchpad.c`, whose swipes, pinches and holds go out through `zwp_pointer_gestures_v1` 3, `gestures.c`), one
 `wl_output` 4, `wp_presentation`, `wp_viewporter`, `wp_fractional_scale_v1`, `wp_single_pixel_buffer_manager_v1`,
