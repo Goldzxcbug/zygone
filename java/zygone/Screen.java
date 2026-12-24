@@ -195,8 +195,12 @@ public final class Screen {
     private static void hide() {
         new SurfaceControl.Transaction().setVisibility(layer, false).apply();
         Power.holdRefreshRate(false);
-        if (awake != null && awake.isHeld())
-            awake.release(); // Android turns the panel off again as it likes
+        try {
+            if (awake != null && awake.isHeld())
+                awake.release(); // Android turns the panel off again as it likes
+        } catch (RuntimeException e) { // Android's UI crashed meanwhile, and the lock went with it
+            System.err.println("the wake lock is gone: " + e);
+        }
     }
 
     /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
@@ -344,11 +348,11 @@ public final class Screen {
     /** Android gets no touches while the guest is shown, and would turn the panel off. */
     @SuppressWarnings("deprecation") // the replacement is a window flag, and there is no window
     private static void stayAwake() {
-        if (awake != null) { // shown again after hide()
-            awake.acquire();
-            return;
-        }
         try {
+            if (awake != null) { // shown again after hide()
+                awake.acquire();
+                return;
+            }
             Looper.prepareMainLooper();
             Class<?> thread = Class.forName("android.app.ActivityThread");
             Object main = thread.getMethod("systemMain").invoke(null);
