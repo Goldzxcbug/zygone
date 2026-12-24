@@ -344,6 +344,8 @@ static struct rect damaged(struct surface *surface, int width, int height) {
                                within(ceil((in.y2 - y) * down), height)}));
 }
 
+static bool place_of(struct surface *surface, struct placed *at);
+
 static void apply(struct surface *surface, struct surface_state *state) {
   struct server *server = surface->server;
   const int width = surface_width(surface), height = surface_height(surface);
@@ -370,17 +372,12 @@ static void apply(struct surface *surface, struct surface_state *state) {
     server_damage_all(server);
   } else {
     const struct rect d = damaged(surface, width, height);
-    int count = 0;
-    const struct placed *placed =
-        rect_empty(d) ? NULL : scene(server, &count, NULL);
-    for (int i = 0; i < count; i++)
-      if (placed[i].surface == surface)
-        server_damage(
-            server,
-            (struct rect){placed[i].x + to_panel(d.x1, placed[i].scale),
-                          placed[i].y + to_panel(d.y1, placed[i].scale),
-                          placed[i].x + to_panel(d.x2, placed[i].scale),
-                          placed[i].y + to_panel(d.y2, placed[i].scale)});
+    struct placed at;
+    if (!rect_empty(d) && place_of(surface, &at))
+      server_damage(server, (struct rect){at.x + to_panel(d.x1, at.scale),
+                                          at.y + to_panel(d.y1, at.scale),
+                                          at.x + to_panel(d.x2, at.scale),
+                                          at.y + to_panel(d.y2, at.scale)});
   }
   server_schedule_frame(server); /* for the callbacks */
 }
@@ -786,6 +783,39 @@ static void place(struct surface *surface, int x, int y, int scale) {
             y + to_panel(sub->y, scale), scale);
 }
 
+/* At its own scale, not the window's: one of its pixels for one of the panel's.
+ * A nested KWin or wlroots draws it for its own scale already. */
+static struct placed cursor_place(const struct pointer *pointer) {
+  const int scale = cursor_scale(pointer->cursor);
+  return (struct placed){
+      pointer->cursor, (int)pointer->x - to_panel(pointer->hot_x, scale),
+      (int)pointer->y - to_panel(pointer->hot_y, scale), scale};
+}
+
+/* Where scene() has this one, or false if it is not in it. A commit asks for
+ * every surface below it, and going through all of them for each took 9 seconds
+ * with 20,000. Up the parents there are MAX_DEPTH. */
+static bool place_of(struct surface *surface, struct placed *at) {
+  const struct pointer *pointer = &surface->server->pointer;
+  if (!surface->current.buffer)
+    return false;
+  if (surface->sub) {
+    if (!surface->sub->parent || !place_of(surface->sub->parent, at))
+      return false;
+    at->x += to_panel(surface->sub->x, at->scale);
+    at->y += to_panel(surface->sub->y, at->scale);
+  } else if (surface->xdg && surface->xdg->mapped) {
+    xdg_surface_place(surface->xdg, &at->x, &at->y);
+    at->scale = xdg_surface_scale(surface->xdg);
+  } else if (surface == pointer->cursor && pointer->visible) {
+    *at = cursor_place(pointer);
+  } else {
+    return false;
+  }
+  at->surface = surface;
+  return true;
+}
+
 const struct placed *scene(struct server *server, int *count, int *windows) {
   placed_array.size = 0;
   struct xdg_surface *xdg;
@@ -800,13 +830,9 @@ const struct placed *scene(struct server *server, int *count, int *windows) {
   }
   if (windows)
     *windows = (int)(placed_array.size / sizeof(struct placed));
-  const struct pointer *pointer = &server->pointer;
-  /* At its own scale, not the window's: one of its pixels for one of the
-   * panel's. A nested KWin or wlroots draws it for its own scale already. */
-  if (pointer->visible && pointer->cursor) {
-    const int scale = cursor_scale(pointer->cursor);
-    place(pointer->cursor, (int)pointer->x - to_panel(pointer->hot_x, scale),
-          (int)pointer->y - to_panel(pointer->hot_y, scale), scale);
+  if (server->pointer.visible && server->pointer.cursor) {
+    const struct placed at = cursor_place(&server->pointer);
+    place(at.surface, at.x, at.y, at.scale);
   }
   *count = (int)(placed_array.size / sizeof(struct placed));
   return placed_array.data;

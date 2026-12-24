@@ -13,9 +13,11 @@
 #include <pointer-gestures-unstable-v1-client-protocol.h>
 #include <single-pixel-buffer-v1-client-protocol.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 #include <viewporter-client-protocol.h>
 #include <wayland-client.h>
@@ -691,6 +693,61 @@ static void cached_back(struct wl_display *display) {
   }
 }
 
+/* How long the server takes to answer, in seconds. */
+static double answered(struct wl_display *display) {
+  struct timespec from, to;
+  clock_gettime(CLOCK_MONOTONIC, &from);
+  for (int i = 0; i < 2; i++) {
+    if (wl_display_roundtrip(display) < 0)
+      fail("many surfaces ended the client");
+    usleep(50000); /* the frame may wait for the panel's next refresh */
+  }
+  clock_gettime(CLOCK_MONOTONIC, &to);
+  return (double)(to.tv_sec - from.tv_sec) +
+         (double)(to.tv_nsec - from.tv_nsec) / 1e9;
+}
+
+/* So many surfaces in a window that a commit of it, or a picture of them, would
+ * hold the server for seconds. */
+static void layered(struct wl_display *display, int count, int width,
+                    int height, const char *what) {
+  struct wl_surface *surface, **subs = calloc((size_t)count, sizeof(*subs));
+  window(display, &surface);
+  const int fd = memfd_create("layered", 0);
+  if (!subs || fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  struct wl_buffer *glass =
+      wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(pixels, 0, 0, 0,
+                                                               0x7fffffff);
+  for (int round = 0; round < 2; round++) {
+    for (int i = 0; i < count; i++) {
+      if (round == 0) {
+        subs[i] = wl_compositor_create_surface(compositor);
+        wl_subcompositor_get_subsurface(subcompositor, subs[i], surface);
+        wl_surface_attach(subs[i], glass, 0, 0);
+        wp_viewport_set_destination(
+            wp_viewporter_get_viewport(viewporter, subs[i]), width, height);
+      }
+      wl_surface_damage_buffer(subs[i], 0, 0, 1, 1);
+      wl_surface_commit(subs[i]);
+      if (i % 200 == 0)
+        wl_display_roundtrip(display);
+    }
+    wl_surface_commit(surface);
+    if (answered(display) > 5)
+      fail(what);
+  }
+  free(subs);
+}
+static void many(struct wl_display *display) {
+  layered(display, 20000, 1, 1, "20000 surfaces held the server");
+}
+static void see_through(struct wl_display *display) {
+  layered(display, 4000, 1080, 2340, "4000 see-through layers held the server");
+}
+
 static void two_views(struct wl_display *display) {
   struct wl_surface *surface;
   viewed(display, &surface);
@@ -1240,7 +1297,8 @@ int main(int argc, char **argv) {
       odd_order,     vanishing,      deep,
       twice,         far_layers,     cut_pixel,
       pulled_layer,  two_scales,     shrink_gone,
-      cached_back,   crowd,
+      cached_back,   crowd,          many,
+      see_through,
   };
   if (argc != 2)
     return 2;

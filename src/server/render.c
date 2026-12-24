@@ -12,6 +12,10 @@
 #endif
 
 #define CHUNK 256 /* pixels read from a client's memory at once */
+/* shortcut: of what a guest stacks, no more than this many times the area is
+ * drawn, and the bottom is left out. One takes up to 26 ms on the A16, and
+ * nobody else is served meanwhile. Raise it if a desktop ever gets there. */
+#define MAX_STACK 32
 
 static inline uint32_t to_rgba(uint32_t argb) {
   return (argb & 0xff00ff00u) | (argb & 0xff) << 16 | (argb >> 16 & 0xff);
@@ -143,6 +147,24 @@ static void draw_surface(const struct placed *placed, bool opaque,
     wl_shm_buffer_end_access(buffer->shm);
 }
 
+/* The lowest of them, from first on, that MAX_STACK lets be drawn. */
+static int lowest(const struct placed *placed, int first, int count,
+                  struct rect area) {
+  int64_t left = (int64_t)MAX_STACK * (area.x2 - area.x1) * (area.y2 - area.y1);
+  for (int i = count - 1; i >= first; i--) {
+    const struct placed *p = &placed[i];
+    const struct rect r = rect_intersect(
+        area,
+        (struct rect){p->x, p->y,
+                      p->x + to_panel(surface_width(p->surface), p->scale),
+                      p->y + to_panel(surface_height(p->surface), p->scale)});
+    left -= (int64_t)(r.x2 - r.x1) * (r.y2 - r.y1);
+    if (left < 0)
+      return i + 1;
+  }
+  return first;
+}
+
 void render(struct server *server, uint32_t *pixels, int stride,
             struct rect damage) {
   damage = rect_intersect(
@@ -150,9 +172,11 @@ void render(struct server *server, uint32_t *pixels, int stride,
   int count;
   const struct placed *placed = scene(server, &count, NULL);
   const int black = black_below(placed, count);
-  int first = first_seen(placed, count, black, damage);
+  const int seen = first_seen(placed, count, black, damage),
+            covers = seen > 0 ? seen - 1 : 0,
+            first = lowest(placed, covers, count, damage);
   bool blends = false;
-  for (int i = first > 0 ? first - 1 : 0; i < count; i++)
+  for (int i = first; i < count; i++)
     blends |= !placed[i].surface->current.buffer->opaque && i > black;
   /* Blending reads what is under it. The panel's memory can be uncached (the
    * S10's is): a read there goes to DRAM, and a desktop took 400 ms a frame.
@@ -184,13 +208,11 @@ void render(struct server *server, uint32_t *pixels, int stride,
       to_stride = width;
     }
   }
-  if (first == 0) {
+  if (seen == 0 || first > covers)
     for (int y = damage.y1; y < damage.y2; y++)
       for (int x = damage.x1; x < damage.x2; x++)
         to[(size_t)y * (size_t)to_stride + (size_t)x] = 0xff000000u;
-    first = 1;
-  }
-  for (int i = first - 1; i < count; i++)
+  for (int i = first; i < count; i++)
     draw_surface(&placed[i],
                  placed[i].surface->current.buffer->opaque || i <= black, to,
                  to_stride, damage, density);
@@ -204,7 +226,9 @@ void render(struct server *server, uint32_t *pixels, int stride,
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
                   int width, int height, int x, int y, int density) {
   memset(pixels, 0, (size_t)width * (size_t)height * 4);
-  for (int i = 0; i < count; i++) {
+  for (int i =
+           lowest(placed, 0, count, (struct rect){x, y, x + width, y + height});
+       i < count; i++) {
     struct placed moved = placed[i];
     moved.x -= x;
     moved.y -= y;
