@@ -268,7 +268,9 @@ static bool guest_keys(int screen_fd, struct input *input, bool takeover) {
   if (keys)
     pin(screen_fd, true);
   else
-    printf("the volume keys stay Android's: no /dev/uinput to pass Power on\n");
+    printf(
+        "the volume keys stay Android's: another program holds them, or there "
+        "is no /dev/uinput to pass Power on\n");
   return keys;
 }
 
