@@ -78,8 +78,8 @@ GENERATED := $(addprefix $(GEN)/,config.h wayland-version.h wayland-protocol.c w
 	pointer-gestures-unstable-v1-client-protocol.h pointer-gestures-unstable-v1-server-protocol.h)
 
 SERVER_SRCS := $(addprefix src/server/,server.c surface.c shell.c seat.c pointer.c touchpad.c keyboard.c output.c dmabuf.c kgsl.c direct.c presentation.c viewporter.c fractional.c single_pixel.c constraints.c gestures.c data.c settings.c draw.c menu.c osk.c render.c ring.c) src/clawd/splash.c
-SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c wayland-shm.c event-loop.c connection.c \
-	wayland-os.c wayland-util.c) $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
+SERVER_LIB := $(addprefix $(WAYLAND)/src/,wayland-server.c event-loop.c connection.c \
+	wayland-os.c wayland-util.c) $(GEN)/wayland-shm.c $(GEN)/wayland-protocol.c $(GEN)/xdg-shell-protocol.c $(GEN)/linux-dmabuf-protocol.c $(GEN)/presentation-time-protocol.c \
 	$(GEN)/viewporter-protocol.c $(GEN)/fractional-scale-v1-protocol.c $(GEN)/single-pixel-buffer-v1-protocol.c $(GEN)/pointer-constraints-unstable-v1-protocol.c \
 	$(GEN)/pointer-gestures-unstable-v1-protocol.c
 CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-os.c wayland-util.c) \
@@ -111,6 +111,11 @@ $(GEN)/wayland-version.h: $(WAYLAND)/src/wayland-version.h.in $(WAYLAND)/meson.b
 		-e 's/@WAYLAND_VERSION_MAJOR@/$(word 1,$(subst ., ,$(WAYLAND_VERSION)))/' \
 		-e 's/@WAYLAND_VERSION_MINOR@/$(word 2,$(subst ., ,$(WAYLAND_VERSION)))/' \
 		-e 's/@WAYLAND_VERSION_MICRO@/$(word 3,$(subst ., ,$(WAYLAND_VERSION)))/' $< > $@
+# libwayland 1.26 forgets that a wl_buffer went while a wl_shm_buffer_ref() is held, and gives its
+# error about memory that was cut short to the freed object. Drop this once a release has it.
+$(GEN)/wayland-shm.c: $(WAYLAND)/src/wayland-shm.c | $(GEN)/up
+	sed 's/^\tshm_buffer_unref(buffer, false);/\tbuffer->resource = NULL;\n&/' $< > $@
+	@grep -c 'buffer->resource = NULL;' $@ | grep -qx 1 || { echo "$@: libwayland changed"; rm -f $@; false; }
 $(GEN)/wayland-protocol.c: $(WAYLAND_XML) | $(GEN)/up
 	wayland-scanner private-code $< $@
 $(GEN)/wayland-%-protocol.h: $(WAYLAND_XML) | $(GEN)/up

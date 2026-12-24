@@ -130,6 +130,29 @@ static void shrink(struct wl_display *display) {
   }
 }
 
+/* The same with the wl_buffer gone first: libwayland's error about the memory
+ * has no object left to go to. */
+static void shrink_gone(struct wl_display *display) {
+  struct wl_surface *surface;
+  window(display, &surface);
+  const int fd = memfd_create("gone", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  struct wl_buffer *small = buffer(fd, 64, 64);
+  wl_surface_attach(surface, small, 0, 0);
+  wl_surface_commit(surface);
+  wl_display_roundtrip(display);
+  wl_buffer_destroy(small);
+  wl_display_roundtrip(display);
+  if (ftruncate(fd, 0) < 0)
+    return;
+  for (int i = 0; i < 20 && wl_display_roundtrip(display) >= 0; i++) {
+    wl_surface_damage(surface, 0, 0, 64, 64);
+    wl_surface_commit(surface);
+    usleep(10000);
+  }
+}
+
 /* Numbers at the edges of an int, and buffers that are gone before they are
  * shown. */
 static void numbers(struct wl_display *display) {
@@ -1167,7 +1190,8 @@ int main(int argc, char **argv) {
       actions_twice, finished,       offer_actions,
       odd_order,     vanishing,      deep,
       twice,         far_layers,     cut_pixel,
-      pulled_layer,  two_scales};
+      pulled_layer,  two_scales,     shrink_gone,
+  };
   if (argc != 2)
     return 2;
   socket_path = argv[1];
