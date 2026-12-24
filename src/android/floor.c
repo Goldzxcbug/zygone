@@ -124,9 +124,15 @@ void floor_hold(const char *root) {
    * measured on more phones. */
   char most[32];
   const char *const value = top_of(root, held, most, sizeof(most));
-  /* Already at the top is most likely the vendor's boost for the same touch,
-   * which ends without us: what was there before it is given back. */
-  if (first && (!before[0] || !value || strcmp(now, value) != 0)) {
+  /* Already at the top is somebody else's boost, which ends without us. What
+   * was there before it is given back, and as long as nobody knows that, the
+   * node is left alone: a top given back would stay until a reboot. */
+  const bool boosted = first && value && !strcmp(now, value);
+  if (boosted && !before[0]) {
+    held = -1;
+    return;
+  }
+  if (first && !boosted) {
     kept = kept && !strcmp(before, now);
     snprintf(before, sizeof(before), "%s", now);
   }

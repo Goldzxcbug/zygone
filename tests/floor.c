@@ -62,6 +62,11 @@ int main(void) {
     fprintf(stderr, "MediaTek's floor was not found\n");
     fails++;
   }
+  put(ged, "0\n"); /* a boost before anything is known of the phone */
+  floor_hold(root);
+  put(ged, "42\n"); /* it ends */
+  floor_release(root);
+  expect(ged, "42", "released after a boost that came first");
   floor_hold(root);
   expect(ged, "0", "held");
   put(ged, "7\n"); /* the vendor's own boost, while we hold */
