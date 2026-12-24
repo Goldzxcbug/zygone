@@ -65,7 +65,7 @@ static int answers, shown_answers;
 static uint32_t told_refresh;
 static int told_width, told_height, told_times;
 static double touch_x, touch_y, mouse_x, mouse_y, wheel;
-static int touch_downs, touch_cancels;
+static int touch_downs, touch_ups, touch_cancels;
 static int left_down, left_up, right_down, right_up, middle_down, middle_up;
 static struct zwp_pointer_gestures_v1 *gestures;
 /* One kind of gesture, as the client heard of it. */
@@ -225,6 +225,7 @@ static void up(void *data, struct wl_touch *touch, uint32_t serial,
   (void)serial;
   (void)time;
   (void)id;
+  touch_ups++;
 }
 static void moved(void *data, struct wl_touch *touch, uint32_t time, int id,
                   wl_fixed_t x, wl_fixed_t y) {
@@ -1785,8 +1786,12 @@ int main(int argc, char **argv) {
     wl_surface_commit(surface);
     wl_touch_add_listener(wl_seat_get_touch(seat), &touch_listener, NULL);
     settle(display);
+    finger_at(argv[3], 0, 300, 300, true);
+    settle(display);
     kill(panel_pid, SIGUSR2);
     settle(display);
+    expect("a finger still down is taken back, not lifted: no tap",
+           touch_cancels, touch_ups, 1, 0);
     told_to_draw = false;
     touch_x = -1;
     wl_callback_add_listener(wl_surface_frame(surface), &frame_listener, NULL);

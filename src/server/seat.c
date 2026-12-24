@@ -236,9 +236,22 @@ static void end_packet(struct touch_device *device) {
   touchpad_packet(&server->pad);
 }
 
+/* The fingers are taken away: a lift would be a tap where they are. */
 static void lift_all(struct touch_device *device) {
+  struct wl_resource *touch;
+  wl_resource_for_each(touch, &device->server->touches) {
+    for (int i = 0; i < MAX_FINGERS; i++) {
+      const struct surface *surface = device->fingers[i].surface;
+      if (surface && wl_resource_get_client(surface->resource) ==
+                         wl_resource_get_client(touch)) {
+        wl_touch_send_cancel(touch);
+        break;
+      }
+    }
+  }
   for (int i = 0; i < MAX_FINGERS; i++) {
-    device->fingers[i].changed = device->fingers[i].down;
+    finger_forget(&device->fingers[i]);
+    device->fingers[i].changed = device->fingers[i].down = false;
     device->fingers[i].touching = false;
     if (device->fingers[i].menu)
       menu_cancel(device->server); /* taken away, not a tap */
@@ -360,27 +373,6 @@ static bool pen_in_use(const struct server *server) {
   return server->pen_ms && now_ms() - server->pen_ms < PEN_MS;
 }
 
-/* What the hand had touched before the pen was near was not meant: a lift would
- * be a tap there. */
-static void cancel_touches(struct touch_device *device) {
-  struct wl_resource *touch;
-  wl_resource_for_each(touch, &device->server->touches) {
-    for (int i = 0; i < MAX_FINGERS; i++) {
-      const struct surface *surface = device->fingers[i].surface;
-      if (surface && wl_resource_get_client(surface->resource) ==
-                         wl_resource_get_client(touch)) {
-        wl_touch_send_cancel(touch);
-        break;
-      }
-    }
-  }
-  for (int i = 0; i < MAX_FINGERS; i++) {
-    device->fingers[i].down = false;
-    finger_forget(&device->fingers[i]);
-  }
-  lift_all(device);
-}
-
 static int touch_ready(int fd, uint32_t mask, void *data) {
   (void)mask;
   struct touch_device *device = data;
@@ -461,7 +453,7 @@ static void end_pen_packet(struct server *server, struct pen_device *pen) {
   /* Not when it was found: a phone with a pen in it may never see it used. */
   add_capabilities(server, WL_SEAT_CAPABILITY_POINTER);
   if (server->touch_device && !pen_in_use(server))
-    cancel_touches(server->touch_device);
+    lift_all(server->touch_device); /* the hand's, and not meant */
   server->pen_ms = now_ms();
   pen->seen = true;
   double x, y;
