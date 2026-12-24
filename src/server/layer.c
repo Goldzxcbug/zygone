@@ -405,32 +405,52 @@ static int requested_at(const AHardwareBuffer_Desc *shape,
   return at;
 }
 
-/* Which of the shell's files is as large as the guest's buffer, or its number
- * of files when none is, with the reason in why. Fills desc and handle. With
- * min_bytes, a smaller file that still holds them does too: the guest's buffer
- * goes in its place, and gralloc's handle only ever reaches as far as its own
- * file, all of which is then the guest's memory. A guest's buffer smaller than
- * the file never does: that would be read past its end. */
+/* Which of the files in this gralloc's handles has the pixels, or -1. The
+ * others are gralloc's own notes, which SurfaceFlinger and the display believe:
+ * a guest's buffer that has just their size must never take their place. Asked
+ * once, with a buffer larger than any notes are. */
+static int pixels_at(void) {
+  static int at = -2; /* not looked for yet */
+  const AHardwareBuffer_Desc desc = {
+      .width = 1024,
+      .height = 1024,
+      .layers = 1,
+      .format = FORMAT_BGRA,
+      .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+               AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY |
+               AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN};
+  AHardwareBuffer *large = NULL;
+  if (at != -2)
+    return at;
+  if (AHardwareBuffer_allocate(&desc, &large) != 0)
+    return -1; /* no memory now: asked again for the next buffer */
+  const struct handle *handle = get_handle(large);
+  at = -1;
+  for (int i = 0; handle && at < 0 && i < handle->fds; i++)
+    if (lseek(handle->data[i], 0, SEEK_END) >= (off_t)1024 * 1024 * 4)
+      at = i;
+  AHardwareBuffer_release(large);
+  return at;
+}
+
+/* Which of the shell's files has its pixels, if it is as large as the guest's
+ * buffer, or its number of files when it is not, with the reason in why. Fills
+ * desc and handle. With min_bytes, a smaller file that still holds them does
+ * too: the guest's buffer goes in its place, and gralloc's handle only ever
+ * reaches as far as its own file, all of which is then the guest's memory. A
+ * guest's buffer smaller than the file never does: that would be read past its
+ * end. */
 static int pixels_in(AHardwareBuffer *shell, off_t size, off_t min_bytes,
                      int stride, AHardwareBuffer_Desc *desc,
                      const struct handle **handle, char *why, size_t room) {
   AHardwareBuffer_describe(shell, desc);
   *handle = get_handle(shell);
   int pixels = *handle ? (*handle)->fds : 0;
-  if (*handle) {
-    off_t best_size = 0;
-    for (int i = 0; i < (*handle)->fds; i++) {
-      const off_t fsize = lseek((*handle)->data[i], 0, SEEK_END);
-      if (fsize == size) {
-        pixels = i;
-        break;
-      }
-      if (min_bytes > 0 && fsize >= min_bytes && fsize <= size &&
-          fsize > best_size) {
-        pixels = i;
-        best_size = fsize;
-      }
-    }
+  const int at = pixels_at();
+  if (at >= 0 && at < pixels) {
+    const off_t fsize = lseek((*handle)->data[at], 0, SEEK_END);
+    if (fsize == size || (min_bytes > 0 && fsize >= min_bytes && fsize <= size))
+      pixels = at;
   }
   if (!*handle) {
     snprintf(why, room, "gralloc's handle could not be read");
@@ -439,8 +459,8 @@ static int pixels_in(AHardwareBuffer *shell, off_t size, off_t min_bytes,
              desc->stride, stride / 4);
   } else if (pixels == (*handle)->fds) {
     int used = snprintf(why, room,
-                        "none of the files of gralloc's %ux%u buffer has the "
-                        "guest's %lld bytes:",
+                        "the pixels of gralloc's %ux%u buffer are not the "
+                        "guest's %lld bytes, its files are:",
                         desc->width, desc->height, (long long)size);
     for (int i = 0; i < (*handle)->fds && used < (int)room; i++)
       used += snprintf(why + used, room - (size_t)used, " %lld",
