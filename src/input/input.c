@@ -210,7 +210,9 @@ bool input_new_device(struct input *input, int *fd, bool *keyboard, bool *mouse,
   while (read(input->watch, events, sizeof(events)) > 0) {
   }
   for (int i = input->device_count - 1; i >= 0; i--) {
-    if (access(input->devices[i].path, F_OK) != 0) {
+    int version;
+    /* Not by its path: one plugged in again may have that already. */
+    if (ioctl(input->devices[i].fd, EVIOCGVERSION, &version) < 0) {
       close(input->devices[i].fd);
       input->devices[i] = input->devices[--input->device_count];
     }
