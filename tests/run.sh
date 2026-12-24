@@ -164,6 +164,10 @@ sleep 1
 check "the next desktop connects in the grace and shows a window after it" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H late
 check "the server ends after it" ended
 
+server
+check "a desktop that leaves with a picture on its way: the last one stays, no black" timeout 20 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H gone
+check "the server ends after it" ended
+
 TOUCHPAD=1 server
 check "the touchscreen as a touchpad: move, click, scroll, drag, and back" timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H pad
 check "the server ends after it" ended

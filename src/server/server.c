@@ -109,6 +109,12 @@ static void frame(struct server *server) {
       server->damage = (struct rect){0};
     } else {
       fit_density(server);
+      /* Before the copy, so the client draws while we copy. It has to leave
+       * this picture alone until we release it. This ends a client that has
+       * gone, and with its window the picture to copy. */
+      send_callbacks(server);
+      if (wl_list_empty(&server->toplevels))
+        return;
       struct rect damage =
           server->places_count
               ? (struct rect){0, 0, panel->width, panel->height}
@@ -120,9 +126,6 @@ static void frame(struct server *server) {
         return;
       }
       server->damage = (struct rect){0};
-      /* Not after it, so the client draws while we copy. It has to leave this
-       * picture alone until we release it. */
-      send_callbacks(server);
       const int64_t start = now_ms();
       render(server, pixels, stride, damage);
       const int took = (int)(now_ms() - start);

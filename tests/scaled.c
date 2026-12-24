@@ -40,6 +40,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
 #include <viewporter-client-protocol.h>
@@ -714,6 +715,7 @@ int main(int argc, char **argv) {
              pen = argc > 7 && !strcmp(argv[7], "pen"),
              small = argc > 7 && !strcmp(argv[7], "small"),
              late = argc > 7 && !strcmp(argv[7], "late"),
+             gone = argc > 7 && !strcmp(argv[7], "gone"),
              turned = argc > 8 && !strcmp(argv[7], "turned"),
              turning = argc > 7 && !strcmp(argv[7], "turning"),
              viewport = argc > 7 && !strcmp(argv[7], "viewport"),
@@ -732,9 +734,10 @@ int main(int argc, char **argv) {
              overlay = kwin && argc > 8 && !strcmp(argv[8], "overlay"),
              window = kwin && argc > 8 && !strcmp(argv[8], "window"),
              gpu_memory = argc > 7 && !pad && !hwpad && !pen && !small &&
-                          !late && !turned && !turning && !viewport && !pixel &&
-                          !liar && !menu && !more && !ghost && !hidden &&
-                          !volume && !keyboard && !(sharp && argc < 10),
+                          !late && !gone && !turned && !turning && !viewport &&
+                          !pixel && !liar && !menu && !more && !ghost &&
+                          !hidden && !volume && !keyboard &&
+                          !(sharp && argc < 10),
              direct = gpu_memory && !strcmp(argv[7], "direct"),
              four = gpu_memory && !strcmp(argv[7], "four");
   int width = atoi(argv[5]), height = atoi(argv[6]);
@@ -783,6 +786,26 @@ int main(int argc, char **argv) {
   wl_surface_commit(surface);
   settle(display);
   expect("size before the scale", told_width, told_height, width, height);
+
+  if (gone) {
+    /* A desktop that leaves with its last picture just sent: the server finds
+     * out while it draws that one, and what was on the panel stays. */
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_commit(surface);
+    settle(display);
+    wl_surface_attach(surface, buffer(width, height, 0xff102030, false), 0, 0);
+    wl_surface_damage(surface, 0, 0, width, height);
+    wl_callback_destroy(wl_surface_frame(surface));
+    wl_surface_commit(surface);
+    shutdown(wl_display_get_fd(display), SHUT_RD);
+    wl_display_flush(display);
+    usleep(300000);
+    expect("the last picture stays, no black",
+           panel_at(panel_open(argv[2], width, height), width, 500, 500) ==
+               0xff102030u,
+           0, 1, 0);
+    return failed;
+  }
 
   if (under) {
     /* Two windows while Zygone's keyboard is up, as a desktop with one drawn
