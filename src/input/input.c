@@ -166,6 +166,7 @@ bool input_open(struct input *input, bool grab) {
       input->max_y = y.maximum;
       input->pressure = has_bit(a.abs, ABS_MT_PRESSURE);
     } else if (input->key_count < MAX_KEYS && !direct && !is_keyboard(&a) &&
+               !is_mouse(&a) && /* input_new_device() takes all of it */
                (has_bit(a.key, KEY_VOLUMEDOWN) ||
                 has_bit(a.key, KEY_VOLUMEUP) || has_bit(a.key, KEY_POWER))) {
       volume_down |= has_bit(a.key, KEY_VOLUMEDOWN);
