@@ -30,8 +30,6 @@ static void describe(struct wl_resource *resource, const struct panel *panel) {
                       panel->width, panel->height, panel->hz * 1000);
   if (version >= WL_OUTPUT_SCALE_SINCE_VERSION)
     wl_output_send_scale(resource, 1);
-  if (version >= WL_OUTPUT_NAME_SINCE_VERSION)
-    wl_output_send_name(resource, "ZYGONE-1");
   if (version >= WL_OUTPUT_DONE_SINCE_VERSION)
     wl_output_send_done(resource);
 }
@@ -48,6 +46,9 @@ static void output_bind(struct wl_client *client, void *data, uint32_t version,
   wl_resource_set_implementation(resource, &output_impl, data, output_gone);
   wl_list_insert(&((struct server *)data)->outputs,
                  wl_resource_get_link(resource));
+  /* Once for each, and not when the panel turns, says the protocol. */
+  if (version >= WL_OUTPUT_NAME_SINCE_VERSION)
+    wl_output_send_name(resource, "ZYGONE-1");
   describe(resource, panel);
 }
 

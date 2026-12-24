@@ -75,6 +75,33 @@ struct heard {
 };
 static struct heard swipe, pinch, hold;
 
+static int output_names, output_width;
+static void output_geometry(void *data, struct wl_output *of, int x, int y,
+                            int width_mm, int height_mm, int subpixel,
+                            const char *make, const char *model,
+                            int transform) {
+  (void)data, (void)of, (void)x, (void)y, (void)width_mm, (void)height_mm;
+  (void)subpixel, (void)make, (void)model, (void)transform;
+}
+static void output_mode(void *data, struct wl_output *of, uint32_t flags,
+                        int width, int height, int refresh) {
+  (void)data, (void)of, (void)flags, (void)height, (void)refresh;
+  output_width = width;
+}
+static void output_done(void *data, struct wl_output *of) {
+  (void)data, (void)of;
+}
+static void output_scale(void *data, struct wl_output *of, int scale) {
+  (void)data, (void)of, (void)scale;
+}
+static void output_name(void *data, struct wl_output *of, const char *name) {
+  (void)data, (void)of, (void)name;
+  output_names++;
+}
+static const struct wl_output_listener output_listener = {
+    output_geometry, output_mode, output_done,
+    output_scale,    output_name, output_name};
+
 static void seat_can(void *data, struct wl_seat *which, uint32_t what) {
   (void)data;
   (void)which;
@@ -98,6 +125,10 @@ static void global(void *data, struct wl_registry *registry, uint32_t name,
     wl_seat_add_listener(seat, &seat_listener, NULL);
   } else if (!strcmp(interface, xdg_wm_base_interface.name))
     base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+  else if (!strcmp(interface, wl_output_interface.name))
+    wl_output_add_listener(
+        wl_registry_bind(registry, name, &wl_output_interface, 4),
+        &output_listener, NULL);
   else if (!strcmp(interface, wp_presentation_interface.name))
     presentation =
         wl_registry_bind(registry, name, &wp_presentation_interface, 1);
@@ -994,6 +1025,8 @@ int main(int argc, char **argv) {
       settle(display);
     expect("the size told after the turn", told_width, told_height, height,
            width);
+    expect("the output's name, once, and its new width", output_names,
+           output_width, 1, height);
     wl_surface_attach(surface, buffer(height, width, 0, false), 0, 0);
     wl_surface_commit(surface);
     settle(display);
