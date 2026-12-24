@@ -291,6 +291,20 @@ if [ -w /dev/udmabuf ]; then
     server
     check "the window copied by a panel that shows no GPU memory, pixel for pixel" env ARGB=1 timeout 30 "$BIN/scaled" "$T/socket" "$T/image" "$T/touch" "$T/device" $W $H kwin window
     check "the server ends after that" ended
+    FENCE_MS=600 server
+    check "a GPU that takes 600 ms and tells it by a fence of its own: copied again when it is done" timeout 20 "$BIN/ahead" "$T/socket" "$T/image" $W $H late
+    check "the server ends after that" ended
+    if [ -w /sys/kernel/debug/sync/sw_sync ]; then
+        server
+        check "a GPU that never finishes, copied: the server answers, and shows it as it is" timeout 30 "$BIN/ahead" "$T/socket" "$T/image" $W $H stuck
+        check "the server ends after that" ended
+        DIRECT=1 server
+        check "the same on a panel that shows the GPU's memory" timeout 30 "$BIN/ahead" "$T/socket" "$T/image" $W $H stuck
+        check "the server ends after that" ended
+        check "it was copied: the panel's driver may wait for that fence too" grep -q "^frames [1-9]" "$T/log"
+    else
+        echo "skip  a GPU's fences, sw_sync is not here (root, CONFIG_SW_SYNC, debugfs)"
+    fi
 else
     echo "skip  dma-bufs, /dev/udmabuf is not here"
 fi

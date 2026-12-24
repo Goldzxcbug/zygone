@@ -54,17 +54,35 @@ static int drawn(int fd, uint32_t mask, void *data) {
 /* A GPU that puts its fence on the dma-buf (implicit sync) may still be
  * drawing it: shown now, it would be half drawn. The dma-buf polls readable
  * once the fence signals, at once where there is none. The panel keeps the
- * last picture until then, and nobody waits. */
-static bool is_drawn(struct server *server, struct dmabuf *dmabuf) {
-  struct pollfd done = {.fd = dmabuf->fd, .events = POLLIN};
+ * last picture until then, for FENCE_MS at most, and nobody waits. */
+bool direct_drawn(struct server *server, struct dmabuf *dmabuf, int fence) {
+  struct pollfd done = {.fd = fence, .events = POLLIN};
   if (dmabuf->drawing)
     return false;
   if (poll(&done, 1, 0) != 0)
     return true; /* drawn, or a dma-buf that cannot tell */
   dmabuf->server = server;
-  dmabuf->drawing = wl_event_loop_add_fd(server->loop, dmabuf->fd,
-                                         WL_EVENT_READABLE, drawn, dmabuf);
+  dmabuf->drawing = wl_event_loop_add_fd(server->loop, fence, WL_EVENT_READABLE,
+                                         drawn, dmabuf);
   return !dmabuf->drawing;
+}
+
+/* No new picture for FENCE_MS, as a guest's GPU has not finished one: a GPU
+ * that takes longer hangs, or the guest made that fence itself. Counted from
+ * the last picture that went out, not from this one, or a client with a new
+ * one now and then would keep the panel still for good. */
+int direct_give_up(void *data) {
+  struct server *server = data;
+  server->gave_up = true;
+  server_damage_all(server);
+  return 0;
+}
+
+/* A picture went out, so the next may take as long again. */
+static void went_out(struct server *server) {
+  if (server->undrawn)
+    wl_event_source_timer_update(server->undrawn_timer, 0);
+  server->undrawn = server->gave_up = false;
 }
 
 /* The panel still reads the last pictures until it says otherwise. */
@@ -303,9 +321,28 @@ bool direct_show(struct server *server) {
   }
 
   if (!shown_already(server, stack, n)) {
+    int undrawn = 0, late = 0;
     for (int i = 0; i < n; i++)
-      if (!is_drawn(server, next.buffers[i]->dmabuf))
-        return later(server, placed + windows, count - windows, false);
+      if (!direct_drawn(server, next.buffers[i]->dmabuf,
+                        next.buffers[i]->dmabuf->fd)) {
+        undrawn++;
+        next.buffers[i]->late |= server->gave_up;
+        late += next.buffers[i]->late;
+      }
+    /* Not to the panel all the same: its driver may wait for that fence too
+     * (drm_gem_plane_helper_prepare_fb()), and all other pictures behind it. */
+    if (late) {
+      decide("the desktop is copied: the guest's GPU did not finish %d of %d "
+             "surfaces in time",
+             late, n);
+      return false;
+    }
+    if (undrawn) {
+      if (!server->undrawn)
+        wl_event_source_timer_update(server->undrawn_timer, FENCE_MS);
+      server->undrawn = true;
+      return later(server, placed + windows, count - windows, false);
+    }
     if (server->leaving_count == MAX_LEAVING) {
       server->waiting = true; /* the panel is behind, released() goes on */
       return later(server, placed + windows, count - windows, true);
@@ -353,6 +390,7 @@ bool direct_show(struct server *server) {
       close(read);
     }
   }
+  went_out(server);
   int copies = 0;
   for (int i = 0; i < n; i++)
     copies += server->places[i].copied;
@@ -373,6 +411,7 @@ bool direct_show(struct server *server) {
 }
 
 void direct_hide(struct server *server) {
+  went_out(server);
   if (!server->places_count)
     return;
   if (server->leaving_count == MAX_LEAVING) {

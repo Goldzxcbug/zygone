@@ -47,11 +47,44 @@ static void copy_row(const uint32_t *from, uint32_t *to, int count) {
     to[i] = to_rgba(from[i]) | 0xff000000u;
 }
 
+static bool signalled(int fence, int64_t until) {
+  struct pollfd done = {.fd = fence, .events = POLLIN};
+  const int64_t left = until - now_ms();
+  return poll(&done, 1, left > 0 ? (int)left : 0) != 0;
+}
+
+/* Waits for the client's GPU, but not past until: one that hangs, or a fence
+ * that the client made itself, would hold the server for good. The picture is
+ * then read as it is, and once more when it is drawn after all. */
+static void wait_drawn(struct buffer *buffer, struct server *server,
+                       int64_t until) {
+  if (buffer->late)
+    until = 0;
+  if (buffer->fence >= 0 && signalled(buffer->fence, until)) {
+    close(buffer->fence);
+    buffer->fence = -1;
+  }
+  if (buffer->fence < 0 && signalled(buffer->dmabuf->fd, until)) {
+    dmabuf_sync(buffer->dmabuf); /* it waits too, and with no limit */
+    buffer->synced = true;
+    return;
+  }
+  static bool said;
+  if (!said)
+    server_log("a guest's GPU does not finish a picture: it is copied as it "
+               "is, and again when it is done");
+  buffer->late = said = true;
+  /* Adreno's dma-buf has no fence, and would say that it is drawn. */
+  direct_drawn(server, buffer->dmabuf,
+               buffer->fence >= 0 ? buffer->fence : buffer->dmabuf->fd);
+}
+
 /* opaque: its alpha can be left out, as it is in XRGB8888 or over black. clip
- * is in the pixels drawn, density percent of the panel's. */
+ * is in the pixels drawn, density percent of the panel's. until: for
+ * wait_drawn(). */
 static void draw_surface(const struct placed *placed, bool opaque,
                          uint32_t *pixels, int stride, struct rect clip,
-                         int density) {
+                         int density, int64_t until) {
   const struct surface *surface = placed->surface;
   struct buffer *buffer = surface->current.buffer;
   /* Pixels of the buffer, for this many of the panel */
@@ -94,15 +127,8 @@ static void draw_surface(const struct placed *placed, bool opaque,
     source = wl_shm_buffer_get_data(buffer->shm);
     source_stride = wl_shm_buffer_get_stride(buffer->shm);
   } else if (buffer->dmabuf) {
-    if (buffer->fence >= 0) {
-      struct pollfd done = {.fd = buffer->fence, .events = POLLIN};
-      poll(&done, 1, FENCE_MS);
-      close(buffer->fence);
-      buffer->fence = -1;
-    }
     if (!buffer->synced)
-      dmabuf_sync(buffer->dmabuf);
-    buffer->synced = true;
+      wait_drawn(buffer, surface->server, until);
     source = buffer->dmabuf->pixels;
     source_stride = buffer->dmabuf->stride;
   } else {
@@ -212,10 +238,11 @@ void render(struct server *server, uint32_t *pixels, int stride,
     for (int y = damage.y1; y < damage.y2; y++)
       for (int x = damage.x1; x < damage.x2; x++)
         to[(size_t)y * (size_t)to_stride + (size_t)x] = 0xff000000u;
+  const int64_t until = now_ms() + COPY_FENCE_MS; /* for all of them */
   for (int i = first; i < count; i++)
     draw_surface(&placed[i],
                  placed[i].surface->current.buffer->opaque || i <= black, to,
-                 to_stride, damage, density);
+                 to_stride, damage, density, until);
   if (to != pixels)
     for (int y = damage.y1; y < damage.y2; y++)
       memcpy(pixels + (size_t)y * (size_t)stride + damage.x1,
@@ -226,6 +253,7 @@ void render(struct server *server, uint32_t *pixels, int stride,
 void render_alone(const struct placed *placed, int count, uint32_t *pixels,
                   int width, int height, int x, int y, int density) {
   memset(pixels, 0, (size_t)width * (size_t)height * 4);
+  const int64_t until = now_ms() + COPY_FENCE_MS;
   for (int i =
            lowest(placed, 0, count, (struct rect){x, y, x + width, y + height});
        i < count; i++) {
@@ -233,6 +261,6 @@ void render_alone(const struct placed *placed, int count, uint32_t *pixels,
     moved.x -= x;
     moved.y -= y;
     draw_surface(&moved, moved.surface->current.buffer->opaque, pixels, width,
-                 (struct rect){0, 0, width, height}, density);
+                 (struct rect){0, 0, width, height}, density, until);
   }
 }

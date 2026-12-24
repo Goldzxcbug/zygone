@@ -304,8 +304,10 @@ struct server *server_create(int listen_fd, struct panel *panel,
       server->loop, panel->vsync_fd, WL_EVENT_READABLE, refresh, server);
   server->late_timer = wl_event_loop_add_timer(server->loop, late, server);
   server->empty_timer = wl_event_loop_add_timer(server->loop, empty, server);
+  server->undrawn_timer =
+      wl_event_loop_add_timer(server->loop, direct_give_up, server);
   if (!server->vsync_source || !server->late_timer || !server->empty_timer ||
-      !touchpad_init(&server->pad, server) ||
+      !server->undrawn_timer || !touchpad_init(&server->pad, server) ||
       wl_display_init_shm(server->display) < 0 ||
       (listen_fd >= 0 &&
        wl_display_add_socket_fd(server->display, listen_fd) < 0)) {
@@ -360,6 +362,7 @@ void server_destroy(struct server *server) {
   wl_event_source_remove(server->vsync_source);
   wl_event_source_remove(server->late_timer);
   wl_event_source_remove(server->empty_timer);
+  wl_event_source_remove(server->undrawn_timer);
   if (server->watched)
     wl_event_source_remove(server->watched);
   if (server->settings)

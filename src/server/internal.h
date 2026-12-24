@@ -14,6 +14,9 @@
 #define MAX_DEPTH 32 /* of surfaces in surfaces, and popups on popups */
 #define MAX_SCALE 8
 #define FENCE_MS 1000 /* a GPU that takes longer hangs */
+/* The same for a copy, which is waited for in place: touch, the menu and every
+ * client stand still meanwhile. */
+#define COPY_FENCE_MS 250
 /* Pictures that the panel has not given back yet. With the one it shows that
  * is three of a client's, and a client that has four, as wlroots and Mesa do,
  * keeps one to draw into. One less halves a 90 Hz panel: Android has three on
@@ -232,9 +235,12 @@ struct server {
   struct wl_event_source *reading_source;
   bool resend; /* the panel turned: the same pictures go again */
   struct wl_event_source *released_source;
-  bool waiting;        /* for one of them, to show the next */
-  bool cursor_changed; /* its picture, not its place */
-  bool wants_time;     /* a commit wants to hear when it is shown */
+  bool waiting; /* for one of them, to show the next */
+  bool undrawn; /* nothing goes out: the guest's GPU still draws it */
+  bool gave_up; /* and has for FENCE_MS */
+  struct wl_event_source *undrawn_timer; /* until then */
+  bool cursor_changed;                   /* its picture, not its place */
+  bool wants_time; /* a commit wants to hear when it is shown */
 
   /* The panel's size, drawn here when a surface is blended over another, then
    * written out: render.c. NULL until needed. */
@@ -264,6 +270,7 @@ struct buffer {
   struct dmabuf *dmabuf;
   uint32_t pixel;  /* ARGB, as wl_shm's */
   bool synced;     /* a dmabuf, since it was attached */
+  bool late;       /* its GPU took too long: nobody waits for it again */
   int fence;       /* until the client's GPU is done with it, or -1 */
   int holds;       /* by the panel. It goes when they end. */
   uint64_t serial; /* none other has it */
@@ -433,6 +440,10 @@ void direct_finish(struct server *server);
 /* False if this picture has to be copied. */
 bool direct_show(struct server *server);
 void direct_hide(struct server *server);
+/* Whether the GPU that drew it is done, by its fence: the dma-buf itself, or
+ * one of its own. If not, everything is drawn again when it is. */
+bool direct_drawn(struct server *server, struct dmabuf *dmabuf, int fence);
+int direct_give_up(void *data); /* undrawn_timer's */
 
 /* presentation.c */
 void presentation_init(struct server *server);

@@ -381,6 +381,18 @@ static void *read_back(void *data) {
   return NULL;
 }
 
+/* A GPU that takes FENCE_MS for everything, and tells it by a fence of its own,
+ * not on the dma-buf: Adreno's. */
+static int any_fence(struct panel *panel) {
+  (void)panel;
+  const int fence = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
+  const int ms = atoi(getenv("FENCE_MS"));
+  const struct itimerspec when = {
+      .it_value = {ms / 1000, ms % 1000 * 1000000L}};
+  timerfd_settime(fence, 0, &when, NULL);
+  return fence;
+}
+
 static void *adopt(struct panel *panel, int fd, bool whole, int width,
                    int height, int stride) {
   (void)panel;
@@ -580,6 +592,8 @@ int main(int argc, char **argv) {
   panel_view(&panel, getenv("TURN") ? atoi(getenv("TURN")) : 0,
              getenv("ZOOM") ? atoi(getenv("ZOOM")) : 100);
   const int glass_w = panel.glass.width, glass_h = panel.glass.height;
+  if (getenv("FENCE_MS"))
+    panel.any_fence = any_fence;
   int ends[2];
   if (getenv("DIRECT") && pipe2(ends, O_CLOEXEC | O_NONBLOCK) == 0) {
     panel.adopt = adopt;

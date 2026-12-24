@@ -250,7 +250,9 @@ node.
   has not given back yet (`MAX_LEAVING`, counted in transactions). A client that has four, as wlroots and Mesa do, keeps one to draw into.
 - A picture is shown when the guest's GPU is done with it. Most kernel drivers put a fence on the buffer for that.
   Adreno's does not, so `kgsl.c` asks it for one on the client's own last job, through the client's own open file,
-  which root borrows with `pidfd_getfd()`.
+  which root borrows with `pidfd_getfd()`. A GPU that does not finish holds the panel for 1 s (`FENCE_MS`), and then
+  the picture is copied as it is: SurfaceFlinger never gets a buffer whose fence is open. A copy is waited for in place,
+  so for 250 ms at most (`COPY_FENCE_MS`).
 - Everything else is drawn by the CPU into one of four pictures of our own, and only where something changed: each
   remembers what it missed while the others were shown (`ring.c`). They are memory that is "written rarely", which
   the phones here do not keep in the CPU's cache. The window's own buffer is cached on the Galaxy M14, and Android
