@@ -14,14 +14,25 @@ import java.lang.reflect.Method;
  */
 final class Backlight {
     /** level is 0 to 255. Returns what was used, or null when nothing worked. */
-    static String set(int level) throws Exception {
+    static String set(int level) {
         // Drivers may skip a write of the level they remember, and the panel may have lost it.
         String way = null;
         for (int step : level == 0 ? new int[] {0} : new int[] {0, level}) {
-            way = surfaceFlinger(step) ? "SurfaceFlinger" : aidl(step) ? "lights HAL (AIDL)"
-                    : hidl(step) ? "lights HAL (HIDL)" : null;
+            way = works(() -> surfaceFlinger(step)) ? "SurfaceFlinger"
+                    : works(() -> aidl(step)) ? "lights HAL (AIDL)"
+                    : works(() -> hidl(step)) ? "lights HAL (HIDL)" : null;
         }
         return way;
+    }
+
+    /** One that fails is not the way here: the next is tried, and a phone with none keeps its guest. */
+    private static boolean works(java.util.concurrent.Callable<Boolean> way) {
+        try {
+            return way.call();
+        } catch (Exception e) {
+            System.err.println("backlight: " + e);
+            return false;
+        }
     }
 
     /** Turns the panel itself on or off. */

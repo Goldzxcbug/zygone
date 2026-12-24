@@ -200,10 +200,14 @@ public final class Screen {
     }
 
     /** Called by serve() for the power key, while Android's UI is gone. -1 is off, else the backlight. */
-    private static void power(int backlight) throws Exception {
+    private static void power(int backlight) {
         if (backlight < 0)
             Backlight.set(0);
-        Backlight.power(backlight >= 0);
+        try {
+            Backlight.power(backlight >= 0);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.err.println("only the backlight goes off and on: " + e); // no reason to end the takeover
+        }
         if (backlight >= 0)
             Backlight.set(Screen.backlight >= 0 ? Screen.backlight : backlight); // the panel loses it when off
     }
