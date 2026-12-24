@@ -2359,6 +2359,21 @@ int main(int argc, char **argv) {
     settle(display);
     expect("a tap is a click", left_down, left_up, 1, 1);
     usleep(400000);
+    if (argc > 8) { /* the server's pid: it is busy while the finger lifts */
+      left_down = left_up = 0;
+      finger_at(touch, 0, 300, 800, true);
+      usleep(20000);
+      kill((pid_t)atoi(argv[8]), SIGSTOP);
+      usleep(50000);
+      finger_at(touch, 0, -1, 0, true);
+      usleep(150000);
+      kill((pid_t)atoi(argv[8]), SIGCONT);
+      usleep(300000);
+      settle(display);
+      expect("so is one while the server was busy", left_down, left_up, 1, 1);
+      left_down = left_up = 1;
+      usleep(400000);
+    }
     tap(touch, 2);
     usleep(300000);
     settle(display);

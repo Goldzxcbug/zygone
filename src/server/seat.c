@@ -685,6 +685,7 @@ bool server_add_pad(struct server *server, int fd,
     return false;
   }
   device->touch = touch;
+  touch->own.fd = fd;
   ask_device(touch);
   return true;
 }
@@ -744,6 +745,7 @@ void seat_drop(struct server *server) {
     close(touch->fd);
     free(touch);
     server->touch_device = NULL;
+    server->pad.fd = -1;
   }
 }
 
@@ -792,6 +794,7 @@ bool server_add_touch(struct server *server, int fd, int max_x, int max_y,
     return false;
   }
   server->touch_device = device;
+  server->pad.fd = fd;
   return true;
 }
 

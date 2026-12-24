@@ -34,6 +34,7 @@
 
 #include <linux/input-event-codes.h>
 #include <math.h>
+#include <poll.h>
 
 #define TAP_MS 180 /* a tap's touch, at most */
 /* From a tap to the touch that drags. */
@@ -189,7 +190,14 @@ static void tap_event(struct pad *pad, enum event event,
 }
 
 static int tap_time(void *data) {
-  tap_event(data, TIME, NULL);
+  struct pad *pad = data;
+  /* libwayland runs timers first. After a picture that took long to copy, the
+   * lift that makes this a tap may have come in time, and still wait. */
+  struct pollfd came = {.fd = pad->fd, .events = POLLIN};
+  if (poll(&came, 1, 0) > 0 && came.revents & POLLIN)
+    wl_event_source_timer_update(pad->tap_timer, 1);
+  else
+    tap_event(pad, TIME, NULL);
   return 0;
 }
 
@@ -584,6 +592,7 @@ void touchpad_cancel(struct pad *pad) {
 
 bool touchpad_init(struct pad *pad, struct server *server) {
   pad->server = server;
+  pad->fd = -1;
   pad->tap = TAP_IDLE;
   pad->tap_timer = wl_event_loop_add_timer(server->loop, tap_time, pad);
   pad->hold_timer = wl_event_loop_add_timer(server->loop, hold_time, pad);

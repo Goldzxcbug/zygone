@@ -89,6 +89,7 @@ struct pad_finger {
  */
 struct pad {
   struct server *server;
+  int fd;               /* where its events come from, or -1 */
   bool on;              /* it moves the mouse; a real one always does */
   double width, height; /* in panel pixels, 0 for the touchscreen: the panel */
   struct pad_finger fingers[MAX_FINGERS];
