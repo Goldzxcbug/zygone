@@ -148,8 +148,9 @@ static void popup_position(struct xdg_surface *xdg,
   x += p->dx;
   y += p->dy;
 
-  /* shortcut: always slides into the panel, whatever the client allows. Add
-   * flipping if menus end up on top of the button that opened them. */
+  /* shortcut: always slides into the panel, above Zygone's keyboard while it is
+   * up, whatever the client allows. Add flipping if menus end up on top of the
+   * button that opened them. */
   int px = 0, py = 0;
   const int scale = xdg_surface_scale(xdg);
   if (xdg->parent && xdg->parent->surface) {
@@ -157,9 +158,10 @@ static void popup_position(struct xdg_surface *xdg,
     px = px / scale + xdg->parent->geometry.x1;
     py = py / scale + xdg->parent->geometry.y1;
   }
-  const struct panel *panel = xdg->surface->server->panel;
-  xdg->x = clamp(x + px, p->width, panel->width / scale) - px;
-  xdg->y = clamp(y + py, p->height, panel->height / scale) - py;
+  const struct server *server = xdg->surface->server;
+  const int height = server->panel->height - osk_height(server);
+  xdg->x = clamp(x + px, p->width, server->panel->width / scale) - px;
+  xdg->y = clamp(y + py, p->height, height / scale) - py;
   xdg_popup_send_configure(xdg->role, xdg->x, xdg->y, p->width, p->height);
 }
 

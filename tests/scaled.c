@@ -149,6 +149,22 @@ static void closed(void *data, struct xdg_toplevel *toplevel) {
 static const struct xdg_toplevel_listener toplevel_listener = {
     .configure = size, .close = closed};
 
+static int popup_bottom;
+static void placed(void *data, struct xdg_popup *popup, int x, int y, int width,
+                   int height) {
+  (void)data;
+  (void)popup;
+  (void)x;
+  (void)width;
+  popup_bottom = y + height;
+}
+static void dismissed(void *data, struct xdg_popup *popup) {
+  (void)data;
+  (void)popup;
+}
+static const struct xdg_popup_listener popup_listener = {
+    .configure = placed, .popup_done = dismissed};
+
 static int told_scale; /* in 120ths */
 static void preferred(void *data, struct wp_fractional_scale_v1 *of,
                       uint32_t scale) {
@@ -1518,6 +1534,21 @@ int main(int argc, char **argv) {
            panel_at(seen, width, width / 2, 0) == 0xff204060u,
            panel_at(seen, width, width / 2, height - tall - 1) == 0xff204060u,
            1, 1);
+    /* A menu opened downwards from its bottom line: not under the keyboard. */
+    struct xdg_positioner *place = xdg_wm_base_create_positioner(base);
+    xdg_positioner_set_size(place, 100, 200);
+    xdg_positioner_set_anchor_rect(place, 100, height - tall - 10, 10, 10);
+    xdg_positioner_set_anchor(place, XDG_POSITIONER_ANCHOR_BOTTOM);
+    xdg_positioner_set_gravity(place, XDG_POSITIONER_GRAVITY_BOTTOM);
+    struct xdg_surface *menu = xdg_wm_base_get_xdg_surface(
+        base, wl_compositor_create_surface(compositor));
+    struct xdg_popup *popup = xdg_surface_get_popup(menu, xdg, place);
+    xdg_popup_add_listener(popup, &popup_listener, NULL);
+    settle(display);
+    expect("a menu's bottom is above the keyboard", popup_bottom, 0,
+           height - tall, 0);
+    xdg_popup_destroy(popup);
+    xdg_surface_destroy(menu);
 
     if (!keys_turn) { /* a key held while the touchscreen changes its ways */
       double x, w;
