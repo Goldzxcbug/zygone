@@ -332,13 +332,26 @@ static void close_files(const struct guest_fds *fds) {
     close(fds->control);
 }
 
+/* A container's root may write here too, and a folder of its by one of our
+ * names would keep us from starting at every boot. It goes aside: what is in it
+ * is not ours to delete. */
+static void clear(const char *path) {
+  char aside[96];
+  if (unlink(path) == 0 || errno == ENOENT)
+    return;
+  snprintf(aside, sizeof(aside), "%s-in-the-way-%lld", path,
+           (long long)time(NULL));
+  printf("%s was in the way: %s\n", path,
+         rename(path, aside) == 0 ? "moved aside" : strerror(errno));
+}
+
 /* The folder stays: a container's bind mount needs it to be there. */
 static void remove_files(void) {
-  unlink(HOST_SOCKET);
-  unlink(HOST_FRESH);
-  unlink(HOST_SPEAKER);
-  unlink(HOST_CONTROL);
-  unlink(HOST_ENV);
+  clear(HOST_SOCKET);
+  clear(HOST_FRESH);
+  clear(HOST_SPEAKER);
+  clear(HOST_CONTROL);
+  clear(HOST_ENV);
 }
 
 static bool files_failed(struct guest_fds *fds, const char *what) {
@@ -351,7 +364,7 @@ static bool files_failed(struct guest_fds *fds, const char *what) {
 /* The socket, the pipes and the env file, in Zygone's own folder, which a
  * container gets with a bind mount. The socket gets its name last, so a desktop
  * that starts the moment it appears finds it listening, and the rest there. */
-static bool make_files(struct guest_fds *fds) {
+static bool fill_folder(struct guest_fds *fds) {
   static const char env[] =
       "# Written by zygone: where the guest finds the screen.\n"
       "export WAYLAND_DISPLAY=" GUEST_SOCKET "\n";
@@ -363,33 +376,30 @@ static bool make_files(struct guest_fds *fds) {
     return files_failed(fds, HOST_DIR);
   chmod(HOST_DIR, 0755);
   /* A socket left by a zygone that crashed would pass for this one. */
-  unlink(HOST_SOCKET);
-  unlink(HOST_FRESH);
+  remove_files();
   fds->listen = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   /* Any user of the guest may use the screen, like the one person in front of
    * it. */
   if (fds->listen < 0 ||
       bind(fds->listen, (const struct sockaddr *)&address, sizeof(address)) <
           0 ||
-      listen(fds->listen, 16) < 0 || chmod(HOST_FRESH, 0666) < 0)
+      listen(fds->listen, 16) < 0)
     return files_failed(fds, HOST_SOCKET);
-  unlink(HOST_SPEAKER);
   /* Open for writing too, or it would end whenever the guest closes it. */
   fds->speaker =
-      mkfifo(HOST_SPEAKER, 0666) == 0 && chmod(HOST_SPEAKER, 0666) == 0
-          ? open(HOST_SPEAKER, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+      mkfifo(HOST_SPEAKER, 0666) == 0
+          ? open(HOST_SPEAKER, O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
           : -1;
   if (fds->speaker < 0)
     return files_failed(fds, HOST_SPEAKER);
   /* Now, while it is empty. A pipe cannot be made smaller than what is in it,
    * and a guest may fill it before anybody plays it. */
   fcntl(fds->speaker, F_SETPIPE_SZ, SPEAKER_PIPE_BYTES);
-  unlink(HOST_CONTROL);
   /* Anybody may write a setting, as anybody may use the screen. Nobody else
    * reads it: what one wrote is not another's to take. */
   fds->control =
-      mkfifo(HOST_CONTROL, 0622) == 0 && chmod(HOST_CONTROL, 0622) == 0
-          ? open(HOST_CONTROL, O_RDWR | O_NONBLOCK | O_CLOEXEC)
+      mkfifo(HOST_CONTROL, 0622) == 0
+          ? open(HOST_CONTROL, O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
           : -1;
   if (fds->control < 0)
     return files_failed(fds, HOST_CONTROL);
@@ -397,6 +407,16 @@ static bool make_files(struct guest_fds *fds) {
       rename(HOST_FRESH, HOST_SOCKET) < 0)
     return files_failed(fds, HOST_SOCKET);
   return true;
+}
+
+/* The modes are the umask's, 0666 for the socket, and no file is changed by its
+ * path: a container's root may have put a link to one of the phone's own files
+ * in its place by then. */
+static bool make_files(struct guest_fds *fds) {
+  const mode_t before = umask(0111);
+  const bool made = fill_folder(fds);
+  umask(before);
+  return made;
 }
 
 /* When that process began, in clock ticks after boot, 0 if it is gone: a

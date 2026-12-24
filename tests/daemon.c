@@ -11,6 +11,7 @@
 #define HOST_DIR "./guest"
 
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -22,6 +23,15 @@ static pid_t reap(pid_t pid, int *status, int options) {
   return options & WNOHANG ? 0 : pause();
 }
 #define waitpid reap
+
+/* A container's root that puts a link in the place of a pipe just made. */
+static const char *link_to;
+static int make_pipe(const char *path, mode_t mode) {
+  const int made = mkfifo(path, mode);
+  return link_to && (unlink(path) < 0 || symlink(link_to, path) < 0) ? -1
+                                                                     : made;
+}
+#define mkfifo make_pipe
 
 /* app_process is one of the things only a phone has: see exec_java() below. */
 #define exec_java exec_real_java
@@ -238,6 +248,41 @@ static bool late_answer(void) {
          ask(getpid(), "taking over", 0) == 1 && access(REQUEST, F_OK) < 0;
 }
 
+static bool folder_links(void) {
+  struct guest_fds fds;
+  struct stat st = {0};
+  if (!write_file("./secret", "", 0, 0600))
+    return false;
+  link_to = "../secret";
+  const bool made = make_files(&fds);
+  link_to = NULL;
+  return !made && stat("./secret", &st) == 0 && (st.st_mode & 0777) == 0600;
+}
+
+static bool folder_in_the_way(void) {
+  static const struct {
+    const char *path;
+    mode_t mode;
+  } files[] = {{HOST_DIR, 0755},
+               {HOST_SOCKET, 0666},
+               {HOST_SPEAKER, 0666},
+               {HOST_CONTROL, 0622},
+               {HOST_ENV, 0644}};
+  struct guest_fds fds;
+  struct stat st;
+  remove_files();
+  umask(077);
+  if (mkdir(HOST_DIR, 0755) < 0 && errno != EEXIST)
+    return false;
+  if (mkdir(HOST_SPEAKER, 0755) < 0 || mkdir(HOST_SPEAKER "/x", 0755) < 0 ||
+      !make_files(&fds))
+    return false;
+  for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+    if (stat(files[i].path, &st) < 0 || (st.st_mode & 0777) != files[i].mode)
+      return false;
+  return true;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -301,6 +346,9 @@ static const struct {
     {"nobody has the panel right after Volume Down", rests},
     {"a daemon that starts has no pid yet, not the last one's", stale_pid},
     {"a takeover that nobody answered does not happen later", late_answer},
+    {"a link in the guest's folder changes no file of the phone", folder_links},
+    {"a folder in the way of a pipe is moved aside, and the modes are right",
+     folder_in_the_way},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };
