@@ -27,6 +27,18 @@ static pid_t reap(pid_t pid, int *status, int options) {
 #define exec_java exec_real_java
 #include "../src/core/proc.c"
 #undef exec_java
+
+/* A client that ends right after its namespace was read. */
+static pid_t dying;
+static bool admits(struct owner *owner, pid_t pid, bool ours) {
+  const bool admitted = owner_admit(owner, pid, ours);
+  if (dying > 0 && pid == dying) {
+    kill(pid, SIGKILL);
+    waitpid(pid, NULL, 0);
+  }
+  return admitted;
+}
+#define owner_admit admits
 #include "../src/session/session.c"
 
 #include <sys/mman.h>
@@ -126,6 +138,26 @@ static bool unkillable(void) {
   return true;
 }
 
+/* It shows nothing until the visit ends. */
+static void idle(void) {
+  struct control_message message;
+  while (hears(&message)) {
+  }
+}
+static bool dead_owner(void) {
+  struct daemon d = {.splash = -1, .init = -1, .signal_fd = -1};
+  play_screen = idle;
+  if (!make_files(&d.guest))
+    return false;
+  dying = fork();
+  if (dying == 0) {
+    connected();
+    pause();
+  }
+  const int first = let_in(&d);
+  return first < 0 || visit(&d, first) == END_GUEST;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -182,6 +214,8 @@ static const struct {
     {"a screen process that reads nothing does not hold the daemon",
      deaf_screen},
     {"a child that the kernel holds does not hold the daemon", unkillable},
+    {"a client that ends while it is let in does not keep the screen",
+     dead_owner},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

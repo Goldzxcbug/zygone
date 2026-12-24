@@ -403,7 +403,11 @@ static int let_in(struct daemon *d) {
     peer.pid = 0;
   const bool ours = d->splash > 0 && peer.pid == d->splash;
   const unsigned long long had = d->owner.ns;
-  if (owner_admit(&d->owner, peer.pid, ours)) {
+  /* Before its namespace: of one that goes right after that, a start read later
+   * would be 0, which every process that is gone has, and it would count as
+   * alive for good. */
+  const unsigned long long start = started(peer.pid);
+  if (start && owner_admit(&d->owner, peer.pid, ours)) {
     const int room = (int)(sizeof(d->let) / sizeof(d->let[0]));
     if (d->let_count == room) { /* those gone make room */
       int kept = 0;
@@ -415,7 +419,7 @@ static int let_in(struct daemon *d) {
       d->let_count = kept;
     }
     if (d->let_count < room) {
-      d->let_start[d->let_count] = started(peer.pid);
+      d->let_start[d->let_count] = start;
       d->let[d->let_count++] = peer.pid;
     } else
       printf("%d clients this visit: pid %d gets no GPU file\n", room,
