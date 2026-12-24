@@ -558,7 +558,10 @@ struct pressed input_pressed(struct input *input, int index) {
       continue;
     const bool press = events[i].value == 1;
     pressed.volume_up |= press && events[i].code == KEY_VOLUMEUP;
-    pressed.volume_down |= press && events[i].code == KEY_VOLUMEDOWN;
+    if (press && events[i].code == KEY_VOLUMEDOWN) {
+      pressed.volume_down = true;
+      pressed.volume_down_released = false; /* down again, and maybe held */
+    }
     pressed.volume_down_released |=
         events[i].value == 0 && events[i].code == KEY_VOLUMEDOWN;
     pressed.power |= press && events[i].code == KEY_POWER;

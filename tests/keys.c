@@ -41,8 +41,16 @@ int main(void) {
          input_pressed(&input, 0).volume_down_released, true);
   struct pollfd fd = {.fd = input.keys[0], .events = POLLIN};
   expect("and it wakes nobody again", poll(&fd, 1, 0) > 0, false);
+
   send(phone[1], 1);
-  expect("the phone's own is heard", input_pressed(&input, 1).volume_down,
-         true);
+  send(phone[1], 0);
+  send(phone[1], 1);
+  struct pressed pressed = input_pressed(&input, 1);
+  expect("the phone's own, a tap and then a hold, read at once",
+         pressed.volume_down, true);
+  expect("it is held", pressed.volume_down_released, false);
+  send(phone[1], 0);
+  pressed = input_pressed(&input, 1);
+  expect("until it is let go", pressed.volume_down_released, true);
   return failed;
 }
