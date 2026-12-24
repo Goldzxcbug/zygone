@@ -5,6 +5,7 @@
  * SOCKET */
 #include "../src/server/panel.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <fractional-scale-v1-client-protocol.h>
 #include <linux-dmabuf-client-protocol.h>
@@ -1255,6 +1256,19 @@ static void odd_order(struct wl_display *display) {
     fail("a selection was lost with a seat, or a device could not go");
 }
 
+/* Half a megabyte of answers before it reads the first: a desktop that is busy
+ * gets as much from a mouse, and must not be ended for it. */
+static void reads_late(struct wl_display *display) {
+  for (int i = 0; i < 20000; i++) {
+    wl_callback_destroy(wl_display_sync(display));
+    while (i % 100 == 0 && wl_display_flush(display) < 0 && errno == EAGAIN)
+      usleep(1000);
+  }
+  usleep(100000);
+  if (wl_display_roundtrip(display) < 0)
+    fail("a client that read late was ended");
+}
+
 /* Another client, whose globals replace this one's. */
 static struct wl_display *another(void) {
   struct wl_display *display = wl_display_connect(socket_path);
@@ -1338,7 +1352,7 @@ int main(int argc, char **argv) {
       twice,         far_layers,     cut_pixel,
       pulled_layer,  two_scales,     shrink_gone,
       cached_back,   crowd,          many,
-      see_through,   shredded,
+      see_through,   shredded,       reads_late,
   };
   if (argc != 2)
     return 2;

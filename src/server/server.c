@@ -310,6 +310,10 @@ struct server *server_create(int listen_fd, struct panel *panel,
     free(server);
     return NULL;
   }
+  /* For a client that is busy and reads nothing for a while. With libwayland's
+   * 4 KiB a mouse at 1000 Hz ended a desktop that stood still for half a
+   * second. KWin gives its clients as much. */
+  wl_display_set_default_max_buffer_size(server->display, 1 << 20);
   server->client_created.notify = client_created;
   wl_display_add_client_created_listener(server->display,
                                          &server->client_created);
