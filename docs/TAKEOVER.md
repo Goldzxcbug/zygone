@@ -17,8 +17,9 @@ answer it can give is under [takeover](USAGE.md#takeover).
 
 ## What happens
 
-Going in, Android's UI and `netd` stop, Android's firewall and routing rules are emptied, the start screen
-shows, and the container (re)boots with Zygone's folder bound to `/run/zygone`.
+Going in, Android's UI and `netd` stop, Android's firewall and routing rules are emptied, and the container
+(re)boots with Zygone's folder bound to `/run/zygone`. The screen is black until `droidspaces start` has
+returned, up to 45 seconds, and then the start screen shows.
 
 The start screen says "Starting" and the container's name, and waits 90 seconds for a first window. If the
 desktop's connection ends, it comes back saying "Waiting for" the container: if the container is not running
@@ -31,7 +32,8 @@ ends the visit.
 
 ## Going back
 
-- Hold Volume Down for 5 seconds, any time, also on the start screen.
+- Hold Volume Down for 5 seconds, any time from the start screen on. While the screen is still black nobody
+  reads the keys: press it again once the start screen shows.
 - Android in [Zygone's menu](INPUT.md#zygones-menu).
 - `/data/local/zygone/bin/zygone stop`, or the desktop ends.
 
