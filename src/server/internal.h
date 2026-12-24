@@ -138,6 +138,7 @@ struct osk {
   int held_from;      /* the layer before that key went down */
   bool used;          /* another key went down while it was held */
   int mods[4];        /* Shift, Ctrl, Alt, Super: off, once or locked */
+  bool spent[4];      /* ... and whether a key went down since */
   struct {
     const struct osk_key *key; /* NULL when it is on none */
     int layer, row, col;       /* where that key was */

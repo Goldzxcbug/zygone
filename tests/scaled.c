@@ -566,7 +566,7 @@ static void pen_key(const char *path, int code, int down) {
 }
 
 /* The keys a wl_keyboard got, as pressed and released. */
-static uint32_t keys_got[32];
+static uint32_t keys_got[64];
 static int keys_count;
 static void keymap(void *data, struct wl_keyboard *keyboard, uint32_t format,
                    int fd, uint32_t size) {
@@ -597,7 +597,7 @@ static void key(void *data, struct wl_keyboard *keyboard, uint32_t serial,
   (void)keyboard;
   (void)serial;
   (void)time;
-  if (keys_count < 32)
+  if (keys_count < 64)
     keys_got[keys_count++] = code * 2 + state; /* the code, and down or up */
 }
 static void modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial,
@@ -1670,6 +1670,15 @@ int main(int argc, char **argv) {
         {0, 3, OSK_SHIFT, 0, true, true},   /* Shift, once */
         {0, 3, OSK_SHIFT, 0, true, true},   /* locked: Caps Lock */
         {0, 3, OSK_SHIFT, 0, true, true},   /* off */
+        {0, 4, OSK_BOTTOM, 0, true, true},  /* ?123 */
+        {0, 2, OSK_TEN, 3, true, false},    /* ~, and before it is up ... */
+        {1, 4, OSK_BOTTOM, 5, true, true},  /* ... /, which is no ? */
+        {0, 2, OSK_TEN, 3, false, true},    /* ~ let go */
+        {0, 4, OSK_BOTTOM, 0, true, true},  /* ABC */
+        {0, 1, OSK_TEN, 0, true, false},    /* q, and before it is up ... */
+        {1, 3, OSK_SHIFT, 0, true, true},   /* ... Shift, once */
+        {0, 1, OSK_TEN, 0, false, true},    /* q let go: Shift stays */
+        {0, 3, OSK_SHIFT, 5, true, true},   /* b, which gets it */
         {0, 4, OSK_BOTTOM, 1, true, true},  /* Fn */
         {0, 4, OSK_BOTTOM, 2, true, true},  /* Hide, beside Fn */
     };
@@ -1717,7 +1726,19 @@ int main(int argc, char **argv) {
                                       KEY_CAPSLOCK * 2 + 1,
                                       KEY_CAPSLOCK * 2, /* is Caps Lock */
                                       KEY_CAPSLOCK * 2 + 1,
-                                      KEY_CAPSLOCK * 2}; /* off */
+                                      KEY_CAPSLOCK * 2, /* off */
+                                      KEY_LEFTSHIFT * 2 + 1,
+                                      KEY_GRAVE * 2 + 1, /* ~ */
+                                      KEY_LEFTSHIFT * 2,
+                                      KEY_SLASH * 2 + 1,
+                                      KEY_SLASH * 2, /* / under it */
+                                      KEY_GRAVE * 2,
+                                      KEY_Q * 2 + 1,
+                                      KEY_LEFTSHIFT * 2 + 1,
+                                      KEY_Q * 2,
+                                      KEY_B * 2 + 1, /* q, then B */
+                                      KEY_B * 2,
+                                      KEY_LEFTSHIFT * 2};
     const int count = (int)(sizeof(wanted) / sizeof(wanted[0]));
     for (int i = 0; i < 40 && keys_count < count; i++) {
       usleep(50000);

@@ -406,6 +406,7 @@ static void cycle(struct server *server, int m) {
   int *state = &server->osk.mods[m];
   const uint16_t code = modifier_keys[m];
   if (*state == OFF) {
+    server->osk.spent[m] = false;
     keyboard_key(server, code, true);
   } else if (*state == ONCE && code == KEY_LEFTSHIFT) {
     keyboard_key(server, code, false);
@@ -419,12 +420,23 @@ static void cycle(struct server *server, int m) {
   *state = (*state + 1) % 3;
 }
 
-/* After a key that is not a modifier: those that were once are off. */
+/* After a key that is not a modifier: those that were once are off. One tapped
+ * while that key was still down waits for its own. */
 static void drop_once(struct server *server) {
   for (int m = 0; m < MODS; m++)
-    if (server->osk.mods[m] == ONCE) {
+    if (server->osk.mods[m] == ONCE && server->osk.spent[m]) {
       keyboard_key(server, modifier_keys[m], false);
       server->osk.mods[m] = OFF;
+    }
+}
+
+/* The Shift that a key such as ~ brought is its alone: a finger still on it
+ * must not make the next key's / a ?. */
+static void end_own_shift(struct server *server) {
+  for (int i = 0; i < MAX_FINGERS; i++)
+    if (server->osk.fingers[i].shift) {
+      server->osk.fingers[i].shift = false;
+      keyboard_key(server, KEY_LEFTSHIFT, false);
     }
 }
 
@@ -456,7 +468,8 @@ static void press(struct server *server, int finger, int r, int i) {
   osk->fingers[finger].layer = osk->layer;
   osk->fingers[finger].row = r;
   osk->fingers[finger].col = i;
-  osk->fingers[finger].shift = false;
+  if (key->does == TYPE)
+    end_own_shift(server);
   const int m = modifier(key);
   if (key->does == HIDE) {
     /* on the lift */
@@ -471,6 +484,7 @@ static void press(struct server *server, int finger, int r, int i) {
       osk->fingers[finger].shift = true;
     }
     keyboard_key(server, key->code, true);
+    memset(osk->spent, true, sizeof(osk->spent));
   }
 }
 
@@ -494,6 +508,7 @@ static void lift(struct server *server, int finger) {
     keyboard_key(server, key->code, false);
     if (osk->fingers[finger].shift)
       keyboard_key(server, KEY_LEFTSHIFT, false);
+    osk->fingers[finger].shift = false;
     drop_once(server);
   }
 }
@@ -558,6 +573,7 @@ void osk_release(struct server *server) {
         keyboard_key(server, KEY_LEFTSHIFT, false);
     }
     osk->fingers[i].key = NULL;
+    osk->fingers[i].shift = false;
   }
   for (int m = 0; m < MODS; m++)
     while (osk->mods[m] != OFF)

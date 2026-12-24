@@ -252,13 +252,14 @@ Shift `KEY_LEFTSHIFT`, Ctrl `KEY_LEFTCTRL`, Alt `KEY_LEFTALT`, Super `KEY_LEFTME
 - **Each tap moves off, once, locked, off.** No double-tap timer, so the result never depends on speed.
 - **Ctrl, Alt, Super**: entering once sends the key down; returning to off sends it up. The client sees a person
   holding the key. Once goes back to off after the key up of the next non-modifier key (character, space, Esc, Tab,
-  arrow, F, nav or Enter). Several once modifiers combine and drop together: Ctrl once, Alt once, then T is
-  Ctrl+Alt+T. Locked stays down until tapped.
+  arrow, F, nav or Enter), not of one that was down before it. Several once modifiers combine and drop together:
+  Ctrl once, Alt once, then T is Ctrl+Alt+T. Locked stays down until tapped.
 - **Shift**: once works as above. Locked is **Caps Lock**: on entering it, send `KEY_LEFTSHIFT` up, then
   `KEY_CAPSLOCK` down and up; on leaving it, `KEY_CAPSLOCK` down and up again. Caps changes letters only, so locked
   Shift never turns `-` into `_` in the middle of a command.
 - **A "+Shift" character with Shift off** (`|`, `$`, `@`...): send `KEY_LEFTSHIFT` down, the key down; on lift the
-  key up, then `KEY_LEFTSHIFT` up. With Shift once or locked nothing extra is sent.
+  key up, then `KEY_LEFTSHIFT` up. If another key goes down before that, `KEY_LEFTSHIFT` goes up first: it is not
+  that key's. With Shift once or locked nothing extra is sent.
 - **Labels follow the state.** Shift once: every key shows its shifted label (q to Q, `-` to `_`, `/` to `?`,
   `1` to `!`, `=` to `+`). Caps Lock: letters only. "+Shift" keys look the same either way. Ctrl, Alt and Super do
   not change labels.
