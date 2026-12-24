@@ -45,14 +45,16 @@ static AAudioStream *open_stream(void) {
 static void *play(void *data) {
   const int fd = (int)(intptr_t)data;
   char bytes[RATE / 100 * FRAME];
-  size_t used = 0;
+  size_t used = 0, lost = 0; /* lost: frames since the last try to open one */
   AAudioStream *stream = NULL;
   for (;;) {
     struct pollfd wait = {.fd = fd, .events = POLLIN};
-    const int ready = poll(&wait, 1, stream ? QUIET_MS : -1);
+    const int ready = poll(&wait, 1, stream || used ? QUIET_MS : -1);
     if (ready == 0) {
-      AAudioStream_close(stream);
+      if (stream)
+        AAudioStream_close(stream);
       stream = NULL;
+      used = 0; /* part of a frame: it would make noise of all that follows */
       continue;
     }
     const ssize_t size =
@@ -65,8 +67,17 @@ static void *play(void *data) {
     const size_t frames = used / FRAME;
     if (frames == 0)
       continue;
-    if (!stream && !(stream = open_stream()))
-      sleep(1); /* and what came is lost, so that the guest does not block */
+    /* Without a speaker what came is lost, at the pace it would have played, so
+     * that a guest that times its video by the sound goes on. Every second of
+     * it another try. */
+    if (!stream && lost == 0)
+      stream = open_stream();
+    if (!stream) {
+      usleep((useconds_t)(frames * 1000000 / RATE));
+      lost = lost + frames < RATE ? lost + frames : 0;
+    } else {
+      lost = 0;
+    }
     /* An error is mostly that headphones came or went. The next one is opened
      * on the new device. */
     if (stream &&
