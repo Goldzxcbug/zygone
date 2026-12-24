@@ -1731,7 +1731,9 @@ int main(int argc, char **argv) {
         {0, 1, OSK_TEN, 0, true, false},    /* q, and before it is up ... */
         {1, 3, OSK_SHIFT, 0, true, true},   /* ... Shift, once */
         {0, 1, OSK_TEN, 0, false, true},    /* q let go: Shift stays */
-        {0, 3, OSK_SHIFT, 5, true, true},   /* b, which gets it */
+        {0, 3, OSK_SHIFT, 5, true, false},  /* b, which gets it, and ... */
+        {1, 3, OSK_SHIFT, 3, true, true},   /* ... before it is up c, plain */
+        {0, 3, OSK_SHIFT, 5, false, true},  /* b let go */
         {0, 4, OSK_BOTTOM, 1, true, true},  /* Fn */
         {0, 4, OSK_BOTTOM, 2, true, true},  /* Hide, beside Fn */
     };
@@ -1790,8 +1792,10 @@ int main(int argc, char **argv) {
                                       KEY_LEFTSHIFT * 2 + 1,
                                       KEY_Q * 2,
                                       KEY_B * 2 + 1, /* q, then B */
-                                      KEY_B * 2,
-                                      KEY_LEFTSHIFT * 2};
+                                      KEY_LEFTSHIFT * 2,
+                                      KEY_C * 2 + 1,
+                                      KEY_C * 2, /* and c */
+                                      KEY_B * 2};
     const int count = (int)(sizeof(wanted) / sizeof(wanted[0]));
     for (int i = 0; i < 40 && keys_count < count; i++) {
       usleep(50000);

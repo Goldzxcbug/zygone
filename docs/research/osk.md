@@ -252,8 +252,8 @@ Shift `KEY_LEFTSHIFT`, Ctrl `KEY_LEFTCTRL`, Alt `KEY_LEFTALT`, Super `KEY_LEFTME
 - **Each tap moves off, once, locked, off.** No double-tap timer, so the result never depends on speed.
 - **Ctrl, Alt, Super**: entering once sends the key down; returning to off sends it up. The client sees a person
   holding the key. Once goes back to off after the key up of the next non-modifier key (character, space, Esc, Tab,
-  arrow, F, nav or Enter), not of one that was down before it. Several once modifiers combine and drop together:
-  Ctrl once, Alt once, then T is Ctrl+Alt+T. Locked stays down until tapped.
+  arrow, F, nav or Enter), or as another goes down before that. One that was down before it does not count. Several
+  once modifiers combine and drop together: Ctrl once, Alt once, then T is Ctrl+Alt+T. Locked stays down until tapped.
 - **Shift**: once works as above. Locked is **Caps Lock**: on entering it, send `KEY_LEFTSHIFT` up, then
   `KEY_CAPSLOCK` down and up; on leaving it, `KEY_CAPSLOCK` down and up again. Caps changes letters only, so locked
   Shift never turns `-` into `_` in the middle of a command.

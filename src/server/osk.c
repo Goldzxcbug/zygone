@@ -415,8 +415,9 @@ static void cycle(struct server *server, int m) {
   *state = (*state + 1) % 3;
 }
 
-/* After a key that is not a modifier: those that were once are off. One tapped
- * while that key was still down waits for its own. */
+/* Those that were once and had their key are off: as it lifts, or as the next
+ * goes down before that, or Ctrl, C and a quick D would be Ctrl+D too. One
+ * tapped while an older key was still down waits for its own. */
 static void drop_once(struct server *server) {
   for (int m = 0; m < MODS; m++)
     if (server->osk.mods[m] == ONCE && server->osk.spent[m]) {
@@ -473,6 +474,7 @@ static void press(struct server *server, int finger, int r, int i) {
   } else if (m >= 0) {
     cycle(server, m);
   } else {
+    drop_once(server);
     /* Caps Lock is not Shift: | needs it then too. */
     if (key->flags & PLUS_SHIFT && osk->mods[0] != ONCE) {
       keyboard_key(server, KEY_LEFTSHIFT, true);
