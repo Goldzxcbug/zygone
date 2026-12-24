@@ -41,7 +41,7 @@ jobs:
       run:
         shell: bash
     steps:
-    # Without git in the image, checkout downloads a tarball with no submodules
+    # Without git in the image, checkout cannot take submodules, and stops
     - name: Install git
       run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
 

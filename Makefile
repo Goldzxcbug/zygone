@@ -17,7 +17,8 @@ VERSION := $(shell sed -n 's/^\#define ZG_VERSION "\(.*\)"/\1/p' src/include/zyg
 # git's default grows with the object count.
 GIT_REV := $(or $(shell git rev-parse --short=12 HEAD 2>/dev/null),unknown)
 # The help's "Built on" is __DATE__ and __TIME__, which the compilers take from SOURCE_DATE_EPOCH, in
-# UTC, when it is set. The commit's time makes one commit always give the same file.
+# UTC, when it is set. With the commit's time, one commit in one folder always gives the same file. In
+# another folder only the build ID differs, which hashes the folder's name.
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null)
 ifneq ($(SOURCE_DATE_EPOCH),)
   export SOURCE_DATE_EPOCH
@@ -26,8 +27,8 @@ endif
 WARN := -Wall -Wextra -Werror
 CFLAGS ?= -O2 -g
 
-# Where each part runs. host: this machine, for the tests. static64: the zygone program, the same
-# file on the phone and in the guest. static32: the same for a phone whose kernel is 32-bit ARM.
+# Where each part runs. host: this machine, for the tests. static64: the zygone program, on the
+# phone. static32: the same for a phone whose kernel is 32-bit ARM.
 # android64 and android32: the library app_process loads.
 PLATFORMS := host static64 static32 android64 android32
 CC_host := cc
@@ -98,6 +99,7 @@ help:
 	@echo "Zygone v$(VERSION)"
 	@echo "make          build output/zygone, the one file for the phone"
 	@echo "make armhf    build output/zygone-armhf, for a phone with a 32-bit ARM kernel"
+	@echo "make app      build the companion app, output/zygone-app-v$(VERSION)-COMMIT.apk"
 	@echo "make module        both, as a Magisk/KernelSU zip, output/zygone-v$(VERSION)-COMMIT.zip"
 	@echo "make host     build the tests for this machine"
 	@echo "make check    build and run the tests"

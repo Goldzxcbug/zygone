@@ -27,7 +27,7 @@ make module          # output/zygone, output/zygone-armhf, and the module zip of
 
 The musl compilers there are Debian's cross GCC with Debian's musl, behind an `aarch64-linux-musl-gcc` and
 an `arm-linux-musleabihf-gcc` in `/usr/local/bin`. The SDK and NDK go to `/opt/android-sdk`, or to
-`ANDROID_HOME` when it is set.
+`ANDROID_HOME` with `sudo ANDROID_HOME=... scripts/setup-debian.sh`: sudo does not pass on one that is only set.
 
 Seen on 18 December: the script, `make all-tarball` (now `make module`), `make check`, `make check-asan` and `make format` on a
 fresh clone in a Debian 13 container. That container had the compilers and the JDK from before, and the
