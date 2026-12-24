@@ -203,8 +203,9 @@ Settings take one of two ways in. `zygone mouse`, `touchpad`, `rotate` and `scal
 file in `/data/local/zygone` and send the running `zygone` `SIGUSR1`. A line in the guest's
 `/run/zygone/control`, which is `/data/local/zygone/guest/control` on the phone, is read by the server
 (`settings.c`), which drops whatever is not exactly a setting and sends `SCREEN_SETTING`, only the last of each
-kind in 50 ms, so that a flood cannot keep `zygone` writing. `zygone` checks the range again and writes the same file. Either way it then sends
-the kept settings to the screen process, which applies them at once.
+kind in 50 ms, so that a flood cannot keep `zygone` writing. `zygone` checks the range again and writes the same file. After a command it sends
+the kept settings to the screen process, after a line in the pipe or a tap in the menu only that one, and the screen
+process applies them at once.
 
 ## The server
 

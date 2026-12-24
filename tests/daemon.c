@@ -193,6 +193,23 @@ static bool log_flood(void) {
   return *said == REFUSED && st.st_size > 0 && st.st_size <= LOG_MOST + 4096;
 }
 
+/* Zoom in the menu, after four fingers made the touchscreen a touchpad, which
+ * the daemon is not told. The kept one would undo it. */
+static void zooms(void) {
+  struct control_message message;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  while (hears(&message) && message.type != CONTROL_PIN) {
+  }
+  says((struct screen_message){
+      .type = SCREEN_SETTING, .setting = CONTROL_ZOOM, .value = 125});
+  shutdown(4, SHUT_WR); /* the daemon answers, and then ends the visit */
+  while (hears(&message))
+    *said += message.type == CONTROL_ZOOM && message.zoom == 125 ? 1 : 100;
+}
+static bool one_setting(void) {
+  return keep_number(TOUCHPAD, 0) && visited(zooms) == END_GUEST && *said == 1;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -252,6 +269,7 @@ static const struct {
     {"a client that ends while it is let in does not keep the screen",
      dead_owner},
     {"a refused guest does not fill the phone with the log", log_flood},
+    {"a setting from the menu brings back no other", one_setting},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

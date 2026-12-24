@@ -215,6 +215,19 @@ static void send_mouse(int screen_fd) {
     send_fd(screen_fd, &cutout, sizeof(cutout), -1);
 }
 
+/* Only the one that was asked for. A tap of four fingers makes the touchscreen
+ * a touchpad for this visit alone, and the kept ones would undo it. */
+static void send_setting(int screen_fd, int kind, int value) {
+  const struct control_message message = {.type = kind,
+                                          .speed = value,
+                                          .touchpad = value,
+                                          .turn = value,
+                                          .zoom = value,
+                                          .button = value,
+                                          .cutout = value};
+  send_fd(screen_fd, &message, sizeof(message), -1);
+}
+
 static void send_devices(int screen_fd, struct input *input) {
   int fd;
   bool keyboard, mouse;
@@ -739,7 +752,7 @@ static enum end visit(struct daemon *d, int first) {
     }
     if (message.type == SCREEN_SETTING) {
       if (keep_setting(message.setting, message.value))
-        send_mouse(pair[0]);
+        send_setting(pair[0], message.setting, message.value);
       continue;
     }
     if (message.type == SCREEN_LEAVE) {
