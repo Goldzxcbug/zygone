@@ -1351,17 +1351,25 @@ static bool dense(struct panel *panel, int density) {
 }
 
 void layer_view(struct panel *panel, int turn, int zoom) {
-  panel_view(panel, turn, zoom);
-  if (panel->lock != lock)
-    return; /* drawing into the window's own pictures, which do not turn */
-  if (!own_again(panel)) {
-    /* The ones before have another size. lock() fails without any, and the
-     * server ends. */
-    LOGE("no pictures of our own at the new size");
-    pthread_mutex_lock(&ring_mutex);
-    own_free();
-    pthread_mutex_unlock(&ring_mutex);
+  const struct panel before = *panel;
+  if (panel->lock != lock) {
+    panel_view(panel, 0, 100); /* the window's own pictures do not turn */
+    return;
   }
+  panel_view(panel, turn, zoom);
+  if (own_again(panel))
+    return;
+  LOGE("no pictures of our own at the new size");
+  /* The ones before are still there: with the turn and zoom they are for, the
+   * guest goes on. Not when the camera's lines came or went, which is another
+   * size too. lock() fails without any then, and the server ends. */
+  panel_view(panel, before.turn, before.zoom);
+  panel->density = before.density;
+  if (panel->width == before.width && panel->height == before.height)
+    return;
+  pthread_mutex_lock(&ring_mutex);
+  own_free();
+  pthread_mutex_unlock(&ring_mutex);
 }
 
 void layer_init(struct panel *panel, ANativeWindow *on) {
@@ -1381,6 +1389,7 @@ void layer_init(struct panel *panel, ANativeWindow *on) {
     panel->dense = dense;
   } else {
     LOGE("no pictures of our own: drawing into the window's");
+    panel_view(panel, 0, 100); /* which do not turn, and have its size */
   }
   menu_layer = ASurfaceControl_createFromWindow(window, "zygone menu");
   button_layer = ASurfaceControl_createFromWindow(window, "zygone button");
