@@ -30,6 +30,8 @@ public final class Screen {
     private static int backlight = -1; // 0 to 255 while the panel is ours, else -1: Android's UI runs
     private static int width, height; // the panel's own way up
     private static int androidTurn; // how far Android has turned the panel clockwise, 0 to 270
+    // Held for as long as we are: a proxy that the garbage collector takes away takes its linkToDeath() along.
+    private static IBinder flinger, windows;
     private static boolean heard; // a turn came from the watcher: newer than what watchRotation() returned
 
     public static void main(String[] args) throws Exception {
@@ -58,7 +60,7 @@ public final class Screen {
      */
     private static void leaveWithSurfaceFlinger() {
         try {
-            IBinder flinger = (IBinder) Class.forName("android.os.ServiceManager")
+            flinger = (IBinder) Class.forName("android.os.ServiceManager")
                     .getMethod("checkService", String.class).invoke(null, "SurfaceFlinger");
             if (flinger == null)
                 throw new IllegalStateException("no SurfaceFlinger service");
@@ -118,6 +120,7 @@ public final class Screen {
                 }
                 return;
             }
+            windows = service;
             if (RESETS_TURN)
                 service.linkToDeath(() -> androidTurned(0), 0);
             Object manager = Class.forName("android.view.IWindowManager$Stub")
