@@ -246,12 +246,19 @@ int clawd_run(const char *socket, int seconds, const char *status) {
   xdg_toplevel_set_title(toplevel, "Clawd");
   wl_surface_commit(c.surface);
 
-  while (!c.failed && !(c.status && c.covered) &&
-         (!c.start_ms || now_ms() - c.start_ms < c.length_ms))
-    if (wl_display_dispatch(display) < 0) {
+  while (!c.failed && !(c.status && c.covered)) {
+    /* Not by his frames alone: a hidden window gets none, and with the panel
+     * dark a takeover without a desktop would never end. */
+    const long long left =
+        c.length_ms - (c.start_ms ? now_ms() - c.start_ms : 0);
+    if (left <= 0)
+      break;
+    const struct timespec wait = {left / 1000, left % 1000 * 1000000};
+    if (wl_display_dispatch_timeout(display, &wait) < 0) {
       fprintf(stderr, "the screen went away\n");
       return 1;
     }
+  }
   const double elapsed = (double)(now_ms() - c.start_ms) / 1000;
   printf("%dx%d, %d frames, %.1f fps\n", c.width, c.height, c.frames,
          c.frames / elapsed);

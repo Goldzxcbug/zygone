@@ -43,6 +43,12 @@ check "Clawd runs" timeout 10 "$BIN/clawd" "$T/socket" 2
 check "Clawd's picture" python3 tests/test_clawd.py "$T/image" $W $H
 check "the server ends after the last window" ended
 
+# Hidden he hears nothing, and his time runs out all the same: a takeover's splash has to end in the dark too.
+HIDE=1 server
+(sleep 1; kill -USR2 $SERVER) &
+check "Clawd's time ends while he is hidden" timeout 10 "$BIN/clawd" "$T/socket" 2
+check "the server ends after him" ended
+
 # Turned, the panel is wider than tall, and the height decides his size.
 TURN=90 server
 check "Clawd on a panel turned 90" timeout 10 "$BIN/clawd" "$T/socket" 2
