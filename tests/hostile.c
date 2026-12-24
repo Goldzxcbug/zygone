@@ -849,6 +849,41 @@ static void shown_again(struct wl_display *display) {
     fail("a GPU's buffer attached twice was not given back once");
 }
 
+static void told(void *data, struct wl_callback *callback, uint32_t time) {
+  (void)callback, (void)time;
+  *(int *)data = 1;
+}
+static const struct wl_callback_listener told_listener = {told};
+
+/* A desynced surface in a synced one waits for its parent. Once that is not
+ * synced any more there is nothing to wait for, and it is told to draw. */
+static void unsynced_below(struct wl_display *display) {
+  struct wl_surface *window_surface,
+      *middle = wl_compositor_create_surface(compositor),
+      *inner = wl_compositor_create_surface(compositor);
+  window(display, &window_surface);
+  const int fd = memfd_create("unsynced", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(window_surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(window_surface);
+  struct wl_subsurface *sub =
+      wl_subcompositor_get_subsurface(subcompositor, middle, window_surface);
+  wl_subsurface_set_desync(
+      wl_subcompositor_get_subsurface(subcompositor, inner, middle));
+  int drawn = 0;
+  wl_callback_add_listener(wl_surface_frame(inner), &told_listener, &drawn);
+  wl_surface_commit(inner);
+  wl_subsurface_set_desync(sub);
+  for (int i = 0; i < 20 && !drawn; i++) {
+    if (wl_display_roundtrip(display) < 0)
+      break;
+    usleep(10000);
+  }
+  if (!drawn)
+    fail("a surface waits for a parent that is not synced any more");
+}
+
 static void two_views(struct wl_display *display) {
   struct wl_surface *surface;
   viewed(display, &surface);
@@ -1434,27 +1469,70 @@ static void typed_over(struct wl_display *display) {
 
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
-      far,           narrow,         roles,
-      joined,        joined_popups,  shrink,
-      numbers,       nested,         popups,
-      cursors,       posing,         asking,
-      tall,          wide,           shifted,
-      huge,          negative,       planes,
-      formats,       nothing_added,  pulled,
-      minus_source,  empty_source,   half_unset,
-      half_pixels,   far_source,     empty_dest,
-      minus_dest,    huge_scale,     cached_out,
-      two_views,     orphan,         stretched,
-      odd_pixels,    constrained,    gestured,
-      mimes,         reused,         stale,
-      dragged,       drag_selection, actions,
-      actions_twice, finished,       offer_actions,
-      odd_order,     vanishing,      deep,
-      twice,         far_layers,     cut_pixel,
-      pulled_layer,  two_scales,     shrink_gone,
-      cached_back,   crowd,          many,
-      see_through,   shredded,       reads_late,
-      typed_over,    attached_again, shown_again,
+      far,
+      narrow,
+      roles,
+      joined,
+      joined_popups,
+      shrink,
+      numbers,
+      nested,
+      popups,
+      cursors,
+      posing,
+      asking,
+      tall,
+      wide,
+      shifted,
+      huge,
+      negative,
+      planes,
+      formats,
+      nothing_added,
+      pulled,
+      minus_source,
+      empty_source,
+      half_unset,
+      half_pixels,
+      far_source,
+      empty_dest,
+      minus_dest,
+      huge_scale,
+      cached_out,
+      two_views,
+      orphan,
+      stretched,
+      odd_pixels,
+      constrained,
+      gestured,
+      mimes,
+      reused,
+      stale,
+      dragged,
+      drag_selection,
+      actions,
+      actions_twice,
+      finished,
+      offer_actions,
+      odd_order,
+      vanishing,
+      deep,
+      twice,
+      far_layers,
+      cut_pixel,
+      pulled_layer,
+      two_scales,
+      shrink_gone,
+      cached_back,
+      crowd,
+      many,
+      see_through,
+      shredded,
+      reads_late,
+      typed_over,
+      attached_again,
+      shown_again,
+      unsynced_below,
   };
   if (argc != 2)
     return 2;

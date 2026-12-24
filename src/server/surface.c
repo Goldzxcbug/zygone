@@ -619,15 +619,27 @@ static void sub_set_sync(struct wl_client *client,
   ((struct subsurface *)wl_resource_get_user_data(resource))->sync = true;
 }
 
+/* What waited for a parent is shown now, and so is what waited below it for the
+ * same one: a client there may draw nothing more until it is. */
+static void unsynced(struct surface *surface) {
+  struct subsurface *sub = surface->sub;
+  if (is_sync(surface))
+    return;
+  if (sub && sub->has_cached) {
+    sub->has_cached = false;
+    apply(surface, &surface->cached);
+  }
+  wl_list_for_each(sub, &surface->below, link) unsynced(sub->surface);
+  wl_list_for_each(sub, &surface->above, link) unsynced(sub->surface);
+}
+
 static void sub_set_desync(struct wl_client *client,
                            struct wl_resource *resource) {
   (void)client;
   struct subsurface *sub = wl_resource_get_user_data(resource);
   sub->sync = false;
-  if (sub->surface && sub->has_cached && !is_sync(sub->surface)) {
-    sub->has_cached = false;
-    apply(sub->surface, &sub->surface->cached);
-  }
+  if (sub->surface)
+    unsynced(sub->surface);
 }
 
 static const struct wl_subsurface_interface subsurface_impl = {
@@ -643,12 +655,12 @@ static void sub_free(struct wl_resource *resource) {
   struct subsurface *sub = wl_resource_get_user_data(resource);
   wl_list_remove(&sub->link);
   wl_list_remove(&sub->parent_destroyed.link);
+  sub->parent = NULL;
   if (sub->surface) {
-    sub->surface->sub = NULL;
     /* It waits for no parent now. Left there, a later subsurface would show
      * it with a viewport that was checked against another buffer. */
-    if (sub->has_cached)
-      apply(sub->surface, &sub->surface->cached);
+    unsynced(sub->surface);
+    sub->surface->sub = NULL;
     server_damage_all(sub->surface->server);
   }
   free(sub);
