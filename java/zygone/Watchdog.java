@@ -15,24 +15,25 @@ import java.util.Map;
  * since then. Since Android 15 it keeps each observer's count in a file, serialized, and no longer in
  * the property zygone reads too (CrashRecovery's PackageWatchdog.java, android-15.0.0_r1 to 17.0.0_r2).
  *
- * usage: Watchdog NOW_MS START_MS, uptime now and crashrecovery.boot_mitigation_start, both in ms.
- * Exits 0 when a takeover is safe, 1 when it is not, 2 when the file cannot be understood.
+ * usage: Watchdog FILE NOW_MS START_MS, uptime now and crashrecovery.boot_mitigation_start, both in ms.
+ * Exits 10 when a takeover is safe, 11 when it is not, 12 when the file cannot be understood. Never 0:
+ * app_process ends with that when Java did not start, or found no such class (AndroidRuntime.cpp).
  */
 public final class Watchdog {
-    private static final String FILE = "/metadata/watchdog/mitigation_count.txt";
     private static final long WINDOW_MS = 3600_000; // DEFAULT_DEESCALATION_WINDOW_MS
 
     public static void main(String[] args) {
-        int verdict = verdict(new File(FILE), Long.parseLong(args[0]), Long.parseLong(args[1]));
+        int verdict = verdict(new File(args[0]), Long.parseLong(args[1]), Long.parseLong(args[2]));
         if (verdict == 2)
-            System.err.println("cannot read " + FILE);
-        System.exit(verdict);
+            System.err.println("cannot read " + args[0]);
+        System.exit(10 + verdict);
     }
 
     public static int verdict(File file, long now, long start) {
         // Past the window, the next start of system_server resets every count before it looks at
         // them. The property is not kept over a reboot, which makes start 0 then.
-        if (now - start > WINDOW_MS || !file.exists())
+        // Not !exists(), which is also the answer when we may not look.
+        if (now - start > WINDOW_MS || Files.notExists(file.toPath()))
             return 0;
         try {
             byte[] bytes = Files.readAllBytes(file.toPath());

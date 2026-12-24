@@ -59,8 +59,15 @@ static const char *const RESCUE_COUNTS[] = {
     "crashrecovery.boot_mitigation_count", "sys.boot_mitigation_count"};
 
 /* Since Android 15 the count is in a file the property no longer follows: see
- * Watchdog.java. 0 safe, 1 not, 2 not known. */
+ * Watchdog.java, which ends with 10 more than this. 0 safe, 1 not, 2 not known,
+ * which is also what it is when Java did not run. */
+#define MITIGATIONS "/metadata/watchdog/mitigation_count.txt"
+
 static int watchdog(void) {
+  /* Asked here, as root: a phone without the file is safe, and Java, the system
+   * user, might not be let into the folder to see that. */
+  if (access(MITIGATIONS, F_OK) < 0 && errno == ENOENT)
+    return 0;
   char start[32] = "0", now[32];
   struct timespec
       t; /* SystemClock.uptimeMillis(), which PackageWatchdog uses */
@@ -72,11 +79,13 @@ static int watchdog(void) {
     strcpy(start, "0");
   const pid_t pid = fork();
   if (pid == 0)
-    exec_java(3, (const char *const[]){"zygone.Watchdog", now, start, NULL});
+    exec_java(3, (const char *const[]){"zygone.Watchdog", MITIGATIONS, now,
+                                       start, NULL});
   int status;
   if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
     return 2;
-  return WEXITSTATUS(status) <= 1 ? WEXITSTATUS(status) : 2;
+  const int verdict = WEXITSTATUS(status) - 10;
+  return verdict == 0 || verdict == 1 ? verdict : 2;
 }
 
 bool takeover_allowed(void) {

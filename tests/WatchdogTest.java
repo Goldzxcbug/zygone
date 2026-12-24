@@ -53,6 +53,12 @@ public final class WatchdogTest {
         expect("the older number, 0", zygone.Watchdog.verdict(text(dir, "nought", "0"), now, now - 1), 0);
         expect("anything else fails closed",
                 zygone.Watchdog.verdict(text(dir, "junk", "\u00ac\u00ed junk"), now, now - 1), 2);
+        // A folder nobody can look into, for root too: a link to itself.
+        File loop = new File(dir, "loop");
+        Files.deleteIfExists(loop.toPath());
+        Files.createSymbolicLink(loop.toPath(), loop.toPath());
+        expect("a file we may not look at fails closed", zygone.Watchdog.verdict(new File(loop, "count"), now, now - 1),
+                2);
         System.exit(failed);
     }
 }
