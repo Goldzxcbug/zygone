@@ -1138,14 +1138,14 @@ static bool show(struct panel *panel, struct shown *stack, int count,
 static struct ring ring;
 static AHardwareBuffer *own[RING_SIZE];
 static pthread_mutex_t ring_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t ring_freed = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t ring_freed; /* made by layer_init() */
 static int drawn = -1;
 static int own_stride;
 static unsigned int set; /* counts own_again()'s, under the mutex */
 
 static uint32_t *lock(struct panel *panel, struct rect *damage, int *stride) {
   struct timespec until;
-  clock_gettime(CLOCK_REALTIME, &until);
+  clock_gettime(CLOCK_MONOTONIC, &until);
   until.tv_sec++;
   pthread_mutex_lock(&ring_mutex);
   while ((drawn = ring_take(&ring, damage)) < 0)
@@ -1375,6 +1375,13 @@ void layer_view(struct panel *panel, int turn, int zoom) {
 void layer_init(struct panel *panel, ANativeWindow *on) {
   window = on;
   the_panel = panel;
+  /* Not by the wall clock, which also counts while the phone sleeps, and which
+   * the network or a guest sets: a jump there would end the visit in lock(). */
+  pthread_condattr_t clock;
+  pthread_condattr_init(&clock);
+  pthread_condattr_setclock(&clock, CLOCK_MONOTONIC);
+  pthread_cond_init(&ring_freed, &clock);
+  pthread_condattr_destroy(&clock);
   pixels_layer = ASurfaceControl_createFromWindow(window, "zygone pixels");
   void *android = dlopen("libandroid.so", RTLD_NOW);
   if (android)
