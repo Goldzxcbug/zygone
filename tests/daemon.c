@@ -210,6 +210,20 @@ static bool one_setting(void) {
   return keep_number(TOUCHPAD, 0) && visited(zooms) == END_GUEST && *said == 1;
 }
 
+/* The rest after Volume Down, with a desktop that tries again at once. */
+static bool rests(void) {
+  struct daemon d;
+  if (!make_files(&d.guest))
+    return false;
+  const pid_t guest = fork();
+  while (guest == 0)
+    close(connected());
+  const long long since = now_ms();
+  drain(d.guest.listen);
+  kill(guest, SIGKILL);
+  return now_ms() - since >= REST_SECONDS * 1000LL;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -270,6 +284,7 @@ static const struct {
      dead_owner},
     {"a refused guest does not fill the phone with the log", log_flood},
     {"a setting from the menu brings back no other", one_setting},
+    {"nobody has the panel right after Volume Down", rests},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

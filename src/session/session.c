@@ -826,7 +826,9 @@ static enum end visit(struct daemon *d, int first) {
 }
 
 static void drain(int listen_fd) {
-  for (int i = 0; i < REST_SECONDS * 10; i++) {
+  /* By the clock: a desktop that tries again at once would use up a count. */
+  const long long until = now_ms() + REST_SECONDS * 1000LL;
+  while (now_ms() < until) {
     struct pollfd fd = {.fd = listen_fd, .events = POLLIN};
     if (poll(&fd, 1, 100) > 0) {
       const int client = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC);
