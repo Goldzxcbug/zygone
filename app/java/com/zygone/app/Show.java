@@ -22,8 +22,8 @@ public final class Show extends Activity {
     private static final String SCRIPT = "[ -f " + ZYGONE + " ] || exit " + NO_MODULE + "; "
             + ZYGONE + " status || exit " + NO_DAEMON + "; "
             + ZYGONE + " show || exit " + NO_DESKTOP;
-    // Longer than a root manager waits for its user, and than `zygone show` for the daemon.
-    private static final int SECONDS = 40;
+    // Longer than a root manager waits for its user, 60 at most in Magisk, and than `zygone show` for the daemon.
+    private static final int SECONDS = 70;
     private static final int TOAST_MS = 3500; // Toast.LENGTH_LONG
 
     @Override
