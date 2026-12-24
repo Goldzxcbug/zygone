@@ -212,8 +212,11 @@ public final class Screen {
         } catch (ReflectiveOperationException | RuntimeException e) {
             System.err.println("only the backlight goes off and on: " + e); // no reason to end the takeover
         }
-        if (backlight >= 0)
-            Backlight.set(Screen.backlight >= 0 ? Screen.backlight : backlight); // the panel loses it when off
+        if (backlight >= 0) {
+            if (Screen.backlight < 0) // a takeover of a desktop that was shown: the panel is ours from now on
+                Screen.backlight = backlight;
+            Backlight.set(Screen.backlight); // the panel loses it when off
+        }
     }
 
     /**
