@@ -27,8 +27,7 @@ again within 40 seconds Android comes back, and if it is, its desktop gets the 9
 window closes, a desktop has 10 seconds to show a new one.
 
 Without `-n` Zygone knows no container, so it neither waits for one that restarts nor stops one: Android comes
-back when the desktop ends. A desktop that was already shown when the takeover began has 2 seconds, not 10, for
-a new window.
+back when the desktop ends.
 
 A guest reboot, from its desktop or its shell, falls under the same 40 seconds: the rebooted container gets
 the same folder, and its desktop connects to the socket that was there all along. Logging out of the desktop

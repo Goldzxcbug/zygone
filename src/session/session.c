@@ -738,6 +738,12 @@ static enum end visit(struct daemon *d, int first) {
             continue;
           backlight = level;
           ours = true;
+          /* Android's way back takes half a minute: a desktop that restarts
+           * gets the time it has in every other takeover. */
+          send_fd(pair[0],
+                  &(const struct control_message){.type = CONTROL_EMPTY,
+                                                  .empty_ms = EMPTY_BOOTED_MS},
+                  sizeof(struct control_message), -1);
           /* SurfaceFlinger turned the panel off and on, without its light,
            * and Android may have switched the touchscreen off on its way */
           power(pair[0], true, backlight);

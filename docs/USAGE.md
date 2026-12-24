@@ -58,7 +58,7 @@ Settings are kept, and a running zygone changes at once.
   its PID namespace (the phone and its chroots share one). A program from anywhere else is refused, with a
   line in the log, until that visit ends. Sound has no such rule.
 - **A visit** begins when the first program connects. Its first picture is shown at once over Android's UI. It
-  ends when no window has been there for 2 seconds (10 for a desktop that connected during a takeover), or on
+  ends when no window has been there for 2 seconds (10 during a takeover), or on
   `/data/local/zygone/bin/zygone stop`.
 - **Without a takeover**, Back to Android or Volume Down held for 5 seconds only hides the desktop. It stays
   connected until [`/data/local/zygone/bin/zygone show`](#show) or the [app](INSTALL.md#the-app). While it is

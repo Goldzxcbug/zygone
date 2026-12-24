@@ -166,7 +166,7 @@ may take the terminal with it.
 2. More clients from the same guest are let in and handed over during the visit.
 3. The first window with a picture: the server sends `SCREEN_PICTURE`. `zygone` grabs the touchscreen, and
    answers with its descriptor. The layer becomes visible.
-4. The visit ends when no window has been there for 2 seconds (10 if it began during a takeover, `EMPTY_MS` and
+4. The visit ends when no window has been there for 2 seconds (10 during a takeover, `EMPTY_MS` and
    `EMPTY_BOOTED_MS`), when its clients leave before a window, on `stop`, and in a takeover on Back to Android or
    Volume Down held. The touchscreen and the UI go back first.
    Then `zygone` waits again. Without a takeover those two hide instead: `CONTROL_HIDE` makes the screen

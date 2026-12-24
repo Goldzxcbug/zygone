@@ -254,6 +254,9 @@ static bool obey(int control_fd, struct screen *screen) {
     else
       server_log("a client came without its connection");
     break;
+  case CONTROL_EMPTY:
+    server_empty_ms(screen->server, message.empty_ms);
+    break;
   case CONTROL_HIDE:
     server_hide(screen->server);
     call(screen, screen->hide, 0);

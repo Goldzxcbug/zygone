@@ -119,7 +119,12 @@ static int connected(void) {
 
 /* A visit whose first client is this test, until the daemon ends it. */
 static enum end visited(void (*screen)(void)) {
-  struct daemon d = {.splash = -1, .init = -1, .signal_fd = -1};
+  struct daemon d = {.splash = -1, .init = -1};
+  sigset_t signals;
+  sigemptyset(&signals);
+  sigaddset(&signals, SIGUSR2);
+  sigprocmask(SIG_BLOCK, &signals, NULL);
+  d.signal_fd = signalfd(-1, &signals, SFD_CLOEXEC);
   play_screen = screen;
   if (!make_files(&d.guest))
     return END_FAILED;
@@ -284,6 +289,21 @@ static bool folder_in_the_way(void) {
   return true;
 }
 
+/* `zygone takeover` for a desktop that is shown already. */
+static void taken_over(void) {
+  struct control_message message;
+  says((struct screen_message){.type = SCREEN_PICTURE});
+  while (hears(&message) && message.type != CONTROL_PIN) {
+  }
+  kill(getppid(), SIGUSR2);
+  while (!*said && hears(&message))
+    *said = message.type == CONTROL_EMPTY ? message.empty_ms : 0;
+}
+static bool time_to_restart(void) {
+  return write_file(REQUEST, "takeover\n", 9, 0600) &&
+         visited(taken_over) == END_GUEST && *said == EMPTY_BOOTED_MS;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -350,6 +370,8 @@ static const struct {
     {"a link in the guest's folder changes no file of the phone", folder_links},
     {"a folder in the way of a pipe is moved aside, and the modes are right",
      folder_in_the_way},
+    {"a takeover of a desktop that is shown gives it time to restart",
+     time_to_restart},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };

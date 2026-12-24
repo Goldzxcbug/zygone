@@ -239,6 +239,10 @@ void server_mapped_changed(struct server *server) {
   server_damage_all(server);
 }
 
+void server_empty_ms(struct server *server, int ms) {
+  server->events.empty_ms = ms;
+}
+
 void server_show(struct server *server) {
   server->shown = true;
   server_damage_all(server);

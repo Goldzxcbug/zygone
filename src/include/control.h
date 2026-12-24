@@ -60,6 +60,7 @@ enum control_type {
                        or put back */
   CONTROL_CUTOUT,   /* the picture goes under the camera too, or not */
   CONTROL_CLIENT,   /* with a client's connection, which the root side let in */
+  CONTROL_EMPTY,    /* how long the panel stays the guest's with no window */
   CONTROL_BRIGHTNESS, /* never sent: a setting the screen process makes
                          itself, in percent */
 };
@@ -92,6 +93,7 @@ struct control_message {
   int32_t pin;                      /* PIN: 1 to hold it, 0 to put it back */
   int32_t cutout;                   /* CUTOUT: 1 under the camera too, or 0 */
   int32_t pid;                      /* GPU */
+  int32_t empty_ms;                 /* EMPTY */
   int32_t touchpad;                 /* TOUCHPAD: 1 or 0 */
   int32_t turn;                     /* TURN: 0, 90, 180 or 270, clockwise */
   int32_t zoom;                     /* ZOOM: percent, ZOOM_LEAST to ZOOM_MOST */

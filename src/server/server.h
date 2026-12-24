@@ -47,6 +47,8 @@ void server_watch(struct server *server, int fd,
  * each one that is a setting to events.setting. fd stays open while it runs.
  */
 void server_settings(struct server *server, int fd);
+/* Another events.empty_ms, from the next time that the last window goes. */
+void server_empty_ms(struct server *server, int ms);
 void server_show(struct server *server);
 /* Android's UI shows again while the guest stays connected: no frame is asked
  * for, and no touchscreen, keyboard or mouse is read. server_show() and a new
