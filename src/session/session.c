@@ -39,6 +39,12 @@
 #define ANSWER ZG_DIR "/answer"     /* and what the daemon answered */
 #define SHOWN "shown"               /* its yes to `zygone show` */
 
+/* A refused guest that connects again and again adds a line each time, some
+ * megabytes a second, until /data is full. */
+#define LOG_MOST (1024 * 1024)
+/* Appended to: after trim_log() a write goes to the new end, not the old. */
+#define LOG_FLAGS (O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC)
+
 /* After Volume Down, a desktop that restarts itself must not take the panel
  * right back. */
 #define REST_SECONDS 5
@@ -74,6 +80,16 @@
 #define RESTORE_AT_BOOT_SECONDS 600
 
 static sigset_t blocked;
+static bool logging; /* standard output is LOG */
+
+/* The screen process writes there too, so the file is looked at, not what we
+ * write. */
+static void trim_log(void) {
+  struct stat st;
+  if (logging && fstat(STDOUT_FILENO, &st) == 0 && st.st_size > LOG_MOST &&
+      ftruncate(STDOUT_FILENO, 0) == 0)
+    printf("the log was full, and begins again here\n");
+}
 
 static bool kept(const char *path, int32_t *number) {
   FILE *file = fopen(path, "re");
@@ -565,6 +581,7 @@ static enum end visit(struct daemon *d, int first) {
   enum end end = END_GUEST;
 
   for (bool done = false; !done;) {
+    trim_log();
     const bool crowd = unread(pair[0]) > CROWD_BYTES;
     struct pollfd fds[4 + MAX_KEYS] = {
         {.fd = pair[0], .events = POLLIN},
@@ -932,6 +949,7 @@ static int serve(struct daemon *d) {
   rotation_release_wait(RESTORE_AT_BOOT_SECONDS);
   long long idle_since = now_ms(), held_since = 0;
   for (bool stop = false; !stop;) {
+    trim_log();
     /* While a takeover waits for its guest, nobody else reads the keys. */
     if (d->taken && keys.key_count == 0)
       input_open(&keys, false);
@@ -1110,10 +1128,10 @@ int session_daemon(bool foreground) {
   if (oom >= 0)
     close(oom);
   if (!foreground) {
-    const int log = open(LOG, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    const int log = open(LOG, LOG_FLAGS, 0600);
     const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
     dup2(null, STDIN_FILENO);
-    dup2(log, STDOUT_FILENO);
+    logging = dup2(log, STDOUT_FILENO) >= 0;
     dup2(log, STDERR_FILENO);
     if (write(ready[1], "ok", 2) != 2)
       perror("tell the caller");

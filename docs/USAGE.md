@@ -196,7 +196,7 @@ In `/data/local/zygone`:
 |---|---|
 | `bin/zygone` | The program, put there by the module. |
 | `guest/` | The folder a container sees as `/run/zygone`. Never removed by the daemon. |
-| `log` | The daemon's messages since it last went to the background. |
+| `log` | The daemon's messages since it last went to the background. It begins again when it is longer than 1 MiB. |
 | `boot.log`, `boot.err` | What the module's boot script did at the last boot, and what its `daemon` command said to it. |
 | `lock` | Held while the daemon runs. It holds the process id. |
 | `request`, `answer` | What a `takeover` command asked the daemon, and its answer. |

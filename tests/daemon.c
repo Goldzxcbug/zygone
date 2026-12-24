@@ -158,6 +158,41 @@ static bool dead_owner(void) {
   return first < 0 || visit(&d, first) == END_GUEST;
 }
 
+/* Another guest is shown, and this one tries again and again: each refusal is a
+ * line in the log, 20,000 of them some 1.6 MB. */
+#define REFUSED 20000
+static void patient(void) {
+  while (*said < REFUSED)
+    usleep(10000);
+  sleep(1);
+}
+static bool log_flood(void) {
+  struct daemon d = {.splash = -1, .init = -1, .signal_fd = -1};
+  struct stat st = {0};
+  play_screen = patient;
+  if (!make_files(&d.guest))
+    return false;
+  connected();
+  const int first = let_in(&d);
+  const pid_t guest = fork();
+  if (guest == 0) {
+    for (; *said < REFUSED; ++*said)
+      close(connected());
+    _exit(0);
+  }
+  d.owner.ns = 1;
+  const int out = dup(STDOUT_FILENO), log = open(LOG, LOG_FLAGS, 0600);
+  dup2(log, STDOUT_FILENO);
+  logging = true;
+  visit(&d, first);
+  fflush(stdout);
+  dup2(out, STDOUT_FILENO);
+  kill(guest, SIGKILL);
+  fstat(log, &st);
+  printf("%d refused, a log of %lld bytes\n", *said, (long long)st.st_size);
+  return *said == REFUSED && st.st_size > 0 && st.st_size <= LOG_MOST + 4096;
+}
+
 /* It takes two seconds to start, and then counts the clients it is handed. */
 #define CROWD 400
 static void late(void) {
@@ -216,6 +251,7 @@ static const struct {
     {"a child that the kernel holds does not hold the daemon", unkillable},
     {"a client that ends while it is let in does not keep the screen",
      dead_owner},
+    {"a refused guest does not fill the phone with the log", log_flood},
     {"400 clients at its start wait for it, and none is lost", crowd},
     {"a client's file of a device is found, and no other is taken", borrows},
 };
