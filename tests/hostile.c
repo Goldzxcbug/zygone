@@ -1467,6 +1467,56 @@ static void typed_over(struct wl_display *display) {
     fail("a client of before wl_seat 7 cannot map its keymap");
 }
 
+static int dismissals;
+static void placed(void *data, struct xdg_popup *popup, int x, int y, int width,
+                   int height) {
+  (void)data;
+  (void)popup;
+  (void)x;
+  (void)y;
+  (void)width;
+  (void)height;
+}
+static void dismissed(void *data, struct xdg_popup *popup) {
+  (void)data;
+  (void)popup;
+  dismissals++;
+}
+static const struct xdg_popup_listener popup_listener = {
+    .configure = placed, .popup_done = dismissed};
+
+/* A menu that is open while another client's window comes on top: it would be
+ * over that window too. */
+static void covered(struct wl_display *display) {
+  struct wl_surface *surface, *shown = wl_compositor_create_surface(compositor);
+  struct xdg_surface *xdg = window(display, &surface);
+  const int fd = memfd_create("covered", 0);
+  if (fd < 0 || ftruncate(fd, 64 * 64 * 4) < 0)
+    return;
+  wl_surface_attach(surface, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(surface);
+  struct xdg_positioner *p = xdg_wm_base_create_positioner(base);
+  xdg_positioner_set_size(p, 64, 64);
+  xdg_positioner_set_anchor_rect(p, 0, 0, 1, 1);
+  struct xdg_surface *menu = xdg_wm_base_get_xdg_surface(base, shown);
+  xdg_surface_add_listener(menu, &surface_listener, NULL);
+  xdg_popup_add_listener(xdg_surface_get_popup(menu, xdg, p), &popup_listener,
+                         NULL);
+  wl_surface_commit(shown);
+  wl_display_roundtrip(display);
+  wl_surface_attach(shown, buffer(fd, 64, 64), 0, 0);
+  wl_surface_commit(shown);
+  wl_display_roundtrip(display);
+  const int before = dismissals;
+  struct wl_display *other = another();
+  if (!other)
+    return;
+  focused(other);
+  if (wl_display_roundtrip(display) < 0 || before || dismissals != 1)
+    fail("a menu stayed open over another client's window");
+  wl_display_disconnect(other);
+}
+
 int main(int argc, char **argv) {
   static void (*const attacks[])(struct wl_display *) = {
       far,
@@ -1533,6 +1583,7 @@ int main(int argc, char **argv) {
       attached_again,
       shown_again,
       unsynced_below,
+      covered,
   };
   if (argc != 2)
     return 2;

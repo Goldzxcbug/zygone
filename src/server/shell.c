@@ -23,6 +23,19 @@ static void destroy_resource(struct wl_client *client,
 
 static void toplevel_configure(struct xdg_surface *xdg);
 
+/* Popups are above every window, so a covered window's would stay on top of the
+ * one that covers it, and take its touches. */
+static void dismiss_on(const struct xdg_surface *window) {
+  const struct xdg_surface *popup;
+  wl_list_for_each_reverse(popup, &window->server->popups, link) {
+    const struct xdg_surface *up = popup;
+    while (up && up->is_popup)
+      up = up->parent;
+    if (up == window && popup->role)
+      xdg_popup_send_popup_done(popup->role);
+  }
+}
+
 /* Tells a window when another one covers it, and when that one is gone. */
 static void activate_top(struct server *server) {
   struct xdg_surface *xdg;
@@ -31,6 +44,8 @@ static void activate_top(struct server *server) {
     if (xdg->active != top && xdg->role) {
       xdg->active = top;
       toplevel_configure(xdg);
+      if (!top)
+        dismiss_on(xdg);
     }
   }
   struct surface *focus = NULL;
