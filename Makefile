@@ -91,6 +91,9 @@ CLIENT_LIB := $(addprefix $(WAYLAND)/src/,wayland-client.c connection.c wayland-
 .PHONY: all help check check-asan clean format bump
 all: zygone
 
+# What a failed command wrote is not a target: the next make would go on with half a file.
+.DELETE_ON_ERROR:
+
 help:
 	@echo "Zygone v$(VERSION)"
 	@echo "make          build output/zygone, the one file for the phone"
@@ -162,7 +165,8 @@ $(OUT)/libffi-src/configure:
 	mkdir -p $(OUT)
 	rm -rf $(OUT)/libffi-src
 	cp -r external/libffi $(OUT)/libffi-src
-	cd $(OUT)/libffi-src && rm -f .git && ./autogen.sh >/dev/null 2>&1
+	cd $(OUT)/libffi-src && rm -f .git && ./autogen.sh >autogen.log 2>&1 || \
+		{ tail -20 autogen.log; false; }
 
 define platform
 $(OUT)/$(1)/libffi.a: $(OUT)/libffi-src/configure
