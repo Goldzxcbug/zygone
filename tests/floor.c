@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static char root[64];
 
@@ -71,6 +73,11 @@ int main(void) {
   floor_release(root); /* once more, with nothing held */
   expect(ged, "30", "released twice");
 
+  put(ged, "0\n"); /* the vendor's boost for the same touch came first */
+  floor_hold(root);
+  floor_release(root);
+  expect(ged, "42", "released after a boost that was there before");
+
   const char *kgsl = "/sys/class/kgsl/kgsl-3d0/min_clock_mhz";
   fresh();
   put(kgsl, "305\n");
@@ -79,6 +86,30 @@ int main(void) {
   expect(kgsl, "1100", "Qualcomm held");
   floor_release(root);
   expect(kgsl, "305", "Qualcomm released");
+
+  fresh(); /* a daemon killed while it holds, and the next one */
+  put(ged, "42\n");
+  put(ZG_DIR "/x", "");
+  floor_recover(root); /* a new run: nothing kept yet */
+  const pid_t killed = fork();
+  if (killed == 0) {
+    put(ged, "0\n"); /* a boost first: what is kept then is not the phone's */
+    floor_hold(root);
+    floor_release(root);
+    put(ged, "42\n");
+    floor_hold(root);
+    _exit(0); /* without a release */
+  }
+  waitpid(killed, NULL, 0);
+  expect(ged, "0", "left held");
+  floor_recover(root);
+  expect(ged, "42", "given back by the next");
+  put(ged, "30\n");
+  floor_recover(root);
+  expect(ged, "30", "given back once");
+  put(ZG_DIR "/floor", "/sys/kernel/ged/hal/custom_boost_gpu_freq 42\n");
+  floor_recover(root); /* a file from before a reboot: nothing is held */
+  expect(ged, "30", "an old file changes nothing");
 
   fresh(); /* a phone without any of them */
   if (floor_found(root)) {

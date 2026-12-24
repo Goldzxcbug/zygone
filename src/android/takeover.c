@@ -236,6 +236,7 @@ static void empty_network(void) {
 }
 
 static void bring_back(void) {
+  floor_recover(""); /* if zygone died holding it */
   RUN(NULL, 0, "setprop", "debug.sf.boot_animation", state.boot_animation);
   /* SurfaceFlinger only starts it when the UI ends, so the panel would stay
    * black until Android is up. It ends by itself then. */

@@ -74,6 +74,7 @@ void give_back(void) {}
 void takeover_tick(void) {}
 void floor_hold(const char *root) {}
 void floor_release(const char *root) {}
+void floor_recover(const char *root) {}
 bool container_known(const char *name) { return true; }
 pid_t container_pid(const char *name) { return -1; }
 bool container_start(const char *name) { return true; }

@@ -29,8 +29,14 @@ static const struct {
      "/sys/kernel/gpu/gpu_max_clock"}, /* Exynos */
 };
 
+/* What was there before, for the next daemon if this one is killed: the node
+ * stays at the top until a reboot, and that one would take it for what to give
+ * back. Written when that changes, not at each hold. */
+#define KEPT ZG_DIR "/floor"
+
 static int held = -1; /* in floors[] */
 static char before[32];
+static bool kept;
 
 static bool get(const char *root, const char *node, char *value, size_t size) {
   char path[256];
@@ -66,20 +72,66 @@ const char *floor_found(const char *root) {
   return NULL;
 }
 
+/* The top value of floors[i], read into value where a node has it, or NULL. */
+static const char *top_of(const char *root, int i, char *value, size_t size) {
+  const char *const top = floors[i].top;
+  if (top[0] != '/')
+    return top;
+  return get(root, top, value, size) ? value : NULL;
+}
+
+static void keep(const char *root) {
+  char path[256];
+  snprintf(path, sizeof(path), "%s" KEPT, root);
+  FILE *file = kept ? NULL : fopen(path, "we");
+  if (file && fprintf(file, "%s %s\n", floors[held].node, before) > 0)
+    kept = true;
+  if (file)
+    fclose(file);
+}
+
+void floor_recover(const char *root) {
+  char path[256], node[64], value[32], now[32], most[32];
+  snprintf(path, sizeof(path), "%s" KEPT, root);
+  FILE *file = fopen(path, "re");
+  if (!file)
+    return;
+  /* Only what still is at the top: after a reboot the kernel has begun anew,
+   * perhaps another kernel, and the file is an old one. */
+  if (fscanf(file, "%63s %31s", node, value) == 2)
+    for (int i = 0; i < (int)(sizeof(floors) / sizeof(floors[0])); i++) {
+      const char *const top = top_of(root, i, most, sizeof(most));
+      if (!strcmp(node, floors[i].node) && top &&
+          get(root, node, now, sizeof(now)) && !strcmp(now, top))
+        set(root, node, value);
+    }
+  fclose(file);
+  unlink(path);
+  kept = false;
+}
+
 void floor_hold(const char *root) {
   static bool warned;
+  const bool first = held < 0;
+  char now[32];
   for (size_t i = 0; held < 0 && i < sizeof(floors) / sizeof(floors[0]); i++)
-    if (get(root, floors[i].node, before, sizeof(before)))
+    if (get(root, floors[i].node, now, sizeof(now)))
       held = (int)i;
   if (held < 0)
     return;
   /* Written every time: the vendor's own boosts write the same node.
    * shortcut: the top clock, a lower floor would save power; tune it once
    * measured on more phones. */
-  char top[32];
-  const char *value = floors[held].top;
-  if (value[0] == '/')
-    value = get(root, value, top, sizeof(top)) ? top : NULL;
+  char most[32];
+  const char *const value = top_of(root, held, most, sizeof(most));
+  /* Already at the top is most likely the vendor's boost for the same touch,
+   * which ends without us: what was there before it is given back. */
+  if (first && (!before[0] || !value || strcmp(now, value) != 0)) {
+    kept = kept && !strcmp(before, now);
+    snprintf(before, sizeof(before), "%s", now);
+  }
+  if (first)
+    keep(root);
   if ((!value || !set(root, floors[held].node, value)) && !warned) {
     warned = true;
     fprintf(stderr, "could not hold the GPU's clock up in %s\n",

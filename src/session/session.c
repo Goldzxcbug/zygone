@@ -995,6 +995,7 @@ static bool restarting(struct daemon *d) {
 
 static int serve(struct daemon *d) {
   struct input keys = {.touch = -1, .watch = -1};
+  floor_recover(""); /* what a killed daemon left held */
   /* Held when the phone went down with a desktop shown: given back once
    * Android's UI is up, at boot or now. Nothing connects before that. */
   rotation_release_wait(RESTORE_AT_BOOT_SECONDS);
@@ -1102,6 +1103,7 @@ static int serve(struct daemon *d) {
   input_close(&keys);
   if (d->taken)
     takeover_end(d);
+  floor_recover(""); /* for its file: nothing is held any more */
   return 0;
 }
 

@@ -115,6 +115,8 @@ void takeover_tick(void); /* call every couple of seconds in between */
 const char *floor_found(const char *root); /* its node, NULL if none */
 void floor_hold(const char *root);         /* again every time; cheap */
 void floor_release(const char *root);      /* what was there before */
+/* The same, for a daemon that was killed while it held it. */
+void floor_recover(const char *root);
 
 /* input/input.c */
 #define MAX_KEYS 8

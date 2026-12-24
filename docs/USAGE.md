@@ -201,6 +201,7 @@ In `/data/local/zygone`:
 | `lock` | Held while the daemon runs. It holds the process id. |
 | `request`, `answer` | What a `takeover` command asked the daemon, and its answer. |
 | `mouse`, `touchpad`, `turn`, `zoom` | What the `mouse`, `touchpad`, `rotate` and `scale` commands kept, or the guest's `control` pipe. |
+| `floor` | The GPU's lowest clock from before a desktop held it up, for the next daemon if this one is killed. |
 | `zygone.jar`, `libzygone.so` | The screen process, unpacked at each start of the daemon and removed at its end. |
 
 In `/data/local/zygone/guest`, seen in the container as `/run/zygone`:
