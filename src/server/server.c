@@ -352,6 +352,7 @@ void server_stop(struct server *server) {
 }
 
 void server_destroy(struct server *server) {
+  server->shown = false; /* clients that go now ask for frames nobody draws */
   wl_display_destroy_clients(server->display);
   seat_finish(server);
   direct_finish(server);
